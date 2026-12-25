@@ -25,7 +25,11 @@ import (
 type Repo struct {
 	Path   string
 	Format oid.Format
+	Env    []string // extra environment, for objects of an unfinished push
 }
+
+// key separates helpers that see different objects.
+func (r *Repo) key() string { return r.Path + "\x00" + strings.Join(r.Env, "\x00") }
 
 // ErrNotFound means a ref, object or path doesn't exist.
 var ErrNotFound = errors.New("git: not found")
@@ -146,7 +150,7 @@ func Env(extra ...string) []string {
 func (r *Repo) Cmd(ctx context.Context, args ...string) *exec.Cmd {
 	c := exec.CommandContext(ctx, "git", args...)
 	c.Dir = r.Path
-	c.Env = Env("GIT_DIR=" + r.Path)
+	c.Env = append(Env("GIT_DIR="+r.Path), r.Env...)
 	return c
 }
 
@@ -273,11 +277,15 @@ func sweep(idle time.Duration) {
 func Forget(path string) {
 	pool.Lock()
 	defer pool.Unlock()
-	for _, b := range pool.m[path] {
-		b.close()
-		pool.n--
+	for k, l := range pool.m {
+		if k == path+"\x00" || strings.HasPrefix(k, path+"\x00") {
+			for _, b := range l {
+				b.close()
+				pool.n--
+			}
+			delete(pool.m, k)
+		}
 	}
-	delete(pool.m, path)
 }
 
 // Shutdown stops every helper process.
@@ -290,9 +298,9 @@ func (b *batch) close() {
 
 func (r *Repo) getBatch() (*batch, error) {
 	pool.Lock()
-	if l := pool.m[r.Path]; len(l) > 0 {
+	if l := pool.m[r.key()]; len(l) > 0 {
 		b := l[len(l)-1]
-		pool.m[r.Path] = l[:len(l)-1]
+		pool.m[r.key()] = l[:len(l)-1]
 		pool.n--
 		pool.Unlock()
 		return b, nil
@@ -325,7 +333,7 @@ func (r *Repo) putBatch(b *batch) {
 		b.close()
 		return
 	}
-	pool.m[r.Path] = append(pool.m[r.Path], b)
+	pool.m[r.key()] = append(pool.m[r.key()], b)
 	pool.n++
 }
 

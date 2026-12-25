@@ -420,3 +420,6 @@ func (c *Config) CloneSSH(full string) string {
 	}
 	return fmt.Sprintf("ssh://%s@%s:%d/%s.git", c.SSH.User, c.SSH.Host, c.SSH.Port, full)
 }
+
+// Reload checks the settings again after a program changed them.
+func (c *Config) Reload() error { return c.finish() }

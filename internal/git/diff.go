@@ -442,3 +442,39 @@ func (r *Repo) Grep(ctx context.Context, rev, pattern string, regex bool, limit 
 	}
 	return ms, nil
 }
+
+// BiggestNew finds the largest file among objects that no ref had before.
+func (r *Repo) BiggestNew(ctx context.Context, ids []string) (string, int64) {
+	if len(ids) == 0 {
+		return "", 0
+	}
+	args := append([]string{"rev-list", "--objects"}, ids...)
+	out, err := r.Run(ctx, append(args, "--not", "--all")...)
+	if err != nil {
+		return "", 0
+	}
+	var in bytes.Buffer
+	names := map[string]string{}
+	for _, l := range strings.Split(string(out), "\n") {
+		if id, name, ok := strings.Cut(l, " "); ok && name != "" {
+			names[id] = name
+			in.WriteString(id + "\n")
+		}
+	}
+	res, err := r.RunIn(ctx, &in, nil, "cat-file", "--batch-check=%(objecttype) %(objectsize) %(objectname)")
+	if err != nil {
+		return "", 0
+	}
+	var best int64
+	var path string
+	for _, l := range strings.Split(string(res), "\n") {
+		f := strings.Fields(l)
+		if len(f) != 3 || f[0] != "blob" {
+			continue
+		}
+		if n, _ := strconv.ParseInt(f[1], 10, 64); n > best {
+			best, path = n, names[f[2]]
+		}
+	}
+	return path, best
+}

@@ -1,0 +1,205 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strings"
+
+	"github.com/itzmetanjim/merganser/internal/db"
+)
+
+// AlertsOn reports whether a repository gathers a kind of alert.
+func (a *Service) AlertsOn(r *Repo, kind string) bool {
+	switch kind {
+	case "secret":
+		return a.ScanningOn(r)
+	case "code":
+		return a.Cfg.Components.CodeScanning
+	case "dependency":
+		s := r.Settings.V.DepAlerts
+		return a.Cfg.Components.Dependencies && (s == nil || *s)
+	}
+	return false
+}
+
+// Alerts lists findings of one kind. Only people who can write see them.
+func (a *Service) Alerts(ctx context.Context, r *Repo, kind, state string) ([]*Alert, error) {
+	if err := a.Need(ctx, r, Write, alertPerm[kind]); err != nil {
+		return nil, err
+	}
+	if !a.AlertsOn(r, kind) {
+		return nil, Bad(404, "This is turned off for this repository.")
+	}
+	q, args := "WHERE t.kind=? AND t.repo_id=?", []any{kind, r.ID}
+	if state != "" {
+		q += " AND t.state IN (?)"
+		args = append(args, strings.Split(state, ","))
+	}
+	return db.Many[Alert](ctx, a.DB, q+" ORDER BY t.id DESC", args...)
+}
+
+var alertPerm = map[string]string{"secret": "secret_scanning_alerts", "code": "security_events", "dependency": "vulnerability_alerts"}
+
+// Alert finds one finding.
+func (a *Service) Alert(ctx context.Context, r *Repo, kind string, number int64) (*Alert, error) {
+	if err := a.Need(ctx, r, Write, alertPerm[kind]); err != nil {
+		return nil, err
+	}
+	x, err := db.One[Alert](ctx, a.DB, "WHERE t.kind=? AND t.repo_id=? AND t.number=?", kind, r.ID, number)
+	return x, notFound(err)
+}
+
+// addAlert records a finding, or opens it again when it came back.
+func (a *Service) addAlert(ctx context.Context, r *Repo, x *Alert, quiet bool) (*Alert, error) {
+	old, err := db.One[Alert](ctx, a.DB, "WHERE t.kind=? AND t.repo_id=? AND t.key=?", x.Kind, r.ID, x.Key)
+	if err == nil {
+		old.Path, old.Line, old.CommitID, old.UpdatedAt, old.Data = x.Path, x.Line, x.CommitID, db.Now(), x.Data
+		if old.State == "fixed" {
+			old.State, old.FixedAt = "open", 0
+		}
+		return old, db.Save(ctx, a.DB, old)
+	}
+	return x, a.DB.Tx(ctx, func(ctx context.Context) error {
+		n, err := a.DB.Int(ctx, "SELECT COALESCE(MAX(number),0)+1 FROM alerts WHERE kind=? AND repo_id=?", x.Kind, r.ID)
+		if err != nil {
+			return err
+		}
+		x.RepoID, x.Number, x.CreatedAt, x.UpdatedAt = r.ID, n, db.Now(), db.Now()
+		if x.State == "" {
+			x.State = "open"
+		}
+		if err := db.Insert(ctx, a.DB, x); err != nil {
+			return err
+		}
+		name := map[string]string{"secret": "secret_scanning_alert", "code": "code_scanning_alert", "dependency": "dependabot_alert"}[x.Kind]
+		a.Emit(ctx, &Event{Name: name, Action: "created", Repo: r, Alert: x, Sender: a.actor(ctx), Quiet: quiet})
+		return nil
+	})
+}
+
+func (a *Service) secretAlerts(ctx context.Context, t *Task) error {
+	var p struct {
+		Repo   int64
+		Found  []foundSecret
+		Bypass bool
+		User   int64
+	}
+	if err := json.Unmarshal([]byte(t.Payload), &p); err != nil {
+		return nil
+	}
+	r, err := a.RepoByID(ctx, p.Repo)
+	if err != nil {
+		return nil
+	}
+	ctx = As(ctx, a.UserByID(ctx, p.User))
+	g := a.Git(r)
+	for _, f := range p.Found {
+		if _, err := g.Commit(f.Commit); err != nil {
+			continue // the push was refused after all
+		}
+		i := slices.IndexFunc(SecretTypes, func(s SecretType) bool { return s.ID == f.Type })
+		x := &Alert{Kind: "secret", Key: f.Key, Title: SecretTypes[i].Name, Severity: "critical", Path: f.Path, Line: f.Line, CommitID: f.Commit, Data: Data{V: map[string]any{"type": f.Type, "secret": f.Value, "bypassed": p.Bypass, "bypassed_by": p.User}}}
+		if _, err := a.addAlert(ctx, r, x, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ResolveAlert closes or opens a finding.
+func (a *Service) ResolveAlert(ctx context.Context, r *Repo, x *Alert, state, resolution, comment string) error {
+	if err := a.Need(ctx, r, Write, alertPerm[x.Kind]); err != nil {
+		return err
+	}
+	closed := map[string]string{"secret": "resolved", "code": "dismissed", "dependency": "dismissed"}[x.Kind]
+	switch state {
+	case "open":
+		x.State, x.Resolution, x.ResolvedBy, x.ResolvedAt, x.Comment = "open", "", 0, 0, ""
+	case closed:
+		if resolution == "" {
+			return Bad(422, "Say why, as the resolution.")
+		}
+		x.State, x.Resolution, x.ResolvedBy, x.ResolvedAt, x.Comment = closed, resolution, a.actor(ctx).ID, db.Now(), comment
+	default:
+		return Bad(422, "state must be open or %s", closed)
+	}
+	x.UpdatedAt = db.Now()
+	a.Audit(ctx, 0, r.ID, x.Kind+"_alert."+x.State, map[string]any{"number": x.Number, "reason": resolution})
+	return db.Save(ctx, a.DB, x)
+}
+
+// Advisories.
+
+// Advisories lists the advisories of a repository that the viewer may see.
+func (a *Service) Advisories(ctx context.Context, r *Repo, state string) ([]*Advisory, error) {
+	q, args := "WHERE t.repo_id=?", []any{r.ID}
+	if a.Role(ctx, From(ctx), r) < Admin {
+		q += " AND (t.state='published' OR t.author_id=?)"
+		args = append(args, From(ctx).ID())
+	}
+	if state != "" {
+		q += " AND t.state=?"
+		args = append(args, state)
+	}
+	return db.Many[Advisory](ctx, a.DB, q+" ORDER BY t.id DESC", args...)
+}
+
+// Advisory finds an advisory by its ID.
+func (a *Service) Advisory(ctx context.Context, r *Repo, uid string) (*Advisory, error) {
+	x, err := db.One[Advisory](ctx, a.DB, "WHERE t.repo_id=? AND t.uid=?", r.ID, uid)
+	if err != nil {
+		return nil, notFound(err)
+	}
+	if x.State != "published" && a.Role(ctx, From(ctx), r) < Admin && !From(ctx).Is(x.AuthorID) {
+		return nil, ErrNotFound
+	}
+	return x, nil
+}
+
+var severities = []string{"low", "medium", "high", "critical"}
+
+// SaveAdvisory makes or changes an advisory. Outsiders can only report.
+func (a *Service) SaveAdvisory(ctx context.Context, r *Repo, x *Advisory) error {
+	if !a.Cfg.Components.Advisories {
+		return ErrNotFound
+	}
+	if x.Summary = strings.TrimSpace(x.Summary); x.Summary == "" {
+		return Invalid("RepositoryAdvisory", "summary", "missing_field", "An advisory needs a summary.")
+	}
+	if x.Severity != "" && !slices.Contains(severities, x.Severity) {
+		return Invalid("RepositoryAdvisory", "severity", "invalid", "severity must be low, medium, high or critical")
+	}
+	admin := a.Need(ctx, r, Admin, "repository_advisories") == nil
+	who := a.actor(ctx)
+	x.UpdatedAt = db.Now()
+	if x.ID == 0 {
+		if !admin {
+			if !r.Settings.V.PrivateReports {
+				return Forbid("This repository doesn't take private vulnerability reports.")
+			}
+			if _, err := NeedUser(ctx); err != nil {
+				return err
+			}
+			x.Reported, x.State = true, "triage"
+		}
+		if x.State == "" {
+			x.State = "draft"
+		}
+		s := strings.ToLower(strings.NewReplacer("0", "c", "1", "f", "l", "g", "o", "h", "i", "j").Replace(lower(RandToken(12))))
+		x.UID = "FSA-" + s[:4] + "-" + s[4:8] + "-" + s[8:12]
+		x.RepoID, x.AuthorID, x.CreatedAt = r.ID, who.ID, db.Now()
+		return db.Insert(ctx, a.DB, x)
+	}
+	if !admin {
+		return ErrForbidden
+	}
+	if x.State == "published" && x.PublishedAt == 0 {
+		x.PublishedAt = db.Now()
+		a.Emit(ctx, &Event{Name: "repository_advisory", Action: "published", Repo: r, Sender: who, Extra: map[string]any{"repository_advisory": map[string]any{"ghsa_id": x.UID, "summary": x.Summary, "severity": x.Severity}}})
+	}
+	if x.State == "closed" && x.ClosedAt == 0 {
+		x.ClosedAt = db.Now()
+	}
+	return db.Save(ctx, a.DB, x)
+}

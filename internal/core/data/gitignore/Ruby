@@ -1,0 +1,9 @@
+*.gem
+.bundle/
+vendor/bundle/
+coverage/
+pkg/
+tmp/
+log/
+.rvmrc
+.env

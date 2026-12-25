@@ -1,0 +1,11 @@
+*.class
+*.jar
+*.war
+*.ear
+hs_err_pid*
+replay_pid*
+target/
+build/
+.gradle/
+!gradle/wrapper/gradle-wrapper.jar
+out/

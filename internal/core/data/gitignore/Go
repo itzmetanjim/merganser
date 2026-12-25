@@ -1,0 +1,14 @@
+# Binaries and test output
+*.exe
+*.test
+*.out
+*.prof
+/bin/
+/dist/
+
+# Workspaces
+go.work
+go.work.sum
+
+# Local settings
+.env

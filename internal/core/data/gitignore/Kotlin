@@ -1,0 +1,6 @@
+*.class
+.gradle/
+build/
+.kotlin/
+!gradle/wrapper/gradle-wrapper.jar
+local.properties

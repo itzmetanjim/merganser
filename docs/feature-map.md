@@ -133,7 +133,25 @@ listed gaps, `planned` has no working code yet.
 | One program, SQLite or PostgreSQL | Core | planned | |
 | `merg` command line | Core | planned | Same commands and flags as `gh` |
 
-## Not built yet on purpose
+## AI, off unless you ask for it
 
-Copilot, coding agents and everything around them. Lily said more is coming on
-that, so there is no equivalent here and nothing is reserved for one.
+There is no assistant here, and none of the pages push one. There is one switch,
+`[ai] enabled`, which is off by default and turns off everything in this section
+at once. With it off, nothing in the interface mentions AI.
+
+| Part | How it works here | State |
+| --- | --- | --- |
+| Reviewer for pull requests | A repository turns it on and picks an existing coding agent. It leaves comments, never an approval | planned |
+| Triage help for issues | The same agent suggests labels and likely duplicates when someone asks for it | planned |
+
+The server has no agent of its own. It runs the command line of an existing
+coding agent, or sends the diff to a model endpoint that you configure.
+
+Pull requests hold text that strangers wrote, so the reviewer runs with nothing
+to misuse: no secrets, no push rights and no token for the API. It gets the diff
+and the files, and returns text. The server turns that text into plain review
+comments, and can't be made to approve, merge or push from it.
+
+When a review runs, the changed code and the files around it go to whatever the
+configured agent talks to. That is a company's servers for a hosted model, or
+your own machine for a local one. The settings page says so next to the switch.
