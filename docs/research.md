@@ -35,14 +35,22 @@ Everything here is in our own words.
 `mldsa44-ed25519` is the name `ssh-keygen -t` takes. On the wire the key and
 signature algorithm is **`ssh-mldsa44-ed25519`** (certificates:
 `ssh-mldsa44-ed25519-cert`). It is a composite of ML-DSA-44 and Ed25519, from
-`draft-ietf-sshm-composite-sigs`. OpenSSH added it as experimental and off by
-default in 10.4 (July 2026). The current OpenSSH source also has
-`ssh-mldsa87-p384`.
+`draft-ietf-sshm-composite-sigs-01`.
 
-`golang.org/x/crypto/ssh` 0.62 with Go 1.27 implements `ssh-mldsa44-ed25519`
-and the plain `ssh-mldsa-44`, `-65` and `-87` types, for keys, host keys and
+**Keys have to come from OpenSSH 10.6 or newer.** OpenSSH 10.4 and 10.5 had an
+experimental version under another name, `ssh-mldsa44-ed25519@openssh.com`. The
+name is part of the key, so those keys must be made again. Adding one here gives
+an error that says so. The current OpenSSH source also has `ssh-mldsa87-p384`.
+
+`golang.org/x/crypto/ssh` 0.62 with Go 1.27 implements the same draft, plus the
+plain `ssh-mldsa-44`, `-65` and `-87` types, for keys, host keys and
 certificates. That settled the choice of SSH library: no fork is needed. It
 does not implement `ssh-mldsa87-p384` or WebAuthn security-key signatures.
+
+GitLab has accepted these keys since 19.7 (December 2026). GitHub added a
+post-quantum key exchange in September 2026, requires new RSA keys to have at
+least 3,072 bits, and says it will stop taking SHA-1 `ssh-rsa` signatures on
+13 January 2027. It has announced nothing for post-quantum user keys.
 
 ## What existing clients depend on
 
@@ -109,7 +117,7 @@ does not implement `ssh-mldsa87-p384` or WebAuthn security-key signatures.
 | Gap | Here |
 | --- | --- |
 | Hash algorithm is fixed for life, SHA-256 is a preview | Both formats from the first release, and a repository can be converted, with old IDs still resolving |
-| No post-quantum or other new SSH key types | Accepts `ssh-mldsa44-ed25519` and plain ML-DSA keys, for login, deploy keys and commit signatures, and offers a post-quantum host key |
+| No post-quantum SSH user keys (GitLab has them) | Accepts `ssh-mldsa44-ed25519` and plain ML-DSA keys, for login, deploy keys and commit signatures, and offers a post-quantum host key |
 | Installations are islands | Optional federation over ActivityPub with the ForgeFed vocabulary |
 | Package formats stop at container, npm, Maven, NuGet and RubyGems | Adds generic files, PyPI, Cargo and Go modules |
 | Reviews get lost after a force push | Compares versions of a pull request with `git range-diff` |
