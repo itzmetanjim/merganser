@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/base64"
 	"errors"
 	"net"
@@ -100,4 +101,12 @@ func proxied(addr string) bool {
 		}
 	}
 	return false
+}
+
+// InsecureClient is Client without certificate checks, for webhooks whose
+// owner turned them off.
+func InsecureClient(private bool, timeout time.Duration) *http.Client {
+	c := Client(private, timeout)
+	c.Transport.(*http.Transport).TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+	return c
 }
