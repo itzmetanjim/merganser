@@ -1,0 +1,76 @@
+{{define "said"}}{{$p := .P}}{{$s := .S}}{{$c := $s.C}}<article class="said{{if $s.Mine}} mine{{end}}" id="{{$s.Anchor}}">{{if $s.By}}<a href="/{{$s.By.Login}}" tabindex="-1" aria-hidden="true">{{avatar $s.By 40}}</a>{{else}}<span></span>{{end}}
+<div class="card"><header><div class="grow">{{template "user" $s.By}} <span>{{$s.Verb}} <a href="#{{$s.Anchor}}">{{when $s.At}}</a></span>{{if $s.Edited}}<a class="muted" href="{{$p.Path "/edits/%s/%d" $s.Kind $s.ID}}">edited</a>{{end}}{{if $c}}{{if $c.Pinned}}<span class="tag">{{icon "pin" "tiny"}}Pinned</span>{{end}}{{if $c.Answer}}<span class="tag good">{{icon "check" "tiny"}}Answer</span>{{end}}{{if $c.Pending}}<span class="tag wait">Not sent yet</span>{{end}}{{end}}</div>{{with $s.Assoc}}<span class="tag">{{.}}</span>{{end}}{{template "said-menu" .}}</header>
+{{template "said-body" .}}</div></article>{{end}}
+
+{{define "said-menu"}}{{$p := .P}}{{$s := .S}}{{if $p.User}}<details class="menu"><summary class="bare" aria-label="Add a reaction">{{icon "smile"}}</summary><form class="pop right emojis" method="post" action="{{$p.Path "/react"}}" data-react><input type="hidden" name="kind" value="{{$s.Kind}}"><input type="hidden" name="id" value="{{$s.ID}}"><input type="hidden" name="on" value="1">{{range strs "+1" "-1" "laugh" "hooray" "confused" "heart" "rocket" "eyes"}}<button name="content" value="{{.}}" aria-label="{{.}}">{{emoji .}}</button>{{end}}</form></details>{{end}}
+<details class="menu"><summary class="bare" aria-label="More">{{icon "more"}}</summary><div class="pop right"><button type="button" data-copy="{{$p.S.Cfg.Instance.URL}}{{$p.R.URL.Path}}#{{$s.Anchor}}">{{icon "link"}} Copy link</button>{{if $p.User}}<button type="button" data-quote="{{$s.Anchor}}">{{icon "quote"}} Quote in reply</button>{{end}}
+{{if $s.CanEdit}}<hr><a href="?edit={{if $s.C}}{{$s.ID}}{{else}}body{{end}}#{{$s.Anchor}}" data-edit="{{$s.Anchor}}">{{icon "edit"}} Edit</a>{{end}}
+{{if and $s.C (or $s.CanHide $s.Mine)}}{{$base := $p.Path "/comments/%d" $s.ID}}{{if $s.CanHide}}{{if $s.C.Hidden}}<form method="post" action="{{$base}}/show"><button>{{icon "eye"}} Show again</button></form>{{else}}<details><summary style="padding:.42rem .6rem">{{icon "eye-off"}} &nbsp;Hide</summary><form method="post" action="{{$base}}/hide">{{range strs "outdated" "resolved" "off-topic" "duplicate" "spam" "abuse"}}<button name="reason" value="{{.}}" style="padding-left:2.2rem">{{humanize .}}</button>{{end}}</form></details>{{end}}{{if eq $s.C.Kind "issue"}}<form method="post" action="{{$base}}/{{if $s.C.Pinned}}unpin{{else}}pin{{end}}"><button>{{icon "pin"}} {{if $s.C.Pinned}}Unpin{{else}}Pin{{end}}</button></form>{{end}}{{end}}
+<form method="post" action="{{$base}}/delete" data-ask="Delete this comment for good?"><button class="danger">{{icon "trash"}} Delete</button></form>{{end}}</div></details>{{end}}
+
+{{define "said-body"}}{{$p := .P}}{{$s := .S}}{{if and $s.C $s.C.Hidden}}<details class="pad"><summary class="muted">{{icon "eye-off"}} Hidden as {{lower (humanize $s.C.Hidden)}}. Show it</summary><div class="prose mt">{{$s.HTML}}</div></details>{{else}}<div class="body prose" data-tasks="{{$s.Save}}"{{if $s.Open}} hidden{{end}}>{{if $s.HTML}}{{$s.HTML}}{{else}}<p class="muted">Nothing written.</p>{{end}}</div>{{end}}
+{{if $s.CanEdit}}<form class="pad form" method="post" action="{{$s.Save}}" data-edit-form="{{$s.Anchor}}"{{if not $s.Open}} hidden{{end}}>{{template "composer" (dict "Value" $s.Body "Rows" 8 "Need" $s.C)}}<div class="row end"><button type="button" class="btn small" data-cancel-edit>Cancel</button><button class="btn small main">Save</button></div></form>{{end}}
+{{template "reacts" .}}{{end}}
+
+{{define "reacts"}}{{$p := .P}}{{$s := .S}}<div class="reacts" data-reacts="{{$s.Kind}}-{{$s.ID}}"{{if not $s.Reacts}} hidden{{end}}>{{range $s.Reacts}}{{if .Count}}<form method="post" action="{{$p.Path "/react"}}" data-react><input type="hidden" name="kind" value="{{$s.Kind}}"><input type="hidden" name="id" value="{{$s.ID}}"><input type="hidden" name="on" value="{{if .Mine}}0{{else}}1{{end}}"><button class="react" name="content" value="{{.Content}}" aria-pressed="{{.Mine}}"{{if not $p.User}} disabled{{end}}>{{emoji .Content}} <span class="n">{{.Count}}</span></button></form>{{end}}{{end}}</div>{{end}}
+
+{{define "thread"}}{{$p := .P}}{{$t := .T}}{{$a := .Action}}<details class="card thread" id="thread-{{$t.ID}}"{{if not $t.ResolvedBy}} open{{end}}><summary class="pad row" style="padding:.5rem 1rem">{{if $t.ResolvedBy}}{{icon "circle-check" "good"}} Settled by {{($p.U $t.ResolvedBy).Login}}{{else}}{{icon "message"}} <span class="mono">{{$t.Path}}</span>{{end}} {{if $t.Outdated}}<span class="tag wait">Outdated</span>{{end}} <span class="muted">{{plural (len $t.L) "comment" "comments"}}</span></summary>
+{{if .Code}}{{if $t.Rows}}<table class="diff"><colgroup><col class="ln"><col class="ln"><col></colgroup><tbody>{{range $t.Rows}}<tr class="{{.Kind}}"><td class="ln" data-n="{{if .Old}}{{.Old}}{{end}}"></td><td class="ln" data-n="{{if .New}}{{.New}}{{end}}"></td><td class="lc" data-m="{{if eq .Kind "add"}}+{{else if eq .Kind "del"}}-{{else}} {{end}}">{{.HTML}}</td></tr>{{end}}</tbody></table>{{end}}{{end}}
+{{range $t.L}}{{$s := .}}<div class="t-c" id="{{.Anchor}}">{{avatar .By 28}}<div><div class="hd"><span class="grow">{{template "user" .By}} <a class="muted" href="#{{.Anchor}}">{{when .At}}</a>{{if .Edited}} <a class="muted" href="{{$p.Path "/edits/%s/%d" .Kind .ID}}">edited</a>{{end}}{{if .C.Pending}} <span class="tag wait">Not sent yet</span>{{end}}{{with .Assoc}} <span class="tag">{{.}}</span>{{end}}</span>{{template "said-menu" (dict "P" $p "S" .)}}</div>
+{{template "said-body" (dict "P" $p "S" .)}}{{if and $t.CanApply .Old}}<form method="post" action="{{$a}}/apply" class="row"><input type="hidden" name="comment" value="{{.ID}}"><button class="btn small">{{icon "check"}} Commit this suggestion</button></form>{{end}}</div></div>{{end}}
+{{if $p.User}}<footer><form method="post" action="{{$a}}/line" class="form" style="gap:.5rem"><input type="hidden" name="reply_to" value="{{$t.First.ID}}"><input type="hidden" name="from" value="{{.From}}"><textarea name="body" rows="1" placeholder="Answer" aria-label="Answer" data-grow></textarea><div class="row end">{{if $t.CanResolve}}<button class="btn small" name="resolve" value="{{$t.ID}}">{{if $t.ResolvedBy}}Open again{{else}}Settle{{end}}</button>{{if $t.ResolvedBy}}<input type="hidden" name="do" value="unresolve">{{end}}{{end}}<button class="btn small main">Answer</button></div></form></footer>{{end}}</details>{{end}}
+
+{{define "issue-link"}}<a href="{{.Path}}" class="{{.Tone}}-link">{{icon .StateIcon .Tone}} <span style="color:var(--ink)">{{title .Title}}</span> <span class="muted">{{.R.Full}}#{{.Number}}</span></a>{{end}}
+
+{{define "entry"}}{{$p := .P}}{{$e := .E}}{{$a := .Action}}{{if eq $e.Kind "said"}}{{template "said" (dict "P" $p "S" $e.S)}}
+{{else if eq $e.Kind "commits"}}<div class="event"><span class="ico">{{icon "commit"}}</span><div>{{$n := len $e.Commits}}{{with index $e.Commits 0}}{{template "who" .}}{{end}} pushed {{plural $n "commit" "commits"}} {{when $e.At}}<ul>{{range $e.Commits}}<li class="commit-item">{{template "who-face" (dict "C" . "Size" 18)}}<span class="msg"><a href="{{$p.Path "/commit/%s" .ID}}">{{title .Title}}</a></span>{{template "rollup" (dict "Rollup" .Rollup "Checks" .Checks "Base" ($p.Path ""))}}{{template "proof" .Proof}}<code><a href="{{$p.Path "/commit/%s" .ID}}">{{short .ID}}</a></code></li>{{end}}</ul></div></div>
+{{else if eq $e.Kind "review"}}<div class="event" id="review-{{$e.Review.ID}}"><span class="ico {{$e.Tone}}">{{icon $e.Icon}}</span><div>{{avatar $e.By 20}} {{template "user" $e.By}} {{if eq $e.Review.State "APPROVED"}}approved these changes{{else if eq $e.Review.State "CHANGES_REQUESTED"}}asked for changes{{else if eq $e.Review.State "DISMISSED"}}left a review that was set aside{{else}}reviewed{{end}} {{when $e.At}} {{if ne $e.Review.CommitID $.Head}}<span class="tag" title="The review is for {{$e.Review.CommitID}}">older version</span>{{end}}
+{{if and ($p.Can "write") (or (eq $e.Review.State "APPROVED") (eq $e.Review.State "CHANGES_REQUESTED"))}}<details class="menu" style="display:inline-block"><summary class="bare" aria-label="More">{{icon "more"}}</summary><form class="pop pop-pad form" method="post" action="{{$a}}/reviews/{{$e.Review.ID}}/dismiss"><label class="field"><span>Set this review aside</span><input name="message" type="text" placeholder="Why?" required></label><button class="btn small danger">Set aside</button></form></details>{{end}}
+{{with $e.Review.DismissMsg}}<p class="muted">{{.}}</p>{{end}}</div></div>
+{{if $e.S}}{{template "said" (dict "P" $p "S" $e.S)}}{{end}}{{range $e.Threads}}<div style="margin-left:3.3rem">{{template "thread" (dict "P" $p "T" . "Action" $a "Code" true "From" "talk")}}</div>{{end}}
+{{else}}{{$ev := $e.E}}<div class="event" id="event-{{$ev.ID}}"><span class="ico {{$e.Tone}}">{{icon $e.Icon}}</span><div>{{avatar $e.By 20}} {{template "user" $e.By}} {{template "event-words" (dict "P" $p "E" $e "V" $ev "I" $.I "Action" $a)}} <a class="muted" href="#event-{{$ev.ID}}">{{when $e.At}}</a></div></div>{{end}}{{end}}
+
+{{define "event-words"}}{{$p := .P}}{{$e := .E}}{{$v := .V}}{{$k := $v.Event}}
+{{- if $e.Labels}}{{$on := false}}{{$off := false}}{{range $e.Labels}}{{if .On}}{{$on = true}}{{else}}{{$off = true}}{{end}}{{end}}{{if $on}}added {{range $e.Labels}}{{if .On}}{{label .L}} {{end}}{{end}}{{end}}{{if $off}}{{if $on}}and {{end}}removed {{range $e.Labels}}{{if not .On}}{{label .L}} {{end}}{{end}}{{end}}
+{{- else if eq $k "closed"}}closed this{{if and $e.Commits}} in <code><a href="{{$p.Path "/commit/%s" $v.CommitID}}">{{short $v.CommitID}}</a></code>{{else if eq .I.Reason "not_planned"}} as not planned{{else if eq .I.Reason "duplicate"}} as a duplicate{{else if and (not .I.IsPull) (eq .I.Reason "completed")}} as done{{end}}
+{{- else if eq $k "reopened"}}opened this again
+{{- else if eq $k "merged"}}merged this into <span class="refname">{{$v.Str "base"}}</span> with <code><a href="{{$p.Path "/commit/%s" $v.CommitID}}">{{short $v.CommitID}}</a></code>
+{{- else if eq $k "assigned"}}{{if and $e.User (eq $e.User.ID $e.By.ID)}}took this on{{else}}asked {{template "user" $e.User}} to take this on{{end}}
+{{- else if eq $k "unassigned"}}{{if and $e.User (eq $e.User.ID $e.By.ID)}}let go of this{{else}}took {{template "user" $e.User}} off this{{end}}
+{{- else if eq $k "milestoned"}}put this into the milestone <b>{{$v.Str "milestone"}}</b>
+{{- else if eq $k "demilestoned"}}took this out of the milestone <b>{{$v.Str "milestone"}}</b>
+{{- else if eq $k "renamed"}}changed the title from <s>{{title ($v.Str "from")}}</s> to <b>{{title ($v.Str "to")}}</b>
+{{- else if eq $k "locked"}}locked the conversation{{with $v.Str "lock_reason"}} as {{.}}{{end}}
+{{- else if eq $k "unlocked"}}unlocked the conversation
+{{- else if eq $k "pinned"}}pinned this
+{{- else if eq $k "unpinned"}}unpinned this
+{{- else if eq $k "cross-referenced"}}mentioned this in {{template "issue-link" $e.Issue}}
+{{- else if eq $k "referenced"}}mentioned this in a commit {{range $e.Commits}}<code><a href="{{$p.Path "/commit/%s" .ID}}">{{short .ID}}</a></code> {{title .Title}}{{end}}
+{{- else if eq $k "head_ref_deleted"}}deleted the branch <span class="refname">{{$v.Str "ref"}}</span>
+{{- else if eq $k "head_ref_restored"}}brought back the branch <span class="refname">{{$v.Str "ref"}}</span>
+{{- else if eq $k "head_ref_force_pushed"}}rewrote the branch, from <code>{{short ($v.Str "before")}}</code> to <code>{{short ($v.Str "after")}}</code>{{if gt ($v.Num "version") 1}}. <a href="{{.Action}}/files?versions={{sub ($v.Num "version") 1}}..{{$v.Num "version"}}">See what changed</a>{{end}}
+{{- else if eq $k "base_ref_changed"}}changed the base from <span class="refname">{{$v.Str "from"}}</span> to <span class="refname">{{$v.Str "to"}}</span>
+{{- else if eq $k "review_requested"}}asked {{if $e.Team}}the team <b>{{$e.Team.Name}}</b>{{else}}{{template "user" $e.User}}{{end}} for a review
+{{- else if eq $k "review_request_removed"}}no longer asks {{if $e.Team}}the team <b>{{$e.Team.Name}}</b>{{else}}{{template "user" $e.User}}{{end}} for a review
+{{- else if eq $k "review_dismissed"}}set a review aside{{with $v.Str "message"}}: {{.}}{{end}}
+{{- else if eq $k "ready_for_review"}}marked this as ready for review
+{{- else if eq $k "convert_to_draft"}}turned this into a draft
+{{- else if eq $k "added_to_merge_queue"}}put this into the merge queue
+{{- else if eq $k "removed_from_merge_queue"}}took this out of the merge queue{{with $v.Str "reason"}}: {{.}}{{end}}
+{{- else if eq $k "auto_merge_enabled"}}set this to merge by itself once everything is met
+{{- else if eq $k "auto_merge_disabled"}}stopped this from merging by itself
+{{- else if eq $k "transferred"}}moved this here from another repository
+{{- else if eq $k "sub_issue_added"}}added the part {{template "issue-link" $e.Issue}}
+{{- else if eq $k "sub_issue_removed"}}removed the part {{template "issue-link" $e.Issue}}
+{{- else if eq $k "parent_issue_added"}}made this a part of {{template "issue-link" $e.Issue}}
+{{- else if eq $k "parent_issue_removed"}}took this out of {{template "issue-link" $e.Issue}}
+{{- else if eq $k "blocked_by_added"}}marked this as waiting for {{template "issue-link" $e.Issue}}
+{{- else if eq $k "blocked_by_removed"}}noted that this no longer waits for {{template "issue-link" $e.Issue}}
+{{- else if eq $k "blocking_added"}}noted that this holds up {{template "issue-link" $e.Issue}}
+{{- else if eq $k "blocking_removed"}}noted that this no longer holds up {{template "issue-link" $e.Issue}}
+{{- else if eq $k "issue_type_added"}}set the type to <b>{{$v.Str "name"}}</b>
+{{- else if eq $k "issue_type_removed"}}removed the type
+{{- else if eq $k "connected"}}made the branch <a class="refname" href="{{$p.Link "tree" ($v.Str "branch") ""}}">{{$v.Str "branch"}}</a> for this
+{{- else}}{{lower (humanize $k)}}{{end}}{{end}}
+
+{{define "pick-menu"}}<details class="menu"><summary class="bare" aria-label="Change {{lower .Title}}">{{icon "gear"}}</summary><form class="pop right" method="post" action="{{.Action}}" data-filter><div class="pop-pad"><input type="search" placeholder="Filter" aria-label="Filter" data-filter-input></div><div style="max-height:17rem;overflow:auto">{{$x := .}}{{range .Items}}<label class="check" style="padding:.32rem .6rem"><input type="{{or $x.Type "checkbox"}}" name="{{$x.Name}}" value="{{index . 0}}"{{if index . 2}} checked{{end}}><span>{{index . 1}}</span></label>{{end}}</div><div class="pop-pad"><button class="btn small main" style="width:100%">Set</button></div></form></details>{{end}}

@@ -1,0 +1,1 @@
+{{define "main"}}<div class="gate"><h1>Connect a device</h1><form class="card form" method="post" action="/login/device">{{template "field" (dict "Name" "code" "Label" "Code" "Need" true "Focus" true "Value" .Code "Hint" "XXXX-XXXX" "Help" "Your device or terminal shows it. Never enter a code that somebody sent you.")}}<button class="btn main">Go on</button></form></div>{{end}}

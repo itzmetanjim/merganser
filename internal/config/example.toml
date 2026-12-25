@@ -1,0 +1,162 @@
+# Configuration of an instance. Everything here shows the default, so keep
+# only the lines that you change. Each setting can also come from the
+# environment: FORGE_INSTANCE__NAME sets name in [instance].
+
+[instance]
+name = "Merganser"                 # shown everywhere a product name would be
+tagline = "A home for your code that you can take with you."
+url = "http://localhost:3000"      # public address, without a path
+data = "./data"                    # repositories, files, keys and the SQLite database
+accent = ""                        # CSS colour of buttons and links
+logo = ""                          # SVG or PNG file that replaces the mark
+object_format = "sha1"             # sha1 or sha256, for new repositories
+branch = "main"                    # name of the first branch
+footer = ""                        # Markdown at the bottom of each page
+private = false                    # nothing is visible without signing in
+
+[http]
+listen = ":3000"
+tls_cert = ""                      # leave empty behind a proxy that does TLS
+tls_key = ""
+trusted_proxies = []               # addresses whose X-Forwarded-For is believed
+
+[ssh]
+listen = ":2222"
+host = ""                          # name in clone addresses, if it isn't that of the URL
+port = 0                           # port in clone addresses, if it isn't that of listen
+user = "git"
+
+[database]
+url = ""                           # sqlite:PATH or postgres://USER:PASSWORD@HOST/NAME; empty is SQLite in data
+
+[storage]                          # for attachments, release files, packages, LFS, logs and artifacts
+type = "file"                      # file or s3
+endpoint = ""
+region = ""
+bucket = ""
+access_key = ""
+secret_key = ""
+path_style = true
+
+[mail]                             # without a host no mail is sent
+host = ""
+port = 587
+user = ""
+password = ""
+from = ""
+tls = "starttls"                   # starttls, tls or none
+
+[accounts]
+registration = "open"              # open, approval, invite or closed
+verify_email = false
+require_two_factor = false
+session_days = 30
+default_private_repositories = false
+users_can_create_organizations = true
+reserved_names = []
+
+# Every part can be left out. Its pages, API operations and background work
+# are then gone; what was stored stays and comes back with it.
+[components]
+ssh = true
+lfs = true
+mirrors = true
+insights = true
+issues = true
+pulls = true
+merge_queue = true
+discussions = true
+projects = true
+wiki = true
+snippets = true
+social = true                      # stars, follows and the feed
+orgs = true
+apps = true                        # OAuth apps and installable apps
+oidc_login = false                 # sign in with another provider, see [[oidc]]
+graphql = true
+webhooks = true
+ci = true
+releases = true
+packages = true
+pages = true
+secret_scanning = true
+dependencies = true
+code_scanning = true
+advisories = true
+federation = false                 # talk to other instances, see [federation]
+import = true
+
+[ci]
+# Where jobs go when no registered runner has their labels:
+#   none     nowhere; they wait for a runner
+#   host     straight on this machine; only when you trust everybody who can push
+#   docker   a container per job on this machine
+#   e2b      a sandbox at e2b.dev, or your own E2B server
+#   vercel   a sandbox at Vercel
+#   command  a program of yours that starts a runner somewhere
+runner = "none"
+labels = ["ubuntu-latest", "self-hosted", "linux"]
+capacity = 2                       # jobs at once
+image = "ghcr.io/catthehacker/ubuntu:act-24.04"
+actions_url = "https://github.com" # where "uses: owner/name" is looked up when it isn't here
+job_minutes = 360
+log_days = 90
+artifact_days = 90
+cache_megabytes = 10240            # per repository
+e2b_api_key = ""
+e2b_template = "base"
+e2b_url = "https://api.e2b.app"
+vercel_token = ""
+vercel_team = ""
+vercel_project = ""
+vercel_url = "https://api.vercel.com"
+command = []                       # started with RUNNER_URL and RUNNER_TOKEN set
+
+[packages]
+container = true
+npm = true
+maven = true
+nuget = true
+rubygems = true
+pypi = true
+cargo = true
+go = true
+generic = true
+
+[pages]
+domain = ""                        # serves sites at OWNER.DOMAIN; use a domain of its own
+listen = ""                        # or serves them at /OWNER/NAME on another port
+url = ""                           # public address of that port
+
+[federation]
+mode = "allow"                     # open, or allow for the listed hosts only
+allow = []
+block = []
+allow_private_hosts = false        # plain HTTP and private addresses, for tests
+
+[limits]                           # 0 is no limit
+api_requests_per_hour = 15000
+anonymous_api_requests_per_hour = 600
+graphql_points_per_hour = 15000
+search_requests_per_minute = 60
+upload_megabytes = 2048
+web_file_megabytes = 25
+push_file_megabytes = 0
+repositories_per_user = 0
+diff_files = 300
+diff_lines = 20000
+webhooks_to_private_addresses = false
+
+[compat]
+version = "3.21.0"                 # what gh and other clients are told, to pick features
+headers = true                     # also send webhook headers under the names that programs written for GitHub expect
+
+# One block for each provider to sign in with.
+# [[oidc]]
+# id = "company"
+# name = "Company login"
+# issuer = "https://login.example.com"
+# client_id = ""
+# client_secret = ""
+# scopes = ["openid", "profile", "email"]
+# create_accounts = true

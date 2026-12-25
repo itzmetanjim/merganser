@@ -1,0 +1,4 @@
+{{define "main"}}{{$p := .P}}<div class="narrow" style="padding:0"><h1 class="mb">What is it about?</h1><div class="card rows">
+{{range .Templates}}<article><div class="grow"><h3>{{.Name}}</h3><p class="muted">{{.About}}</p></div><a class="btn main" href="{{$p.Path "/issues/new?template=%s" (queryesc .File)}}">Start</a></article>{{end}}
+{{range .Links}}<article><div class="grow"><h3>{{.Name}} {{icon "external" "tiny"}}</h3><p class="muted">{{.About}}</p></div><a class="btn" href="{{safeurl .URL}}" rel="nofollow">Open</a></article>{{end}}
+{{if .Blank}}<article><div class="grow"><h3>Something else</h3><p class="muted">Start with an empty page.</p></div><a class="btn" href="{{$p.Path "/issues/new"}}">Start</a></article>{{end}}</div></div>{{end}}

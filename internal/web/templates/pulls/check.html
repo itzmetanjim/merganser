@@ -1,0 +1,1 @@
+{{define "main"}}{{$p := .P}}{{with .Commit}}<p class="mb">{{icon "commit"}} <a href="{{$p.Path "/commit/%s" .ID}}">{{title .Title}}</a> <code>{{short .ID}}</code></p>{{end}}{{template "check-pick" (dict "P" $p "C" .Pick "Head" .Pick.Run.HeadID)}}{{end}}

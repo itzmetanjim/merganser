@@ -60,7 +60,10 @@ func Open(dsn string) (*DB, error) {
 	return &DB{sql: s}, s.Ping()
 }
 
-// Close closes the connections.
+// Ping checks that the database answers.
+func (d *DB) Ping(ctx context.Context) error { return d.sql.PingContext(ctx) }
+
+// Close closes the database.
 func (d *DB) Close() error { return d.sql.Close() }
 
 type runner interface {

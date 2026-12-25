@@ -365,3 +365,52 @@ func (a *Service) DiscussionLabels(ctx context.Context, id int64) []*Label {
 	l, _ := db.Many[Label](ctx, a.DB, "WHERE t.id IN (SELECT label_id FROM discussion_labels WHERE discussion_id=?) ORDER BY t.lower_name", id)
 	return l
 }
+
+// IssueToDiscussion moves an issue with its comments to the discussions. It
+// keeps its number, so old links still lead to it.
+func (a *Service) IssueToDiscussion(ctx context.Context, r *Repo, i *Issue, category int64) (*Discussion, error) {
+	if i.IsPull {
+		return nil, Bad(422, "Pull requests can't become discussions.")
+	}
+	if !a.DiscussionsOn(r) {
+		return nil, Bad(410, "Discussions are disabled for this repo")
+	}
+	if err := a.Need(ctx, r, Triage, "issues"); err != nil {
+		return nil, err
+	}
+	c, err := db.ByID[Category](ctx, a.DB, category)
+	if err != nil || c.RepoID != r.ID || c.Format == "poll" {
+		return nil, Invalid("Discussion", "category", "invalid", "Choose a category.")
+	}
+	d := &Discussion{RepoID: r.ID, Number: i.Number, CategoryID: c.ID, Title: i.Title, Body: i.Body, AuthorID: i.AuthorID, State: i.State, Locked: i.Locked, LockReason: i.LockReason, Comments: i.Comments, EditedAt: i.EditedAt, CreatedAt: i.CreatedAt, UpdatedAt: db.Now(), ClosedAt: i.ClosedAt}
+	if d.State == "closed" {
+		d.Reason = "resolved"
+	}
+	who := a.actor(ctx)
+	err = a.DB.Tx(ctx, func(ctx context.Context) error {
+		if err := db.Insert(ctx, a.DB, d); err != nil {
+			return err
+		}
+		for _, q := range []string{
+			"UPDATE comments SET kind='discussion', subject_id=? WHERE kind='issue' AND subject_id=?",
+			"UPDATE reactions SET kind='discussion', subject_id=? WHERE kind='issue' AND subject_id=?",
+			"UPDATE edits SET kind='discussion', subject_id=? WHERE kind='issue' AND subject_id=?",
+			"INSERT INTO discussion_labels (discussion_id, label_id) SELECT ?, label_id FROM issue_labels WHERE issue_id=?",
+		} {
+			if _, err := a.DB.Exec(ctx, q, d.ID, i.ID); err != nil {
+				return err
+			}
+		}
+		if err := a.dropIssue(ctx, i); err != nil {
+			return err
+		}
+		a.recount(ctx, r, "open_issues")
+		a.countMilestone(ctx, i.MilestoneID)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	a.Emit(ctx, &Event{Name: "discussion", Action: "created", Repo: r, Discussion: d, Sender: who})
+	return d, nil
+}

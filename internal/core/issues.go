@@ -1051,17 +1051,25 @@ func (a *Service) DeleteIssue(ctx context.Context, r *Repo, i *Issue) error {
 		return Bad(422, "Pull requests can't be deleted.")
 	}
 	return a.DB.Tx(ctx, func(ctx context.Context) error {
-		for _, q := range []string{"DELETE FROM comments WHERE kind='issue' AND subject_id=?", "DELETE FROM issue_events WHERE issue_id=?", "DELETE FROM issue_labels WHERE issue_id=?", "DELETE FROM issue_assignees WHERE issue_id=?",
-			"DELETE FROM project_items WHERE issue_id=?", "DELETE FROM issue_field_values WHERE issue_id=?", "DELETE FROM notifications WHERE kind='Issue' AND subject_id=?", "UPDATE issues SET parent_id=0 WHERE parent_id=?", "DELETE FROM issues WHERE id=?"} {
-			if _, err := a.DB.Exec(ctx, q, i.ID); err != nil {
-				return err
-			}
+		if err := a.dropIssue(ctx, i); err != nil {
+			return err
 		}
 		a.recount(ctx, r, "open_issues")
 		a.countMilestone(ctx, i.MilestoneID)
 		a.Emit(ctx, &Event{Name: "issues", Action: "deleted", Repo: r, Issue: i, Sender: a.actor(ctx)})
 		return nil
 	})
+}
+
+// dropIssue removes the rows of an issue.
+func (a *Service) dropIssue(ctx context.Context, i *Issue) error {
+	for _, q := range []string{"DELETE FROM comments WHERE kind='issue' AND subject_id=?", "DELETE FROM issue_events WHERE issue_id=?", "DELETE FROM issue_labels WHERE issue_id=?", "DELETE FROM issue_assignees WHERE issue_id=?",
+		"DELETE FROM project_items WHERE issue_id=?", "DELETE FROM issue_field_values WHERE issue_id=?", "DELETE FROM notifications WHERE kind='Issue' AND subject_id=?", "UPDATE issues SET parent_id=0 WHERE parent_id=?", "DELETE FROM issues WHERE id=?"} {
+		if _, err := a.DB.Exec(ctx, q, i.ID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Comments.

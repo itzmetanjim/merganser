@@ -1,0 +1,65 @@
+{{define "ref-menu"}}{{$p := .P}}{{$rv := .Rev}}{{$kind := .Kind}}<details class="menu"><summary class="btn">{{if eq $rv.Kind "tag"}}{{icon "label"}}{{else if eq $rv.Kind "commit"}}{{icon "commit"}}{{else}}{{icon "branch"}}{{end}} <b>{{short $rv.Name}}</b> {{icon "chevron-down" "tiny"}}</summary>
+<div class="pop" data-filter>
+<div class="pop-pad"><input type="search" placeholder="Find a branch or tag" aria-label="Find a branch or tag" data-filter-input></div>
+<div class="pop scroll" style="position:static;box-shadow:none;padding:0">
+<h3>Branches</h3>{{range .Refs.Branches}}<a href="{{$p.Link $kind .Short $rv.Path}}"{{if eq .Short $rv.Name}} aria-current="true"{{end}}><span class="grow">{{.Short}}</span>{{if eq .Short $p.Repo.Branch}}<span class="tag">default</span>{{end}}</a>{{end}}
+{{if .Refs.Tags}}<h3>Tags</h3>{{range .Refs.Tags}}<a href="{{$p.Link $kind .Short $rv.Path}}"{{if eq .Short $rv.Name}} aria-current="true"{{end}}>{{.Short}}</a>{{end}}{{end}}
+</div>
+{{if $p.Can "write"}}<hr><form class="pop-pad row" method="post" action="{{$p.Path "/branches"}}"><input type="hidden" name="from" value="{{$rv.Name}}"><input name="name" type="text" placeholder="New branch from {{short $rv.Name}}" aria-label="Name of a new branch" required class="grow"><button class="btn small main">Create</button></form>{{end}}
+<hr><a href="{{$p.Path "/branches"}}">All branches</a><a href="{{$p.Path "/tags"}}">All tags</a>
+</div></details>{{end}}
+
+{{define "crumbs"}}{{$p := .P}}{{$rv := .Rev}}<div class="crumbs"><a href="{{$p.Link "tree" $rv.Name ""}}"><b>{{$p.Repo.Name}}</b></a>{{$l := $rv.Crumbs}}{{$n := len $l}}{{range $i, $c := $l}}<span>/</span>{{if eq (add $i 1) (int $n)}}<b>{{$c.Name}}</b>{{else}}<a href="{{$p.Link "tree" $rv.Name $c.Path}}">{{$c.Name}}</a>{{end}}{{end}} {{template "copy" $rv.Path}}</div>{{end}}
+
+{{define "who"}}{{if .Who}}<a class="user" href="/{{.Who.Login}}">{{.Who.Login}}</a>{{else}}<span class="user">{{.Author.Name}}</span>{{end}}{{end}}
+{{define "who-face"}}{{if .C.Who}}{{avatar .C.Who .Size}}{{else}}{{face .C.Author.Email .C.Author.Name .Size}}{{end}}{{end}}
+
+{{define "proof"}}{{if .Verified}}<details class="menu"><summary class="tag good">Verified</summary><div class="pop pop-pad"><p>{{if .ByServer}}This commit was made on this instance and signed with its key.{{else}}Signed with a key of {{with .Signer}}<a href="/{{.Login}}" style="display:inline;padding:0">{{.Login}}</a>{{end}}.{{end}}</p>{{with .KeyType}}<p class="muted mono">{{.}}</p>{{end}}{{with .Fingerprint}}<p class="muted mono" style="overflow-wrap:anywhere">{{.}}</p>{{end}}</div></details>{{else if and (ne .Reason "unsigned") .Reason}}<span class="tag wait" title="{{humanize .Reason}}">Unverified</span>{{end}}{{end}}
+
+{{define "rollup"}}{{if .Rollup}}<details class="menu"><summary aria-label="Checks: {{.Rollup}}">{{template "status-icon" .Rollup}}</summary><div class="pop right pop-pad"><ul class="checks-list">{{range .Checks}}<li>{{template "status-icon" .State}}<span class="grow"><b>{{.Name}}</b> <span class="muted">{{.Desc}}</span></span>{{if .Run}}<a href="{{$.Base}}/runs/{{.Run.ID}}" style="width:auto">Details</a>{{else if .URL}}<a href="{{safeurl .URL}}" style="width:auto" rel="nofollow">Details</a>{{end}}</li>{{end}}</ul></div></details>{{end}}{{end}}
+
+{{define "commit-row"}}{{$p := .P}}{{$c := .C}}<li id="c{{short $c.ID}}">{{template "who-face" (dict "C" $c "Size" 28)}}<div class="grow"><h3><a href="{{$p.Path "/commit/%s" $c.ID}}">{{title $c.Title}}</a>{{if $c.Body}} <details class="inline-more"><summary class="bare" aria-label="Whole message">{{icon "more"}}</summary><pre class="commit-body">{{$p.Message $c.Body}}</pre></details>{{end}}</h3><p class="meta">{{template "who" $c}} <span>{{when $c.Committer.When}}</span>{{template "rollup" (dict "Rollup" $c.Rollup "Checks" $c.Checks "Base" ($p.Path ""))}}</p></div>{{template "proof" $c.Proof}}<code><a href="{{$p.Path "/commit/%s" $c.ID}}">{{short $c.ID}}</a></code>{{template "copy" $c.ID}}<a class="bare" href="{{$p.Link "tree" $c.ID ""}}" aria-label="Files at this commit" title="Files at this commit">{{icon "code"}}</a></li>{{end}}
+
+{{define "commit-days"}}{{$p := .P}}{{range .Days}}<section class="mb"><h2 class="muted mb" style="margin-bottom:.5rem;font-size:.95rem">{{icon "commit"}} {{date .At}}</h2><ul class="card rows">{{range .L}}{{template "commit-row" (dict "P" $p "C" .)}}{{end}}</ul></section>{{end}}{{end}}
+
+{{define "more-lines"}}{{$split := .Split}}{{range .Rows}}{{if $split}}<tr class="ctx"><td class="ln" data-n="{{.Old}}"></td><td class="lc" data-m=" ">{{.HTML}}</td><td class="ln" data-n="{{.New}}"></td><td class="lc" data-m=" ">{{.HTML}}</td></tr>{{else}}<tr class="ctx"><td class="ln" data-n="{{.Old}}"></td><td class="ln" data-n="{{.New}}"></td><td class="lc" data-m=" ">{{.HTML}}</td></tr>{{end}}{{end}}{{end}}
+
+{{define "diff-stat"}}<span class="stat"><span class="p">+{{.Additions}}</span> <span class="m">−{{.Deletions}}</span></span>{{end}}
+
+{{define "diff"}}{{$p := .P}}{{$v := .V}}{{$ctx := .}}
+<div class="diff-bar"><button type="button" class="bare" data-toggle-tree aria-label="List of files" title="List of files">{{icon "list"}}</button><span>{{plural (len $v.Files) "file" "files"}} changed</span> {{template "diff-stat" $v}}
+{{with .Extra}}{{.}}{{end}}
+<span class="row" style="margin-left:auto">
+<details class="menu"><summary class="btn small">{{icon "sliders"}} View</summary><div class="pop right"><a href="{{$p.With "diff" "unified"}}"{{if not $v.Split}} aria-current="true"{{end}}>{{icon "list"}} One column</a><a href="{{$p.With "diff" "split"}}"{{if $v.Split}} aria-current="true"{{end}}>{{icon "split"}} Side by side</a><hr>{{if $v.Space}}<a href="{{$p.With "w" ""}}">{{icon "check"}} White space is ignored</a>{{else}}<a href="{{$p.With "w" "1"}}">Ignore white space</a>{{end}}</div></details>
+{{.Buttons}}</span></div>
+<div class="diff-grid" data-diff>
+<nav class="diff-tree" aria-label="Changed files"><input type="search" placeholder="Filter files" aria-label="Filter files" data-filter-files>{{range $v.Tree}}{{if .F}}<a href="#{{.F.ID}}" style="padding-left:{{if .Depth}}1.3rem{{else}}.5rem{{end}}">{{if eq .F.Status "added"}}{{icon "file-plus" "good"}}{{else if eq .F.Status "removed"}}{{icon "file-x" "bad"}}{{else if eq .F.Status "renamed"}}{{icon "file-symlink" "wait"}}{{else}}{{icon "file-diff" "dull"}}{{end}}<span>{{base .F.Path}}</span></a>{{else}}<div class="d">{{icon "folder"}} {{.Dir}}</div>{{end}}{{end}}</nav>
+<div>{{range $v.Files}}{{template "diff-file" (dict "P" $p "V" $v "F" . "Rev" $ctx.Rev "Action" $ctx.Action "Review" $v.Review)}}{{end}}
+{{if $v.More}}<p class="note">{{icon "info"}} {{plural $v.More "more file isn't" "more files aren't"}} shown here. Fetch the change with git to see everything.</p>{{end}}
+{{if not $v.Files}}{{template "blank" (dict "Icon" "file-diff" "Title" "Nothing changed" "Text" "The files are the same on both sides.")}}{{end}}</div></div>{{end}}
+
+{{define "diff-file"}}{{$p := .P}}{{$v := .V}}{{$f := .F}}{{$rev := .Rev}}{{$x := .}}
+<details class="card diff-file" id="{{$f.ID}}"{{if not $f.Shut}} open{{end}} data-path="{{$f.Path}}"><summary>{{icon "chevron-right"}}<span class="fname">{{if and (ne $f.Old $f.New) $f.Old $f.New (ne $f.Status "added") (ne $f.Status "removed")}}{{$f.Old}} → {{end}}{{$f.Path}}</span>{{template "copy" $f.Path}}{{with $f.Owners}}<span class="muted" title="Owned by {{join . ", "}}">{{icon "shield"}}</span>{{end}}{{if ne $f.Status "modified"}}<span class="tag">{{$f.Status}}</span>{{end}}{{if and $f.OldMode $f.NewMode (ne $f.OldMode $f.NewMode) (ne $f.Status "added") (ne $f.Status "removed")}}<span class="tag">{{$f.OldMode}} → {{$f.NewMode}}</span>{{end}}{{template "diff-stat" $f}}<span class="squares">{{range $f.Squares}}<i class="{{.}}"></i>{{end}}</span>
+{{if and $v.Pull $p.User}}<label class="row nowrap" style="gap:.3rem" data-viewed="{{$x.Action}}"><input type="checkbox" value="{{$f.Path}}"{{if eq $f.Viewed "yes"}} checked{{end}}> {{if eq $f.Viewed "changed"}}<span class="wait">Changed since</span>{{else}}Viewed{{end}}</label>{{end}}
+<span class="menu-hold"><a class="bare" href="{{$p.Link "blob" $rev $f.Path}}" title="Open the file" aria-label="Open the file">{{icon "external"}}</a></span></summary>
+{{if $f.Shut}}<p class="pad muted">{{$f.Shut}}</p>{{end}}
+{{range $f.Threads}}<div class="pad">{{template "thread" (dict "P" $p "T" . "Action" $x.Action)}}</div>{{end}}
+{{if $f.Image}}<div class="img-diff">{{with $f.OldRaw}}<figure><img src="{{.}}" alt="Before"><figcaption class="muted">Before</figcaption></figure>{{end}}{{with $f.NewRaw}}<figure><img src="{{.}}" alt="After"><figcaption class="muted">After</figcaption></figure>{{end}}</div>
+{{else if $f.Binary}}<p class="pad muted">This file isn't text, so the change can't be shown.</p>
+{{else if not $f.Rows}}<p class="pad muted">{{if eq $f.Status "renamed"}}The file was moved without other changes.{{else if ne $f.OldMode $f.NewMode}}Only the mode of the file changed.{{else}}The file is empty.{{end}}</p>
+{{else if $v.Split}}<table class="diff" data-src="{{$p.Path "/lines/%s/%s" $rev (pathesc $f.New)}}" data-split="1"><colgroup><col class="ln"><col><col class="ln"><col></colgroup><tbody>
+{{range $f.Pairs}}{{if .Hunk}}{{template "hunk" (dict "R" .Hunk "Cols" 3)}}{{else}}<tr>{{if .L}}<td class="ln {{if ne .L.Kind "ctx"}}{{.L.Kind}}{{end}}" data-n="{{.L.Old}}"></td><td class="lc {{if ne .L.Kind "ctx"}}{{.L.Kind}}{{end}}" data-m="{{if eq .L.Kind "del"}}-{{else}} {{end}}">{{if and $v.CanTalk (eq .L.Kind "del")}}<a class="plus" href="?at={{.L.Spot}}.{{$f.N}}#here" data-spot="LEFT {{.L.Old}}" aria-label="Comment on line {{.L.Old}}">+</a>{{end}}{{.L.HTML}}</td>{{else}}<td class="ln void"></td><td class="void"></td>{{end}}{{if .R}}<td class="ln {{if ne .R.Kind "ctx"}}{{.R.Kind}}{{end}}" data-n="{{.R.New}}"></td><td class="lc {{if ne .R.Kind "ctx"}}{{.R.Kind}}{{end}}" data-m="{{if eq .R.Kind "add"}}+{{else}} {{end}}">{{if $v.CanTalk}}<a class="plus" href="?at={{.R.Spot}}.{{$f.N}}#here" data-spot="RIGHT {{.R.New}}" aria-label="Comment on line {{.R.New}}">+</a>{{end}}{{.R.HTML}}</td>{{else}}<td class="ln void"></td><td class="void"></td>{{end}}</tr>
+{{if .L}}{{if eq .L.Kind "del"}}{{template "under-line" (dict "P" $p "R" .L "F" $f "Cols" 4 "Action" $x.Action "Review" $x.Review)}}{{end}}{{end}}{{if .R}}{{template "under-line" (dict "P" $p "R" .R "F" $f "Cols" 4 "Action" $x.Action "Review" $x.Review)}}{{end}}{{end}}{{end}}</tbody></table>
+{{else}}<table class="diff" data-src="{{$p.Path "/lines/%s/%s" $rev (pathesc $f.New)}}"><colgroup><col class="ln"><col class="ln"><col></colgroup><tbody>
+{{range $f.Rows}}{{if eq .Kind "hunk"}}{{template "hunk" (dict "R" . "Cols" 2)}}{{else}}<tr class="{{.Kind}}"><td class="ln" data-n="{{if .Old}}{{.Old}}{{end}}"></td><td class="ln" data-n="{{if .New}}{{.New}}{{end}}"></td><td class="lc" data-m="{{if eq .Kind "add"}}+{{else if eq .Kind "del"}}-{{else}} {{end}}">{{if $v.CanTalk}}<a class="plus" href="?at={{.Spot}}.{{$f.N}}#here" data-spot="{{.Side}} {{.Line}}" aria-label="Comment on line {{.Line}}">+</a>{{end}}{{.HTML}}{{if .NoEOL}} <span class="muted" title="No newline at the end">⊘</span>{{end}}</td></tr>
+{{template "under-line" (dict "P" $p "R" . "F" $f "Cols" 3 "Action" $x.Action "Review" $x.Review)}}{{end}}{{end}}</tbody></table>{{end}}</details>{{end}}
+
+{{define "hunk"}}<tr class="hunk"><td>{{with .R.Gap}}<button type="button" class="bare" data-gap="{{.From}} {{.To}} {{.Shift}}" aria-label="Show more lines" title="Show more lines">{{icon "unfold"}}</button>{{end}}</td><td colspan="{{.Cols}}">{{.R.HTML}}</td></tr>{{end}}
+
+{{define "under-line"}}{{$x := .}}{{range .R.Notes}}<tr class="inline"><td colspan="{{$x.Cols}}"><div class="note {{if eq .Level "failure"}}bad{{else if eq .Level "warning"}}warn{{end}}">{{if eq .Level "failure"}}{{icon "circle-x"}}{{else}}{{icon "alert"}}{{end}}<div><b>{{or .Title "Check"}}</b><p>{{.Message}}</p></div></div></td></tr>{{end}}
+{{range .R.Threads}}<tr class="inline"><td colspan="{{$x.Cols}}">{{template "thread" (dict "P" $x.P "T" . "Action" $x.Action)}}</td></tr>{{end}}
+{{if .R.Form}}<tr class="inline" id="here"><td colspan="{{.Cols}}">{{template "line-form" (dict "P" .P "Path" .F.Path "Side" .R.Side "Line" .R.Line "Action" .Action "Review" .Review)}}</td></tr>{{end}}{{end}}
+
+{{define "line-form"}}<form class="card pad form thread" method="post" action="{{.Action}}/line" data-line-form><input type="hidden" name="path" value="{{.Path}}"><input type="hidden" name="side" value="{{.Side}}"><input type="hidden" name="line" value="{{.Line}}"><input type="hidden" name="start" value="">
+{{template "composer" (dict "Hint" "Say something about this line" "Need" true "Focus" true "Suggest" true "Rows" 4)}}
+<div class="row end"><button type="button" class="btn small" data-cancel>Cancel</button>{{if .Review}}<button class="btn small main" name="do" value="review">Add to your review</button>{{else}}<button class="btn small" name="do" value="now">Comment now</button><button class="btn small main" name="do" value="review">Start a review</button>{{end}}</div></form>{{end}}

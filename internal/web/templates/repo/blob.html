@@ -1,0 +1,19 @@
+{{define "main"}}{{$p := .P}}{{$rv := .Rev}}
+<div class="bar">{{template "ref-menu" (dict "P" $p "Rev" $rv "Refs" .Refs "Kind" "blob")}}{{template "crumbs" (dict "P" $p "Rev" $rv)}}<a class="btn small" style="margin-left:auto" href="{{$p.Link "find" $rv.Name ""}}" data-hotkey="t">{{icon "search"}} Go to file</a></div>
+<div class="card">
+{{with .Head}}<div class="commit-line">{{template "who-face" (dict "C" . "Size" 22)}}{{template "who" .}}<span class="msg"><a href="{{$p.Path "/commit/%s" .ID}}">{{title .Title}}</a></span>{{template "rollup" (dict "Rollup" .Rollup "Checks" .Checks "Base" ($p.Path ""))}}<code><a href="{{$p.Path "/commit/%s" .ID}}">{{short .ID}}</a></code><span class="muted nowrap">{{when .Committer.When}}</span><a class="bare nowrap" href="{{$p.Link "commits" $rv.Name $rv.Path}}">{{icon "blame"}} History</a></div>{{end}}
+<div class="file-bar"><div class="grow">{{if .Both}}<span class="btns"><a class="btn small" href="{{$p.With "plain" ""}}"{{if not .Plain}} aria-current="true"{{end}}>Preview</a><a class="btn small" href="{{$p.With "plain" "1"}}"{{if .Plain}} aria-current="true"{{end}}>Code</a></span>{{end}}
+{{with .LineCount}}<span>{{plural . "line" "lines"}}{{with $.Sloc}} ({{.}} with text){{end}}</span>{{end}}<span>{{bytes .Size}}</span>{{with .Lang}}<span>{{.}}</span>{{end}}{{if .LFS}}<span class="tag">Large file storage</span>{{end}}{{if .E.IsLink}}<span class="tag">Symbolic link</span>{{end}}{{if eq .E.Mode "100755"}}<span class="tag">Executable</span>{{end}}{{with .OwnedBy}}<span title="Owners of this file">{{icon "shield"}} {{join . " "}}</span>{{end}}</div>
+<a class="btn small" href="{{$p.Link "blame" $rv.Name $rv.Path}}">Blame</a><a class="btn small" href="{{$p.Link "raw" $rv.Name $rv.Path}}">Raw</a><button type="button" class="btn small" data-copy-url="{{$p.Link "raw" $rv.Name $rv.Path}}" aria-label="Copy the file" title="Copy the file">{{icon "copy"}}</button><a class="btn small" href="{{$p.Link "raw" $rv.Name $rv.Path}}" download aria-label="Download" title="Download">{{icon "download"}}</a>
+{{if and $p.User (eq $rv.Kind "branch") (not $p.Repo.Archived)}}{{if not .Bin}}<a class="btn small" href="{{$p.Link "edit" $rv.Name $rv.Path}}" data-hotkey="e">{{icon "edit"}} Edit</a>{{end}}<a class="btn small danger" href="{{$p.Link "delete" $rv.Name $rv.Path}}" aria-label="Remove" title="Remove">{{icon "trash"}}</a>{{end}}
+{{if eq $rv.Kind "branch"}}{{with .Head}}<a class="bare" href="{{$p.Link "blob" .ID $rv.Path}}" data-hotkey="y" title="A link that keeps showing this version">{{icon "link"}}</a>{{end}}{{end}}</div>
+{{with .Owners}}{{if .Errors}}<div class="pad">{{range .Errors}}<p class="note bad">{{icon "alert"}} Line {{.Line}}: {{.Kind}}{{with .Suggestion}}. {{.}}{{end}}</p>{{end}}</div>{{end}}{{end}}
+{{if .Code}}<div class="code-box"><table class="code" data-lines><tbody>{{range $i, $l := .Lines}}{{$n := add $i 1}}<tr id="L{{$n}}"><td class="ln"><a href="#L{{$n}}" data-n="{{$n}}"></a></td><td class="lc">{{$l}}</td></tr>
+{{end}}</tbody></table></div>
+{{else if .Doc}}<article class="prose pad" style="padding:1.4rem 1.8rem">{{.Doc}}</article>
+{{else if .Cells}}<div class="scroll-x pad"><table class="sheet" data-sort>{{range $i, $r := .Cells}}{{if eq $i 0}}<thead><tr>{{range $r}}<th>{{.}}</th>{{end}}</tr></thead><tbody>{{else}}<tr>{{range $r}}<td>{{.}}</td>{{end}}</tr>{{end}}{{end}}</tbody></table></div>
+{{else if eq .Kind "image"}}<div class="img-diff"><img src="{{$p.Link "raw" $rv.Name $rv.Path}}" alt="{{$rv.Path}}"></div>
+{{else if eq .Kind "video"}}<div class="img-diff"><video src="{{$p.Link "raw" $rv.Name $rv.Path}}" controls></video></div>
+{{else if eq .Kind "audio"}}<div class="img-diff"><audio src="{{$p.Link "raw" $rv.Name $rv.Path}}" controls></audio></div>
+{{else}}{{template "blank" (dict "Icon" "file" "Title" "This file isn't text" "Text" "You can download it to look at it." "Href" ($p.Link "raw" $rv.Name $rv.Path) "Link" "Download")}}{{end}}
+</div>{{end}}

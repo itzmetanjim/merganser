@@ -1,0 +1,141 @@
+{{define "layout"}}<!doctype html>
+<html lang="en"{{with .P.Theme}} data-theme="{{.}}"{{end}}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{block "title" .}}{{or .Title ""}}{{end}}{{if .P.Repo}} · {{.P.Repo.Full}}{{end}} · {{.P.Name}}</title>
+<link rel="stylesheet" href="{{asset "app.css"}}">
+<link rel="icon" href="/logo" type="image/svg+xml">
+<link rel="search" type="application/opensearchdescription+xml" href="/opensearch.xml" title="{{.P.Name}}">
+{{with .P.Accent}}<style>:root{--accent:{{.}};--accent-strong:color-mix(in oklab,{{.}} 82%,var(--ink));--accent-soft:color-mix(in oklab,{{.}} 14%,var(--surface))}</style>{{end}}
+{{if .P.Repo}}<meta name="go-import" content="{{.P.GoImport}}">
+<link rel="alternate" type="application/atom+xml" title="Commits" href="{{.P.Path "/commits/%s.atom" .P.Repo.Branch}}">{{end}}
+{{block "head" .}}{{end}}
+<script src="{{asset "app.js"}}" defer></script>
+</head>
+<body data-katex="{{asset "vendor/katex/katex.min.js"}}" data-katex-css="{{asset "vendor/katex/katex.min.css"}}" data-mermaid="{{asset "vendor/mermaid.min.js"}}"{{if .P.User}} data-me="{{.P.User.Login}}"{{end}}{{if .P.Repo}} data-repo="{{.P.Repo.Full}}"{{end}}>
+<a class="skip" href="#main">Skip to the content</a>
+{{template "topbar" .}}
+{{with .Flash}}<div class="flash {{index . 0}}" role="status">{{if eq (index . 0) "ok"}}{{icon "circle-check"}}{{else}}{{icon "alert"}}{{end}}<span>{{index . 1}}</span><button type="button" class="bare" data-close=".flash" aria-label="Dismiss">{{icon "x"}}</button></div>{{end}}
+{{block "chrome" .}}{{if .P.Repo}}{{template "repo-head" .}}{{end}}{{end}}
+<main id="main" class="{{block "main-class" .}}wrap{{end}}">
+{{template "main" .}}
+</main>
+<footer class="foot"><div class="wrap">
+<span class="foot-name"><img src="/logo" alt="" width="18" height="18"> {{.P.Name}}</span>
+{{with .P.FooterText}}<div class="foot-text">{{.}}</div>{{end}}
+<nav><a href="/help">Help</a><a href="/help/api">API</a><a href="/about">Runs {{.P.Software}} {{.P.Version}}</a></nav>
+</div></footer>
+</body>
+</html>{{end}}
+
+{{define "topbar"}}<header class="top"><div class="top-in">
+<a class="brand" href="/" aria-label="{{.P.Name}}, home"><img src="/logo" alt="" width="26" height="26"><span>{{.P.Name}}</span></a>
+<form class="top-search" action="/search" role="search">
+{{if .P.Repo}}<input type="hidden" name="repo" value="{{.P.Repo.Full}}">{{end}}
+{{icon "search"}}<input name="q" type="search" placeholder="{{if .P.Repo}}Search in {{.P.Repo.Name}}{{else}}Search{{end}}" aria-label="Search" data-hotkey="/" autocomplete="off" value="{{or .Query ""}}"><kbd>/</kbd>
+</form>
+<nav class="top-nav">
+{{if .P.User}}{{if not (.P.Off "issues")}}<a href="/issues"{{if .P.Here "/issues"}} aria-current="page"{{end}}>Issues</a>{{end}}{{if not (.P.Off "pulls")}}<a href="/pulls"{{if .P.Here "/pulls"}} aria-current="page"{{end}}>Pull requests</a>{{end}}{{end}}
+<a href="/explore"{{if .P.Here "/explore"}} aria-current="page"{{end}}>Explore</a>
+</nav>
+{{if .P.User}}
+<div class="top-me">
+<details class="menu"><summary class="tb" aria-label="Create">{{icon "plus"}}{{icon "chevron-down" "tiny"}}</summary><div class="pop right">
+<a href="/new">{{icon "book"}} New repository</a>
+{{if not (.P.Off "import")}}<a href="/new/import">{{icon "download"}} Import a repository</a>{{end}}
+{{if not (.P.Off "snippets")}}<a href="/gist">{{icon "code"}} New snippet</a>{{end}}
+{{if .P.CanCreateOrg}}<a href="/organizations/new">{{icon "building"}} New organization</a>{{end}}
+{{if .P.Repo}}<hr>{{if .P.S.IssuesOn .P.Repo}}<a href="{{.P.Path "/issues/new/choose"}}">{{icon "circle-dot"}} New issue in {{.P.Repo.Name}}</a>{{end}}{{if .P.S.PullsOn .P.Repo}}<a href="{{.P.Path "/compare"}}">{{icon "pull"}} New pull request</a>{{end}}{{end}}
+</div></details>
+<a class="tb" href="/notifications" aria-label="Notifications{{with .P.Unread}}, {{.}} unread{{end}}">{{icon "inbox"}}{{with .P.Unread}}<b class="dot">{{num .}}</b>{{end}}</a>
+<details class="menu"><summary class="tb me" aria-label="Your account">{{avatar .P.User 26}}</summary><div class="pop right wide">
+<div class="pop-head">{{avatar .P.User 34}}<div><b>{{.P.User.Display}}</b><small>{{.P.User.Login}}</small></div></div>
+<a href="/{{.P.User.Login}}">{{icon "user"}} Your profile</a>
+<a href="/{{.P.User.Login}}?tab=repositories">{{icon "book"}} Your repositories</a>
+<a href="/settings/organizations">{{icon "building"}} Your organizations</a>
+{{if not (.P.Off "projects")}}<a href="/{{.P.User.Login}}?tab=projects">{{icon "table"}} Your projects</a>{{end}}
+<a href="/{{.P.User.Login}}?tab=stars">{{icon "star"}} Your stars</a>
+{{if not (.P.Off "snippets")}}<a href="/gist/by/{{.P.User.Login}}">{{icon "code"}} Your snippets</a>{{end}}
+<hr><a href="/settings/profile">{{icon "gear"}} Settings</a>
+{{if .P.User.Admin}}<a href="/admin">{{icon "server"}} Run this instance</a>{{end}}
+<a href="/help">{{icon "help"}} Help</a>
+<hr><form method="post" action="/logout"><button>{{icon "log-out"}} Sign out</button></form>
+</div></details>
+</div>
+{{else}}<div class="top-me"><a class="tb" href="/login?return_to={{.P.R.URL.RequestURI}}">Sign in</a>{{if .P.CanJoin}}<a class="btn small on-dark" href="/join">Join</a>{{end}}</div>{{end}}
+</div></header>{{end}}
+
+{{define "repo-head"}}{{$r := .P.Repo}}<div class="repo-head"><div class="wrap">
+<div class="repo-line">
+<h1>{{avatar $r.Owner 28}}<a class="owner" href="/{{$r.Owner.Login}}">{{$r.Owner.Login}}</a><span class="slash">/</span><a class="name" href="{{.P.Path ""}}">{{$r.Name}}</a>
+{{template "repo-tags" $r}}</h1>
+<div class="repo-acts">
+{{if .P.User}}
+<details class="menu"><summary class="btn small">{{if eq .P.Watching "ignored"}}{{icon "bell-off"}} Muted{{else if eq .P.Watching ""}}{{icon "bell"}} Watch{{else}}{{icon "eye"}} Watching{{end}}<span class="n">{{num $r.Watchers}}</span></summary>
+<form class="pop right picks" method="post" action="{{.P.Path "/watch"}}">
+{{$w := .P.Watching}}
+<button name="mode" value="participating" {{if eq $w ""}}aria-current="true"{{end}}><b>Taking part and mentions</b><small>Only when you are part of it or called by name.</small></button>
+<button name="mode" value="all" {{if eq $w "all"}}aria-current="true"{{end}}><b>Everything</b><small>All that happens in this repository.</small></button>
+<button name="mode" value="ignored" {{if eq $w "ignored"}}aria-current="true"{{end}}><b>Nothing</b><small>Never, not even when called.</small></button>
+</form></details>
+{{if not $r.Settings.V.NoFork}}<a class="btn small" href="{{.P.Path "/fork"}}">{{icon "fork"}} Fork<span class="n">{{num $r.Forks}}</span></a>{{end}}
+<form method="post" action="{{.P.Path "/star"}}"><button class="btn small{{if .P.Starred}} starred{{end}}" name="on" value="{{if .P.Starred}}0{{else}}1{{end}}">{{icon "star"}} {{if .P.Starred}}Starred{{else}}Star{{end}}<span class="n">{{num $r.Stars}}</span></button></form>
+{{else}}
+<a class="btn small" href="{{.P.Path "/forks"}}">{{icon "fork"}} Forks<span class="n">{{num $r.Forks}}</span></a>
+<a class="btn small" href="{{.P.Path "/stargazers"}}">{{icon "star"}} Stars<span class="n">{{num $r.Stars}}</span></a>
+{{end}}
+</div></div>
+{{with .P.ForkSource}}<p class="fork-of">{{icon "fork"}} forked from <a href="/{{.Full}}">{{.Full}}</a></p>{{end}}
+{{if $r.Template}}{{if .P.User}}<p class="fork-of">{{icon "copy"}} <a href="{{.P.Path "/generate"}}">Use this template</a> for a new repository</p>{{end}}{{end}}
+{{if $r.Archived}}<p class="note warn">{{icon "archive"}} This repository was archived. It can be read but not changed.</p>{{end}}
+<nav class="tabs" aria-label="Repository">{{$at := .Tab}}{{range .P.Tabs}}<a href="{{$.P.Path "%s" .Path}}"{{if eq .Key $at}} aria-current="page"{{end}}>{{icon .Icon}}<span>{{.Name}}</span>{{with .N}}<b class="n">{{num .}}</b>{{end}}</a>{{end}}</nav>
+</div></div>{{end}}
+
+{{define "repo-tags"}}<span class="tag">{{if .Private}}{{icon "lock" "tiny"}}{{end}}{{cap .Visibility}}{{if .Archived}} archive{{end}}{{if .Template}} template{{end}}</span>{{if eq (print .Format) "sha256"}}<span class="tag fmt" title="Objects are named with SHA-256">SHA-256</span>{{end}}{{if .Mirror.V}}<span class="tag">{{icon "refresh" "tiny"}}Mirror</span>{{end}}{{end}}
+
+{{define "pager"}}{{if gt .Last 1}}<nav class="pager" aria-label="Pages">
+{{if gt .Page 1}}<a rel="prev" href="{{.Link (int (sub .Page 1))}}">{{icon "chevron-left"}} Previous</a>{{else}}<span>{{icon "chevron-left"}} Previous</span>{{end}}
+{{range .Nums}}{{if eq . 0}}<span class="gap">…</span>{{else if eq . $.Page}}<b aria-current="page">{{.}}</b>{{else}}<a href="{{$.Link .}}">{{.}}</a>{{end}}{{end}}
+{{if lt .Page .Last}}<a rel="next" href="{{.Link (int (add .Page 1))}}">Next {{icon "chevron-right"}}</a>{{else}}<span>Next {{icon "chevron-right"}}</span>{{end}}
+</nav>{{end}}{{end}}
+
+{{define "user"}}{{if .}}<a class="user" href="{{if .Remote}}{{or .ActorURL "#"}}{{else}}/{{.Login}}{{end}}">{{.Login}}</a>{{if eq .Kind "bot"}}<span class="tag">bot</span>{{end}}{{else}}<span class="user">ghost</span>{{end}}{{end}}
+
+{{define "blank"}}<div class="blank">{{icon .Icon}}<h2>{{.Title}}</h2>{{with .Text}}<p>{{.}}</p>{{end}}{{if .Href}}<a class="btn main" href="{{.Href}}">{{.Link}}</a>{{end}}</div>{{end}}
+
+{{define "copy"}}<button type="button" class="bare copy" data-copy="{{.}}" aria-label="Copy" title="Copy">{{icon "copy"}}</button>{{end}}
+
+{{define "field"}}<label class="field"><span>{{.Label}}{{if .Need}} <i title="Needed">*</i>{{end}}</span><input name="{{.Name}}" type="{{or .Type "text"}}" value="{{or .Value ""}}"{{with .Hint}} placeholder="{{.}}"{{end}}{{if .Need}} required{{end}}{{with .Auto}} autocomplete="{{.}}"{{end}}{{with .Max}} maxlength="{{.}}"{{end}}{{if .Focus}} autofocus{{end}}{{if .Off}} disabled{{end}}>{{with .Help}}<small>{{.}}</small>{{end}}</label>{{end}}
+
+{{define "area"}}<label class="field"><span>{{.Label}}</span><textarea name="{{.Name}}" rows="{{or .Rows 4}}"{{with .Hint}} placeholder="{{.}}"{{end}}{{if .Mono}} class="mono"{{end}}{{if .Need}} required{{end}}>{{or .Value ""}}</textarea>{{with .Help}}<small>{{.}}</small>{{end}}</label>{{end}}
+
+{{define "check"}}<label class="check"><input type="checkbox" name="{{.Name}}" value="{{or .Value "1"}}"{{if .On}} checked{{end}}{{if .Off}} disabled{{end}}><span><b>{{.Label}}</b>{{with .Help}}<small>{{.}}</small>{{end}}</span></label>{{end}}
+
+{{define "radio"}}<label class="check"><input type="radio" name="{{.Name}}" value="{{.Value}}"{{if eq (print .Value) (print .Is)}} checked{{end}}{{if .Off}} disabled{{end}}><span><b>{{.Label}}</b>{{with .Help}}<small>{{.}}</small>{{end}}</span></label>{{end}}
+
+{{define "select"}}<label class="field"><span>{{.Label}}</span><select name="{{.Name}}">{{$is := print .Is}}{{range .Of}}<option value="{{index . 0}}"{{if eq (index . 0) $is}} selected{{end}}>{{index . 1}}</option>{{end}}</select>{{with .Help}}<small>{{.}}</small>{{end}}</label>{{end}}
+
+{{define "status-icon"}}{{$s := .}}{{if or (eq $s "success") (eq $s "completed")}}{{icon "circle-check" "good"}}{{else if or (eq $s "failure") (eq $s "error") (eq $s "timed_out") (eq $s "startup_failure")}}{{icon "circle-x" "bad"}}{{else if eq $s "cancelled"}}{{icon "circle-stop" "dull"}}{{else if or (eq $s "skipped") (eq $s "neutral") (eq $s "stale")}}{{icon "circle-slash" "dull"}}{{else if eq $s "in_progress"}}{{icon "loader" "wait spin"}}{{else if eq $s "action_required"}}{{icon "alert" "wait"}}{{else}}{{icon "circle-dashed" "wait"}}{{end}}{{end}}
+
+{{define "composer"}}<div class="composer" data-composer>
+<div class="composer-tabs" role="tablist"><button type="button" role="tab" aria-selected="true" data-mode="write">Write</button><button type="button" role="tab" aria-selected="false" data-mode="preview">Preview</button>
+<span class="tools" aria-label="Formatting">
+<button type="button" data-md="heading" title="Heading">{{icon "heading"}}</button><button type="button" data-md="bold" title="Bold">{{icon "bold"}}</button><button type="button" data-md="italic" title="Italic">{{icon "italic"}}</button><button type="button" data-md="quote" title="Quote">{{icon "quote"}}</button><button type="button" data-md="code" title="Code">{{icon "code"}}</button><button type="button" data-md="link" title="Link">{{icon "link"}}</button><button type="button" data-md="list" title="List">{{icon "list"}}</button><button type="button" data-md="ordered" title="Numbered list">{{icon "list-ordered"}}</button><button type="button" data-md="task" title="Tasks">{{icon "list-todo"}}</button>
+{{if .Suggest}}<button type="button" data-md="suggestion" title="Suggest a change">{{icon "file-diff"}}</button>{{end}}
+<label class="tool-file" title="Attach files">{{icon "image"}}<input type="file" multiple data-attach></label></span></div>
+<textarea name="{{or .Name "body"}}" rows="{{or .Rows 6}}" placeholder="{{or .Hint "Write in Markdown"}}" aria-label="{{or .Aria "Comment"}}"{{if .Need}} required{{end}}{{if .Focus}} autofocus{{end}}>{{or .Value ""}}</textarea>
+<div class="preview prose" hidden></div></div>{{end}}
+
+{{define "lang-bar"}}{{if .}}<div class="langs"><div class="lang-bar">{{range .}}<span style="width:{{.Pct}}%;background:{{langcolor .Name}}"></span>{{end}}</div><ul>{{range .}}<li><i style="background:{{langcolor .Name}}"></i><b>{{.Name}}</b> {{.Pct}}%</li>{{end}}</ul></div>{{end}}{{end}}
+
+{{define "repo-row"}}{{$r := .Repo}}<article class="repo-row"><div>
+<h3><a href="/{{$r.Full}}">{{if .Short}}{{$r.Name}}{{else}}{{$r.Owner.Login}}/<b>{{$r.Name}}</b>{{end}}</a> {{template "repo-tags" $r}}</h3>
+{{with $r.Desc}}<p>{{title .}}</p>{{end}}
+{{with $r.Topics.V}}<p class="topics">{{range .}}<a class="topic" href="/topics/{{.}}">{{.}}</a>{{end}}</p>{{end}}
+<p class="meta">{{with $r.Language}}<span class="lang"><i style="background:{{langcolor .}}"></i>{{.}}</span>{{end}}{{if $r.Stars}}<a href="/{{$r.Full}}/stargazers">{{icon "star"}} {{num $r.Stars}}</a>{{end}}{{if $r.Forks}}<a href="/{{$r.Full}}/forks">{{icon "fork"}} {{num $r.Forks}}</a>{{end}}{{with $r.License}}<span>{{icon "law"}} {{.}}</span>{{end}}<span>Updated {{when (or0 $r.PushedAt $r.UpdatedAt)}}</span></p>
+</div>{{if .P.User}}<form method="post" action="/{{$r.Full}}/star">{{$on := .P.S.Starred .P.Ctx .P.User.ID $r.ID}}<button class="btn small{{if $on}} starred{{end}}" name="on" value="{{if $on}}0{{else}}1{{end}}">{{icon "star"}} {{if $on}}Starred{{else}}Star{{end}}</button></form>{{end}}</article>{{end}}
+
+{{define "side-menu"}}<nav class="side-menu" aria-label="{{or .Label "Settings"}}">{{$p := .P}}{{$g := ""}}{{range .Links}}{{if ne .Group $g}}{{$g = .Group}}{{with .Group}}<h2>{{.}}</h2>{{end}}{{end}}<a href="{{.Path}}"{{if $p.At .Path}} aria-current="page"{{end}}>{{icon .Icon}} {{.Name}}</a>{{end}}</nav>{{end}}
+
+{{define "search-form"}}<form class="filter-bar" action="{{.Action}}">{{icon "search"}}<input type="search" name="q" value="{{.Value}}" aria-label="{{or .Label "Filter"}}" placeholder="{{or .Hint "Filter"}}" spellcheck="false">{{range $k, $v := .Keep}}{{if $v}}<input type="hidden" name="{{$k}}" value="{{$v}}">{{end}}{{end}}</form>{{end}}

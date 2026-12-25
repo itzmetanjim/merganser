@@ -1,0 +1,15 @@
+{{define "feed-row"}}{{$k := .Kind}}{{$r := .R.Full}}<article>{{avatar .By 34}}<div class="what"><p>{{template "user" .By}} {{if eq $k "PushEvent"}}pushed {{plural .N "commit" "commits"}} to <a class="refname" href="/{{$r}}/tree/{{pathesc .Ref}}">{{.Ref}}</a> in
+{{- else if eq $k "CreateEvent"}}{{if eq .Text "repository"}}made{{else}}made the {{.Text}} <span class="refname">{{.Ref}}</span> in{{end}}
+{{- else if eq $k "DeleteEvent"}}deleted the {{.Text}} <span class="refname">{{.Ref}}</span> in
+{{- else if eq $k "WatchEvent"}}starred
+{{- else if eq $k "ForkEvent"}}forked
+{{- else if eq $k "PublicEvent"}}opened to everybody
+{{- else if eq $k "MemberEvent"}}added somebody to
+{{- else if eq $k "ReleaseEvent"}}released <a href="/{{$r}}/releases/tag/{{pathesc .Tag}}"><b>{{.Tag}}</b></a> of
+{{- else if eq $k "IssueCommentEvent"}}commented in
+{{- else if eq $k "PullRequestReviewCommentEvent"}}commented on a line in
+{{- else if eq $k "PullRequestReviewEvent"}}reviewed a pull request in
+{{- else if or (eq $k "IssuesEvent") (eq $k "PullRequestEvent")}}{{if and .Issue .Issue.P}}{{if and .Issue.P.Merged (eq .Text "closed")}}merged{{else}}{{.Text}}{{end}} a pull request in{{else}}{{.Text}} an issue in{{end}}
+{{- else}}did something in{{end}} <a href="/{{$r}}"><b>{{$r}}</b></a>{{with .Other}} to <a href="/{{.Full}}">{{.Full}}</a>{{end}} <span class="muted">{{when .CreatedAt}}</span></p>
+{{if .Issue}}<div class="inner">{{template "issue-link" .Issue}}{{if .Tag}}<p class="muted">{{.Tag}}</p>{{end}}</div>{{else if .Lines}}<div class="inner">{{range .Lines}}<p><code><a href="/{{$r}}/commit/{{.ID}}">{{short .ID}}</a></code> {{title .Title}}</p>{{end}}</div>
+{{else if or (eq $k "WatchEvent") (eq $k "ForkEvent")}}{{with .R.Desc}}<div class="inner">{{title .}}</div>{{end}}{{end}}</div></article>{{end}}

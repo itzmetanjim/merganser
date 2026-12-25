@@ -1,0 +1,2 @@
+{{define "chrome"}}{{end}}
+{{define "main"}}<div class="blank"><img src="/logo" alt="" width="72" height="72"><h1>{{.Title}}</h1><p>{{if eq .Code 404}}There is no page at this address, or you aren't allowed to see it.{{if not .P.User}} Maybe <a href="/login?return_to={{.P.R.URL.RequestURI}}">signing in</a> helps.{{end}}{{else}}{{.Msg}}{{end}}</p><a class="btn" href="/">Back to the start</a></div>{{end}}

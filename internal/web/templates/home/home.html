@@ -1,0 +1,11 @@
+{{define "main"}}{{$x := .}}{{$p := .P}}<div class="cols left"><aside class="side">
+<section><h2>Your repositories <a class="btn small" href="/new">{{icon "plus" "tiny"}} New</a></h2><div data-filter><input type="search" placeholder="Find one" aria-label="Find a repository" data-filter-input class="mb" style="margin-bottom:.5rem"><ul>{{range .Repos}}<li><a class="row nowrap" style="gap:.45rem;min-width:0" href="/{{.Full}}">{{avatar .Owner 18}}<span style="overflow-wrap:anywhere">{{if ne .OwnerID $p.User.ID}}{{.Owner.Login}}/{{end}}{{.Name}}</span></a>{{if .Private}}{{icon "lock" "tiny dull"}}{{end}}</li>{{else}}<li class="muted">None yet.</li>{{end}}</ul></div></section>
+</aside><div class="stack">
+{{range .Invites}}<p class="note">{{icon "mail"}} <span class="grow">{{template "user" .By}} invites you to <b>{{.Name}}</b> with {{.What}} access.</span><a class="btn small main" href="{{.Path}}">Answer</a></p>{{end}}
+{{template "home-box" (dict "P" $p "L" .Asked "N" .AskedN "T" "Waiting for your review" "More" "/pulls?q=is:pr+state:open+review-requested:@me" "Icon" "eye")}}
+{{template "home-box" (dict "P" $p "L" .Mine "N" .MineN "T" "Your pull requests" "More" "/pulls" "Icon" "pull")}}
+{{template "home-box" (dict "P" $p "L" .Todo "N" .TodoN "T" "Issues on you" "More" "/issues" "Icon" "circle-dot")}}
+{{if or .Feed (gt $p.Num 1)}}<section><h2>What happened</h2><div class="feed">{{range .Feed}}{{template "feed-row" .}}{{end}}</div>{{if .More}}<p class="pager"><a href="{{$p.With "page" (add $p.Num 1)}}">Older {{icon "chevron-right"}}</a></p>{{end}}</section>
+{{else if not (or .Asked .Mine .Todo)}}{{template "blank" (dict "Icon" "home" "Title" "Welcome" "Text" "Make a repository, bring one from somewhere else, or watch a few to see here what happens in them." "Href" "/new" "Link" "Make a repository")}}{{end}}
+</div></div>{{end}}
+{{define "home-box"}}{{$p := .P}}{{if .L}}<section class="card"><header>{{icon .Icon}}<h2 class="grow">{{.T}}</h2>{{if gt .N 5}}<a href="{{.More}}">All {{.N}}</a>{{end}}</header><ul>{{range .L}}{{template "issue-row" (dict "P" $p "I" . "Full" true)}}{{end}}</ul></section>{{end}}{{end}}

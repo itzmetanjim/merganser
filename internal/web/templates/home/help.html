@@ -1,0 +1,9 @@
+{{define "main"}}{{$p := .P}}{{$u := $p.S.Cfg.Instance.URL}}<div class="narrow prose"><h1>Help</h1>
+<p>{{$p.Name}} works the way you know from other git hosts. Here is what you need to connect to it.</p>
+<h2>Git over HTTPS</h2><p>Your password works only on this website. For git, <a href="/settings/tokens">make a token</a> and use it as the password.</p><pre>git clone {{$u}}/OWNER/NAME.git</pre>
+{{if not ($p.Off "ssh")}}<h2>Git over SSH</h2><p><a href="/settings/keys">Add your public key</a> once. Ed25519, ECDSA, RSA, security keys and <code>ssh-mldsa44-ed25519</code> keys all work.</p><pre>git clone {{$p.S.Cfg.CloneSSH "OWNER/NAME"}}</pre>{{end}}
+<h2>Command line</h2><p><code>merg</code> brings issues, pull requests, workflows and releases to your terminal. The commands are the ones you know from <code>gh</code>.</p><pre>merg auth login --hostname {{$p.S.Cfg.Host}}
+merg pr create</pre>
+<p>Programs written for GitHub's API work here too, when you give them this address. See <a href="/help/api">the API page</a>.</p>
+<h2>Keys on the keyboard</h2><table><tbody><tr><td><kbd>/</kbd></td><td>Search</td></tr><tr><td><kbd>t</kbd></td><td>Find a file in a repository</td></tr><tr><td><kbd>c</kbd></td><td>New issue or pull request, on a list of them</td></tr><tr><td><kbd>y</kbd></td><td>Address of a file at this very commit</td></tr><tr><td><kbd>Ctrl</kbd> <kbd>Enter</kbd></td><td>Send what you are writing</td></tr></tbody></table>
+<h2>Writing</h2><p>Comments and files are written in <a href="https://commonmark.org/help/">Markdown</a>. <code>#12</code> links an issue, <code>@name</code> calls somebody, <code>- [ ]</code> makes a task. Close an issue from a pull request with <code>Closes #12</code>. Diagrams go into a <code>mermaid</code> code block, and formulas between <code>$</code> signs.</p></div>{{end}}

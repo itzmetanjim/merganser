@@ -1,0 +1,10 @@
+{{define "main"}}{{$p := .P}}{{$c := .C}}
+<section class="card mb"><div class="pad stack tight"><div class="row apart top"><h1 style="font-size:1.35rem" class="grow">{{$p.Line $c.Title}}</h1><a class="btn small" href="{{$p.Link "tree" $c.ID ""}}">{{icon "code"}} Browse files</a></div>
+{{with $c.Body}}<pre class="commit-body">{{$p.Message .}}</pre>{{end}}
+{{if or .Branches .Tags .Pulls}}<p class="row" style="gap:.4rem">{{range .Branches}}<a class="refname" href="{{$p.Link "tree" . ""}}">{{.}}</a>{{end}}{{range .Pulls}}<a href="{{$p.Path "/pull/%d" .Issue.Number}}">{{icon "pull"}} #{{.Issue.Number}}</a>{{end}}{{range .Tags}}<a class="tag" href="{{$p.Link "tree" . ""}}">{{icon "label" "tiny"}} {{.}}</a>{{end}}</p>{{end}}</div>
+<footer class="row apart"><span class="row">{{template "who-face" (dict "C" $c "Size" 24)}} <span>{{template "who" $c}}{{range .Co}}, {{if .U}}<a class="user" href="/{{.U.Login}}">{{.U.Login}}</a>{{else}}{{.P.Name}}{{end}}{{end}} wrote this {{when $c.Author.When}}</span>{{template "proof" $c.Proof}}{{template "rollup" (dict "Rollup" $c.Rollup "Checks" $c.Checks "Base" ($p.Path ""))}}</span>
+<span class="row muted mono">{{range $c.Parents}}<span>parent <a href="{{$p.Path "/commit/%s" .}}">{{short .}}</a></span>{{end}}<span title="{{$c.ID}}">commit {{if gt (len $c.ID) 40}}{{slice $c.ID 0 20}}…{{else}}{{$c.ID}}{{end}}</span>{{template "copy" $c.ID}}</span></footer></section>
+{{with .Was}}<p class="note mb">{{icon "info"}} <span>Before this repository moved to another hash, the commit was called <code>{{.}}</code>. That name still leads here.</span></p>{{end}}
+{{template "diff" (dict "P" $p "V" .Diff "Rev" $c.ID)}}
+<section class="talk mt2" id="comments">{{range .Commentary}}{{template "said" (dict "P" $p "S" . "React" "comment")}}{{end}}
+{{if and $p.User (not $p.Repo.Archived)}}<form class="said" method="post" action="{{$p.Path "/commit/%s/comment" $c.ID}}">{{avatar $p.User 40}}<div class="form">{{template "composer" (dict "Hint" "Say something about this commit" "Need" true)}}<div class="row end"><button class="btn main">Comment</button></div></div></form>{{end}}</section>{{end}}

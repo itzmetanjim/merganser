@@ -1757,3 +1757,43 @@ func (a *Service) VersionDiff(ctx context.Context, r *Repo, p *Pull, from, to st
 	}
 	return a.Git(r).RangeDiff(ctx, x.BaseID, x.HeadID, y.BaseID, y.HeadID)
 }
+
+// Decision sums up the reviews of a pull request for a list, without looking
+// at anything else that a merge needs.
+func (a *Service) Decision(ctx context.Context, p *Pull) (string, error) {
+	r, err := a.RepoByID(ctx, p.RepoID)
+	if err != nil {
+		return "", err
+	}
+	l, err := a.latestReviews(ctx, p.IssueID)
+	if err != nil {
+		return "", err
+	}
+	yes := 0
+	for _, v := range l {
+		if v.State == "DISMISSED" || a.UserRole(ctx, a.UserByID(ctx, v.AuthorID), r) < Write {
+			continue
+		}
+		if v.State == "CHANGES_REQUESTED" {
+			return "CHANGES_REQUESTED", nil
+		}
+		yes++
+	}
+	need := 0
+	rules, err := a.RulesFor(ctx, r, "refs/heads/"+p.BaseRef)
+	if err != nil {
+		return "", err
+	}
+	for _, x := range rules {
+		if x.Type == "pull_request" {
+			need = max(need, int(x.Num("required_approving_review_count")))
+		}
+	}
+	switch {
+	case yes < need:
+		return "REVIEW_REQUIRED", nil
+	case yes > 0:
+		return "APPROVED", nil
+	}
+	return "", nil
+}

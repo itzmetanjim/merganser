@@ -1,0 +1,5 @@
+{{define "main"}}{{$p := .P}}
+<div class="bar">{{template "ref-menu" (dict "P" $p "Rev" .Rev "Refs" .Refs "Kind" "commits")}}{{if .Rev.Path}}{{template "crumbs" (dict "P" $p "Rev" .Rev)}}{{end}}<form class="row" style="margin-left:auto"><input name="author" placeholder="By" aria-label="Author" value="{{$p.Q "author"}}" size="12"><input type="date" name="since" aria-label="Since" value="{{$p.Q "since"}}"><input type="date" name="until" aria-label="Until" value="{{$p.Q "until"}}"><button class="btn">Show</button></form></div>
+{{template "commit-days" (dict "P" $p "Days" .Days)}}
+{{if not .Days}}{{template "blank" (dict "Icon" "commit" "Title" "No commits here")}}{{end}}
+<nav class="pager">{{if gt $p.Num 1}}<a href="{{$p.With "page" (sub $p.Num 1)}}">{{icon "chevron-left"}} Newer</a>{{end}}{{if .More}}<a href="{{$p.With "page" (add $p.Num 1)}}">Older {{icon "chevron-right"}}</a>{{end}}</nav>{{end}}

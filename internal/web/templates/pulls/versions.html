@@ -1,0 +1,1 @@
+{{define "main"}}{{template "pull-head" .}}<h2 class="mb">From version {{.VA}} to version {{.VB}}</h2><p class="muted mb">Commit by commit. Lines that start with two signs show how the change itself changed.</p><pre class="card pad" style="overflow:auto">{{or .RangeDiff "Nothing changed."}}</pre>{{end}}

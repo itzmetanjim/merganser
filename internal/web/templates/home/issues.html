@@ -1,0 +1,6 @@
+{{define "main"}}{{$x := .}}{{$p := .P}}<h1 class="mb">{{.Title}}</h1>
+<nav class="tabs flat">{{range .Tabs}}{{$k := index . 0}}<a href="?q={{queryesc (print $x.Kind " state:open " $k)}}"{{if $p.Has $x.Q (index (split $k ":") 0) "@me"}} aria-current="page"{{end}}>{{index . 1}}</a>{{end}}</nav>
+<form class="filter-bar mb">{{icon "search"}}<input type="search" name="q" value="{{.Q}}" aria-label="Filter" spellcheck="false"></form>
+{{with .Bad}}<p class="note bad mb">{{icon "alert"}} {{.}}</p>{{else}}
+<div class="card"><div class="list-head"><a href="{{$p.Filter .Q "state" "open"}}"{{if eq .State "open"}} aria-current="true"{{end}}>{{if .Pulls}}{{icon "pull"}}{{else}}{{icon "circle-dot"}}{{end}} {{num .Open}} open</a><a href="{{$p.Filter .Q "state" "closed"}}"{{if eq .State "closed"}} aria-current="true"{{end}}>{{icon "check"}} {{num .Closed}} closed</a></div>
+{{if .Rows}}<ul>{{range .Rows}}{{template "issue-row" (dict "P" $p "I" . "Full" true)}}{{end}}</ul>{{else}}{{template "blank" (dict "Icon" "circle-check" "Title" "Nothing waits here" "Text" "No open work fits this list.")}}{{end}}</div>{{template "pager" .Pager}}{{end}}{{end}}

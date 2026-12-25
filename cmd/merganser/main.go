@@ -1,0 +1,194 @@
+// Command merganser is the server: a git host for repositories, issues, pull
+// requests and what belongs to them.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+
+	"github.com/spf13/cobra"
+
+	"github.com/itzmetanjim/merganser/internal/brand"
+	"github.com/itzmetanjim/merganser/internal/config"
+	"github.com/itzmetanjim/merganser/internal/core"
+	"github.com/itzmetanjim/merganser/internal/demo"
+	"github.com/itzmetanjim/merganser/internal/server"
+)
+
+func main() {
+	// Git calls this for every push, so it takes the short way.
+	if len(os.Args) > 2 && os.Args[1] == "hook" {
+		os.Exit(core.HookClient(os.Args[2], os.Stdin, os.Stderr))
+	}
+	if err := root().Execute(); err != nil {
+		fmt.Fprintln(os.Stderr, "merganser:", err)
+		os.Exit(1)
+	}
+}
+
+type options struct {
+	config string
+	debug  bool
+	json   bool
+}
+
+func (o *options) log() *slog.Logger {
+	h := &slog.HandlerOptions{Level: slog.LevelInfo}
+	if o.debug {
+		h.Level = slog.LevelDebug
+	}
+	if o.json {
+		return slog.New(slog.NewJSONHandler(os.Stderr, h))
+	}
+	return slog.New(slog.NewTextHandler(os.Stderr, h))
+}
+
+// load finds the configuration: the flag, FORGE_CONFIG, the working
+// directory, then /etc.
+func (o *options) load() (*config.Config, error) {
+	p := o.config
+	if p == "" {
+		p = os.Getenv("FORGE_CONFIG")
+	}
+	if p == "" {
+		for _, x := range []string{"merganser.toml", "/etc/merganser/merganser.toml"} {
+			if _, err := os.Stat(x); err == nil {
+				p = x
+				break
+			}
+		}
+	}
+	return config.Load(p)
+}
+
+func (o *options) open() (*core.Service, error) {
+	c, err := o.load()
+	if err != nil {
+		return nil, err
+	}
+	return core.New(c, o.log())
+}
+
+func root() *cobra.Command {
+	o := &options{}
+	c := &cobra.Command{Use: "merganser", Short: "A git host of your own", Version: brand.Version, SilenceUsage: true, SilenceErrors: true}
+	c.PersistentFlags().StringVarP(&o.config, "config", "c", "", "configuration `file`")
+	c.PersistentFlags().BoolVar(&o.debug, "debug", false, "log more")
+	c.PersistentFlags().BoolVar(&o.json, "json-log", false, "log as JSON")
+	c.AddCommand(serveCmd(o), demoCmd(o), configCmd(o), userCmd(o), tokenCmd(o))
+	return c
+}
+
+func run(o *options, c *config.Config, before func(*server.Server) error) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	x, err := server.New(c, o.log())
+	if err != nil {
+		return err
+	}
+	if before != nil {
+		if err := before(x); err != nil {
+			x.S.Close()
+			return err
+		}
+	}
+	return x.Run(ctx)
+}
+
+func serveCmd(o *options) *cobra.Command {
+	return &cobra.Command{Use: "serve", Short: "Run the instance", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		c, err := o.load()
+		if err != nil {
+			return err
+		}
+		return run(o, c, nil)
+	}}
+}
+
+func demoCmd(o *options) *cobra.Command {
+	var data string
+	c := &cobra.Command{Use: "demo", Short: "Run an instance with made-up people and projects", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		c, err := o.load()
+		if err != nil {
+			return err
+		}
+		if data == "" {
+			if data, err = os.MkdirTemp("", "merganser-demo-"); err != nil {
+				return err
+			}
+			defer os.RemoveAll(data)
+		}
+		c.Instance.Data, c.Database.URL = data, ""
+		if err := c.Reload(); err != nil {
+			return err
+		}
+		return run(o, c, func(x *server.Server) error {
+			if x.S.DB.Has(context.Background(), "SELECT 1 FROM users WHERE login='mira'") {
+				return nil
+			}
+			if _, err := demo.Fill(context.Background(), x.S); err != nil {
+				return err
+			}
+			fmt.Printf("\n  Open %s and sign in as mira, jonas, tess or oyelaran.\n  The password is: %s\n\n", c.Instance.URL, demo.Password)
+			return nil
+		})
+	}}
+	c.Flags().StringVar(&data, "data", "", "keep the content in this `directory`")
+	return c
+}
+
+func configCmd(o *options) *cobra.Command {
+	c := &cobra.Command{Use: "config", Short: "Work with the configuration"}
+	c.AddCommand(
+		&cobra.Command{Use: "check", Short: "Read the configuration and say what it is", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+			c, err := o.load()
+			if err != nil {
+				return err
+			}
+			p := c.Path()
+			if p == "" {
+				p = "defaults and the environment"
+			}
+			fmt.Printf("%s: fine\nname  %s\nurl   %s\ndata  %s\n", p, c.Instance.Name, c.Instance.URL, c.Instance.Data)
+			var on, off []string
+			m := c.Components.Map()
+			for _, n := range c.Components.Names() {
+				if m[n] {
+					on = append(on, n)
+				} else {
+					off = append(off, n)
+				}
+			}
+			fmt.Printf("on    %s\noff   %s\n", strings.Join(on, ", "), strings.Join(off, ", "))
+			return nil
+		}},
+		&cobra.Command{Use: "init [file]", Short: "Write a configuration to start from", Args: cobra.MaximumNArgs(1), RunE: func(cmd *cobra.Command, a []string) error {
+			p := "merganser.toml"
+			if len(a) > 0 {
+				p = a[0]
+			}
+			f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+			if errors.Is(err, os.ErrExist) {
+				return fmt.Errorf("%s exists already", p)
+			}
+			if err != nil {
+				return err
+			}
+			defer f.Close()
+			if _, err := f.WriteString(config.Example); err != nil {
+				return err
+			}
+			abs, _ := filepath.Abs(p)
+			fmt.Println("Wrote", abs)
+			return nil
+		}},
+	)
+	return c
+}

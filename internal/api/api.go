@@ -19,6 +19,7 @@ import (
 
 	"github.com/itzmetanjim/merganser/internal/core"
 	"github.com/itzmetanjim/merganser/internal/db"
+	"github.com/itzmetanjim/merganser/internal/route"
 	"github.com/itzmetanjim/merganser/internal/transport"
 )
 
@@ -32,7 +33,7 @@ var Versions = []string{"2022-11-28", "2026-03-10"}
 type API struct {
 	S    *core.Service
 	SSH  *transport.SSH // for the host keys in /meta, may be nil
-	root trie
+	root route.Table[Handler]
 
 	mu     sync.Mutex
 	limits map[string]*bucket
@@ -73,7 +74,7 @@ type Ctx struct {
 	raw     []byte
 	had     bool
 	Version string
-	route   *route
+	route   *route.Route[Handler]
 }
 
 // Viewer is who asks.
@@ -358,7 +359,7 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	segs := strings.Split(strings.TrimPrefix(r.URL.EscapedPath(), "/"), "/")
-	rt, vals := a.root.find(r.Method, segs, nil)
+	rt, vals := a.root.Find(r.Method, segs)
 	kind := "core"
 	if len(segs) > 0 && segs[0] == "search" {
 		kind = "search"
@@ -370,12 +371,12 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		c.fail(core.ErrNotFound)
 		return
 	}
-	if v.User == nil && v.App == nil && v.Token == nil && a.S.Cfg.Instance.Private && !slices.Contains([]string{"/meta", "/", "/rate_limit"}, rt.pattern) {
+	if v.User == nil && v.App == nil && v.Token == nil && a.S.Cfg.Instance.Private && !slices.Contains([]string{"/meta", "/", "/rate_limit"}, rt.Pattern) {
 		c.fail(core.ErrLogin)
 		return
 	}
 	c.route = rt
-	for i, n := range rt.names {
+	for i, n := range rt.Names {
 		s, err := url.PathUnescape(vals[i])
 		if err != nil {
 			c.fail(core.ErrNotFound)
@@ -383,7 +384,7 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		c.P[n] = s
 	}
-	if err := rt.h(c); err != nil {
+	if err := rt.H(c); err != nil {
 		c.fail(err)
 	}
 }

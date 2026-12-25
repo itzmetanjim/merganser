@@ -1,0 +1,158 @@
+# name, and the icon of Lucide it comes from when that differs
+alert triangle-alert
+archive
+arrow-left
+arrow-right
+arrow-up
+arrow-down
+at at-sign
+award
+ban
+bell
+bell-off
+blame history
+bold
+book book-open
+bookmark
+bot
+box
+branch git-branch
+building building-2
+calendar
+chart chart-column
+chart-line
+check
+check-all list-checks
+checks circle-check-big
+chevron-down
+chevron-left
+chevron-right
+chevrons-up-down
+circle
+circle-check
+circle-dot
+circle-dashed
+circle-slash
+circle-stop
+circle-x
+clock
+code code-xml
+columns columns-3
+commit git-commit-horizontal
+compare git-compare
+copy
+dice dices
+discussion messages-square
+divide
+download
+drag grip-vertical
+edit pencil
+external external-link
+eye
+eye-off
+file
+file-code
+file-diff
+file-plus
+file-symlink
+file-x
+filter list-filter
+flag
+flame
+folder
+folder-git folder-git-2
+fork git-fork
+gauge
+gear settings
+gift
+globe
+group users
+hash
+heading
+heart
+help circle-question-mark
+home house
+hourglass
+image
+inbox
+info
+italic
+key key-round
+keyboard
+label tag
+layers
+law scale
+link
+list
+list-ordered
+list-todo
+loader loader-circle
+lock
+log-in
+log-out
+mail
+map-pin
+megaphone
+menu
+merge git-merge
+message message-square
+message-plus message-square-plus
+milestone
+minus
+monitor
+moon
+more ellipsis
+network
+package
+palette
+pause
+pin
+pin-off
+play
+plug
+plus
+poll chart-bar-big
+pull git-pull-request
+pull-closed git-pull-request-closed
+pull-draft git-pull-request-draft
+pulse activity
+quote text-quote
+queue list-end
+redo rotate-cw
+refresh refresh-cw
+reply
+revert undo-2
+roadmap chart-gantt
+rocket
+rss
+rule scroll-text
+search
+send
+server
+shield
+shield-alert
+shield-check
+sliders sliders-horizontal
+smile
+sparkles
+split columns-2
+star
+sub corner-down-right
+sun
+table
+task square-check-big
+team users-round
+terminal
+trash trash-2
+unfold unfold-vertical
+fold fold-vertical
+unlock lock-open
+upload
+user
+user-plus
+wand wand-sparkles
+webhook
+wiki book-text
+workflow
+x
+zap
