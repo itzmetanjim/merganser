@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"regexp"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -115,7 +116,14 @@ func Run(ctx context.Context, a *api.API, req Request) any {
 		}
 		return failed(&Error{Message: err.Error()})
 	}
-	if l := validator.ValidateWithRules(s, doc, nil); len(l) > 0 {
+	l := validator.ValidateWithRules(s, doc, nil)
+	// Clients ask for fields of the same name on different types, such as the
+	// state of an issue and of a pull request. Each object is only one of them,
+	// so that is fine, though the letter of the specification forbids it.
+	l = slices.DeleteFunc(l, func(e *gqlerror.Error) bool {
+		return strings.Contains(e.Message, "because they return conflicting types")
+	})
+	if len(l) > 0 {
 		out := []*Error{}
 		for _, g := range l {
 			out = append(out, translate(g))

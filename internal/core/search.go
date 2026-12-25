@@ -151,9 +151,9 @@ func asDate(s string, end bool) (int64, bool) {
 	return t, t != 0
 }
 
-// IssueSearch turns a search into a filter. Repository limits it further
-// when it isn't zero.
-func (a *Service) IssueSearch(ctx context.Context, s string, repo int64) (IssueFilter, error) {
+// plainSearch turns a search without operators into a filter. Repository
+// limits it further when it isn't zero.
+func (a *Service) plainSearch(ctx context.Context, s string, repo int64) (IssueFilter, error) {
 	q := ParseQuery(s)
 	f := IssueFilter{Repo: repo, State: "all", Text: q.Text()}
 	bad := func(k, v string) error {

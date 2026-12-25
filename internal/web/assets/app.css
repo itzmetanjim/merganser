@@ -263,7 +263,7 @@ input[type=color]{width:2.6rem;height:2.1rem;border:1px solid var(--line2);borde
 .scroll-x{overflow-x:auto}
 
 /* people */
-.profile{display:grid;grid-template-columns:17rem minmax(0,1fr);gap:2.2rem;align-items:start}.profile-card{display:grid;gap:.75rem}.profile-card>.avatar{width:100%;height:auto;max-width:15rem;aspect-ratio:1}.profile-card h1 small{display:block;font-size:1.05rem;font-weight:400;letter-spacing:0}.profile-card .facts{display:grid;gap:.35rem;font-size:.93rem;color:var(--ink2)}.profile-card .facts li{display:flex;gap:.55rem;align-items:center;min-width:0;overflow-wrap:anywhere}
+.profile{display:grid;grid-template-columns:17rem minmax(0,1fr);gap:2.2rem;align-items:start}.profile>*{min-width:0}.profile-card{display:grid;gap:.75rem}.profile-card>.avatar{width:100%;height:auto;max-width:15rem;aspect-ratio:1}.profile-card h1 small{display:block;font-size:1.05rem;font-weight:400;letter-spacing:0}.profile-card .facts{display:grid;gap:.35rem;font-size:.93rem;color:var(--ink2)}.profile-card .facts li{display:flex;gap:.55rem;align-items:center;min-width:0;overflow-wrap:anywhere}
 .org-head{display:flex;gap:1.3rem;align-items:center;margin-bottom:1.3rem;flex-wrap:wrap}.org-head p{color:var(--ink2)}
 .pinned{display:grid;grid-template-columns:repeat(auto-fill,minmax(19rem,1fr));gap:.85rem}.pinned .card{padding:.9rem 1rem;display:grid;gap:.4rem;align-content:space-between}.pinned p{color:var(--ink2);font-size:.92rem}
 .year{overflow-x:auto;padding:1rem}.year svg{display:block;min-width:700px;width:100%;height:auto}.year rect{fill:var(--sunk)}.year .l1{fill:color-mix(in oklab,var(--accent) 30%,var(--sunk))}.year .l2{fill:color-mix(in oklab,var(--accent) 52%,var(--sunk))}.year .l3{fill:color-mix(in oklab,var(--accent) 76%,var(--sunk))}.year .l4{fill:var(--accent)}.year text{font:9px var(--sans);fill:var(--ink3)}
@@ -292,6 +292,7 @@ input[type=color]{width:2.6rem;height:2.1rem;border:1px solid var(--line2);borde
 @media (max-width:600px){
 body{font-size:16px}.top-in{gap:.4rem;padding-inline:.8rem}.top-search{margin-left:.2rem;flex:1}.top-search kbd,.brand span{display:none}.wrap,.narrow{padding-inline:.85rem}
 .said{grid-template-columns:minmax(0,1fr)}.said>.avatar,.said>a>.avatar{display:none}.event{margin-left:0}.event>.ico{margin-left:0}.issue-row .rt{display:none}.issue-title h1{font-size:1.35rem}.repo-line h1{font-size:1.12rem}.hero{padding-block:2.2rem}.hero img{display:none}
+.file-bar .grow{flex:1 0 100%}.diff-file>summary{flex-wrap:wrap}.diff-file>summary .fname{flex:1 0 70%;min-width:0}.commit-line{flex-wrap:wrap}.rows>li{flex-wrap:wrap}.rows>li>.grow{flex:1 0 62%;min-width:0}
 .pop.right{right:auto;left:0}.top .pop{position:fixed;left:.6rem;right:.6rem;top:56px;max-width:none}.repo-acts{width:100%}
 }
 @media print{.top,.repo-head,.foot,.side,.composer{display:none}}
@@ -314,3 +315,10 @@ dialog.ask{margin:auto;max-width:26rem;width:calc(100% - 2rem);color:var(--ink);
 .zone details{border-top:1px solid var(--line);padding:.8rem 1.1rem}.zone details>summary{cursor:pointer}.zone details>summary small{display:block;color:var(--ink3);margin-left:1.1rem}.zone details[open]>summary{margin-bottom:.8rem}.zone input:not([type]){min-width:0}
 .rule .more{margin:.5rem 0 .7rem 1.7rem;padding-left:.9rem;border-left:2px solid var(--line);display:grid;gap:.55rem}.rule .more.row{display:flex}.js .rule .check:has(input:not(:checked))+.more{display:none}
 .tall{max-height:26rem;overflow:auto}.table th[scope=row]{text-align:left;font-weight:560;width:12rem}
+.settings details:not(.menu)>summary::before,.narrow details:not(.menu)>summary::before{content:"";flex:none;display:inline-block;width:.42rem;height:.42rem;border:solid var(--ink3);border-width:0 2px 2px 0;transform:rotate(-45deg);margin-right:.6rem;translate:0 -1px;transition:transform .12s}.settings details[open]:not(.menu)>summary::before,.narrow details[open]:not(.menu)>summary::before{transform:rotate(45deg);translate:0 -2px}
+.settings details>summary>.i:first-child{margin-right:.1rem}
+fieldset>legend{font-weight:640;padding:0;margin-bottom:.35rem}
+.settings .field input,.settings .field select{max-width:36rem}
+fieldset:has(input[value=all]:checked)>.box{display:none}
+::file-selector-button{font:inherit;font-weight:560;font-size:.9rem;padding:.25rem .7rem;margin-right:.6rem;border:1px solid var(--line2,var(--line));border-radius:var(--r2);background:var(--surface);color:var(--ink);cursor:pointer}
+.stack>*,.cols>*,.profile>* >*{min-width:0}

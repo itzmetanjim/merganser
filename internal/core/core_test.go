@@ -307,6 +307,7 @@ func TestMisc(t *testing.T) {
 	for q, want := range map[string]int{
 		"is:issue": 1, "is:open": 0, "is:closed author:alice": 1, "author:@me do": 1, "is:pr": 0, "-is:pr repo:alice/secret": 1,
 		"created:>2020-01-01": 1, "created:2020-01-01..2021-01-01": 0, "no:label": 1, "label:bug": 0, "project:alice/1": 1, "involves:@me it in:title": 1,
+		"( do ) repo:alice/secret type:issue": 1, "is:issue (author:alice OR author:bob)": 1, "(is:pr OR is:open) author:alice": 0, "is:issue NOT (is:closed AND author:alice)": 0, "is:issue NOT is:open": 1, "do (or so": 0, "is:pr OR (is:issue AND (label:bug OR no:label))": 1,
 	} {
 		f := must1(a.IssueSearch(ctx, q, 0))(t)
 		if _, n, err := a.Issues(ctx, f); err != nil || n != want {
