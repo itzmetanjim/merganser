@@ -435,13 +435,19 @@ func (a *Service) WikiPage(ctx context.Context, r *Repo, title, rev string) (*Wi
 	return nil, ErrNotFound
 }
 
+// WikiOn reports whether a repository has a wiki.
+func (a *Service) WikiOn(r *Repo) bool { return a.Cfg.Components.Wiki && !r.Settings.V.NoWiki }
+
 // NeedWiki checks that the viewer may edit the wiki.
 func (a *Service) NeedWiki(ctx context.Context, r *Repo) error {
 	need := Read
 	if r.Private() || r.Settings.V.WikiWriters {
 		need = Write
 	}
-	if From(ctx).User == nil {
+	if !a.WikiOn(r) {
+		return ErrNotFound
+	}
+	if From(ctx).User == nil && From(ctx).Token == nil {
 		return ErrLogin
 	}
 	return a.Need(ctx, r, need, "contents")

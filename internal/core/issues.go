@@ -788,10 +788,31 @@ func (a *Service) changeType(ctx context.Context, r *Repo, i *Issue, name string
 
 // Sub-issues and links between issues.
 
+// needBoth checks that the viewer manages one issue and can see the other.
+func (a *Service) needBoth(ctx context.Context, manage, see *Issue) error {
+	r, err := a.RepoByID(ctx, manage.RepoID)
+	if err != nil {
+		return err
+	}
+	if err := a.Need(ctx, r, Triage, "issues"); err != nil {
+		return err
+	}
+	if see.RepoID == manage.RepoID {
+		return nil
+	}
+	if r, err = a.RepoByID(ctx, see.RepoID); err != nil {
+		return err
+	}
+	return a.Need(ctx, r, Read, "issues")
+}
+
 // AddSubIssue puts an issue below another.
 func (a *Service) AddSubIssue(ctx context.Context, parent, child *Issue, replace bool) error {
 	if parent.ID == child.ID {
 		return Bad(422, "An issue can't be its own sub-issue.")
+	}
+	if err := a.needBoth(ctx, parent, child); err != nil {
+		return err
 	}
 	if child.ParentID == parent.ID {
 		return Bad(422, "Issue may not contain duplicate sub-issues")
@@ -826,6 +847,9 @@ func (a *Service) RemoveSubIssue(ctx context.Context, parent, child *Issue) erro
 	if child.ParentID != parent.ID {
 		return ErrNotFound
 	}
+	if err := a.needBoth(ctx, parent, child); err != nil {
+		return err
+	}
 	child.ParentID, child.Position = 0, 0
 	who := a.actor(ctx)
 	a.addEvent(ctx, parent, who, "sub_issue_removed", "", map[string]any{"issue": child.ID})
@@ -846,6 +870,9 @@ func (a *Service) MoveSubIssue(ctx context.Context, parent, child *Issue, after,
 		return err
 	}
 	l = slices.DeleteFunc(l, func(i *Issue) bool { return i.ID == child.ID })
+	if err := a.needBoth(ctx, parent, child); err != nil {
+		return err
+	}
 	at := slices.IndexFunc(l, func(i *Issue) bool { return i.ID == after || i.ID == before })
 	if at < 0 || child.ParentID != parent.ID {
 		return ErrNotFound
@@ -861,14 +888,21 @@ func (a *Service) MoveSubIssue(ctx context.Context, parent, child *Issue, after,
 	return nil
 }
 
-// Link connects two issues. blocks means from blocks to.
+// Link connects two issues. The kind blocks means that from blocks to, and
+// relates_to has no direction.
 func (a *Service) Link(ctx context.Context, kind string, from, to *Issue, on bool) error {
 	if from.ID == to.ID {
 		return Bad(422, "An issue can't be linked to itself.")
 	}
+	if err := a.needBoth(ctx, to, from); err != nil {
+		return err
+	}
 	who := a.actor(ctx)
 	if !on {
 		n, err := a.DB.Exec(ctx, "DELETE FROM issue_links WHERE kind=? AND from_id=? AND to_id=?", kind, from.ID, to.ID)
+		if err == nil && n == 0 && kind != "blocks" {
+			n, err = a.DB.Exec(ctx, "DELETE FROM issue_links WHERE kind=? AND from_id=? AND to_id=?", kind, to.ID, from.ID)
+		}
 		if err == nil && n == 0 {
 			return ErrNotFound
 		}
@@ -878,8 +912,11 @@ func (a *Service) Link(ctx context.Context, kind string, from, to *Issue, on boo
 		}
 		return err
 	}
-	if kind == "blocks" && a.DB.Has(ctx, "SELECT 1 FROM issue_links WHERE kind='blocks' AND from_id=? AND to_id=?", to.ID, from.ID) {
-		return Bad(422, "These two issues would block each other.")
+	if a.DB.Has(ctx, "SELECT 1 FROM issue_links WHERE kind=? AND from_id=? AND to_id=?", kind, to.ID, from.ID) {
+		if kind == "blocks" {
+			return Bad(422, "These two issues would block each other.")
+		}
+		return Bad(422, "These issues are already linked.")
 	}
 	n, err := a.DB.Exec(ctx, "INSERT INTO issue_links (kind,from_id,to_id,created_at) VALUES (?,?,?,?) ON CONFLICT DO NOTHING", kind, from.ID, to.ID, db.Now())
 	if err == nil && n == 0 {
@@ -900,7 +937,12 @@ func (a *Service) Linked(ctx context.Context, kind, side string, id int64) ([]*I
 	if side == "to" {
 		q = "WHERE t.id IN (SELECT to_id FROM issue_links WHERE kind=? AND from_id=?)"
 	}
-	l, err := db.Many[Issue](ctx, a.DB, q+" ORDER BY t.id", kind, id)
+	args := []any{kind, id}
+	if side == "both" {
+		q = "WHERE t.id IN (SELECT from_id FROM issue_links WHERE kind=? AND to_id=? UNION SELECT to_id FROM issue_links WHERE kind=? AND from_id=?)"
+		args = append(args, kind, id)
+	}
+	l, err := db.Many[Issue](ctx, a.DB, q+" ORDER BY t.id", args...)
 	return slices.DeleteFunc(l, func(i *Issue) bool {
 		r, err := a.RepoByID(ctx, i.RepoID)
 		return err != nil || a.Need(ctx, r, Read, "issues") != nil

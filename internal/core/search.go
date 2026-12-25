@@ -221,7 +221,7 @@ func (a *Service) IssueSearch(ctx context.Context, s string, repo int64) (IssueF
 			case "queued":
 				not("t.id IN (SELECT issue_id FROM merge_queue)")
 			case "blocked":
-				not("t.id IN (SELECT l.from_id FROM issue_links l JOIN issues o ON o.id=l.to_id WHERE l.kind='blocked_by' AND o.state='open')")
+				not("t.id IN (SELECT l.to_id FROM issue_links l JOIN issues o ON o.id=l.from_id WHERE l.kind='blocks' AND o.state='open')")
 			default:
 				if p.Key == "type" {
 					not("t.type_id IN (SELECT id FROM issue_types WHERE LOWER(name)=?)", lower(v))

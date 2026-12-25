@@ -225,6 +225,14 @@ func (a *Service) UploadPack(ctx context.Context, t PushTarget, in io.Reader, ou
 	return c.Run()
 }
 
+// UploadArchive serves git archive --remote.
+func (a *Service) UploadArchive(ctx context.Context, t PushTarget, in io.Reader, out, errOut io.Writer) error {
+	g := a.dir(t)
+	c := g.Cmd(ctx, "upload-archive", g.Path)
+	c.Stdin, c.Stdout, c.Stderr = in, out, errOut
+	return c.Run()
+}
+
 // ReceivePack serves a push and does what follows from it.
 func (a *Service) ReceivePack(ctx context.Context, t PushTarget, in io.Reader, out, errOut io.Writer, protocol string, args ...string) error {
 	h, err := a.hooksUp()

@@ -458,24 +458,27 @@ type ClassicSettings struct {
 			AppID   *int64 `json:"app_id"`
 		} `json:"checks"`
 	} `json:"required_status_checks"`
-	EnforceAdmins bool `json:"enforce_admins"`
-	Reviews       *struct {
-		DismissStale  bool       `json:"dismiss_stale_reviews"`
-		CodeOwners    bool       `json:"require_code_owner_reviews"`
-		Count         int64      `json:"required_approving_review_count"`
-		LastPush      bool       `json:"require_last_push_approval"`
-		Dismissal     *ActorList `json:"dismissal_restrictions,omitempty"`
-		BypassAllowed *ActorList `json:"bypass_pull_request_allowances,omitempty"`
-	} `json:"required_pull_request_reviews"`
-	Restrictions *ActorList `json:"restrictions"`
-	Linear       bool       `json:"required_linear_history"`
-	ForcePushes  bool       `json:"allow_force_pushes"`
-	Deletions    bool       `json:"allow_deletions"`
-	BlockCreate  bool       `json:"block_creations"`
-	Conversation bool       `json:"required_conversation_resolution"`
-	Lock         bool       `json:"lock_branch"`
-	ForkSync     bool       `json:"allow_fork_syncing"`
-	Signatures   bool       `json:"required_signatures"`
+	EnforceAdmins bool            `json:"enforce_admins"`
+	Reviews       *ClassicReviews `json:"required_pull_request_reviews"`
+	Restrictions  *ActorList      `json:"restrictions"`
+	Linear        bool            `json:"required_linear_history"`
+	ForcePushes   bool            `json:"allow_force_pushes"`
+	Deletions     bool            `json:"allow_deletions"`
+	BlockCreate   bool            `json:"block_creations"`
+	Conversation  bool            `json:"required_conversation_resolution"`
+	Lock          bool            `json:"lock_branch"`
+	ForkSync      bool            `json:"allow_fork_syncing"`
+	Signatures    bool            `json:"required_signatures"`
+}
+
+// ClassicReviews is the review part of branch protection.
+type ClassicReviews struct {
+	DismissStale  bool       `json:"dismiss_stale_reviews"`
+	CodeOwners    bool       `json:"require_code_owner_reviews"`
+	Count         int64      `json:"required_approving_review_count"`
+	LastPush      bool       `json:"require_last_push_approval"`
+	Dismissal     *ActorList `json:"dismissal_restrictions,omitempty"`
+	BypassAllowed *ActorList `json:"bypass_pull_request_allowances,omitempty"`
 }
 
 // ActorList names people, teams and apps.
@@ -526,6 +529,16 @@ func (a *Service) SetClassic(ctx context.Context, r *Repo, branch string, c *Cla
 		return nil, err
 	}
 	s, err := db.One[Ruleset](ctx, a.DB, "WHERE t.repo_id=? AND t.classic=1 AND t.name=?", r.ID, branch)
+	if c == nil {
+		if err != nil {
+			if s, _, err = a.ClassicFor(ctx, r, branch); err != nil {
+				return nil, err
+			}
+		}
+		a.Audit(ctx, 0, r.ID, "protected_branch.destroy", map[string]any{"name": s.Name})
+		_, err = a.DB.Exec(ctx, "DELETE FROM rulesets WHERE id=?", s.ID)
+		return nil, err
+	}
 	if err != nil {
 		s = &Ruleset{RepoID: r.ID, Name: branch, Target: "branch", Enforcement: "active", Classic: true, CreatedAt: db.Now()}
 	}

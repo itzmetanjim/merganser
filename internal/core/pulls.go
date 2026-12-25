@@ -1724,3 +1724,36 @@ func (a *Service) PullsWith(ctx context.Context, r *Repo, commit string) ([]*Pul
 	return slices.DeleteFunc(l, func(p *Pull) bool { return p.Issue == nil }), nil
 }
 
+// PullCommits lists the commits of a pull request, oldest first.
+func (a *Service) PullCommits(ctx context.Context, r *Repo, p *Pull, limit int) ([]*git.Commit, error) {
+	base := p.BaseID
+	if p.Merged() {
+		base = p.MergeBase
+	}
+	o := git.LogOptions{Rev: p.HeadID, Not: []string{base}, Reverse: true, Topo: true}
+	if n := int(p.Commits); limit > 0 && n > limit {
+		o.Skip, o.Limit = n-limit, limit
+	}
+	return a.Git(r).Log(ctx, o)
+}
+
+// VersionDiff compares two versions of a pull request commit by commit.
+func (a *Service) VersionDiff(ctx context.Context, r *Repo, p *Pull, from, to string) (string, error) {
+	l, err := a.Versions(ctx, p)
+	if err != nil {
+		return "", err
+	}
+	find := func(s string) *PullVersion {
+		for _, v := range l {
+			if fmt.Sprint(v.Number) == s {
+				return v
+			}
+		}
+		return nil
+	}
+	x, y := find(from), find(to)
+	if x == nil || y == nil {
+		return "", ErrNotFound
+	}
+	return a.Git(r).RangeDiff(ctx, x.BaseID, x.HeadID, y.BaseID, y.HeadID)
+}

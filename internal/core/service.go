@@ -337,26 +337,28 @@ type Event struct {
 	Org    *User
 	Sender *User
 
-	Issue      *Issue
-	Pull       *Pull
-	Comment    *Comment
-	Review     *Review
-	Thread     *Thread
-	Release    *Release
-	Discussion *Discussion
-	Label      *Label
-	Milestone  *Milestone
-	User       *User // the assignee, reviewer, member, ...
-	Team       *Team
-	Status     *Status
-	CheckRun   *CheckRun
-	CheckSuite *CheckSuite
-	Push       *Push
-	Fork       *Repo
-	Alert      *Alert
-	Extra      map[string]any // goes into the payload as is
-	Quiet      bool           // record it, but bother nobody
-	NoCI       bool           // made by a CI job, so it must not start another
+	Issue        *Issue
+	Pull         *Pull
+	Comment      *Comment
+	Review       *Review
+	Thread       *Thread
+	Release      *Release
+	Discussion   *Discussion
+	Label        *Label
+	Milestone    *Milestone
+	User         *User // the assignee, reviewer, member, ...
+	Team         *Team
+	Status       *Status
+	CheckRun     *CheckRun
+	CheckSuite   *CheckSuite
+	Push         *Push
+	Fork         *Repo
+	Alert        *Alert
+	Deployment   *Deployment
+	DeployStatus *DeploymentStatus
+	Extra        map[string]any // goes into the payload as is
+	Quiet        bool           // record it, but bother nobody
+	NoCI         bool           // made by a CI job, so it must not start another
 }
 
 // On adds a handler for events.
@@ -545,4 +547,13 @@ func (a *Service) PutBlob(ctx context.Context, prefix string, r io.Reader, limit
 		return "", 0, "", Bad(http.StatusRequestEntityTooLarge, "The file is bigger than %d MB.", limit>>20)
 	}
 	return key, size, hex.EncodeToString(h.Sum(nil)), err
+}
+
+// Go runs work after a request has been answered. Close waits for it.
+func (a *Service) Go(f func()) {
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		a.safely("background work", f)
+	}()
 }

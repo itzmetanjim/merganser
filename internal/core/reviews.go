@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -594,7 +595,8 @@ func (a *Service) ApplySuggestions(ctx context.Context, r *Repo, p *Pull, ids []
 		}
 		files[e.path] = slices.Concat(l[:e.from-1], with, l[e.to:])
 		if e.by.ID != a.actor(ctx).ID {
-			co["Co-authored-by: "+a.CommitPerson(e.by).String()] = true
+			w := a.CommitPerson(e.by)
+			co[fmt.Sprintf("Co-authored-by: %s <%s>", w.Name, w.Email)] = true
 		}
 	}
 	for n, l := range files {

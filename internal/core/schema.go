@@ -341,10 +341,10 @@ CREATE TABLE fed_follows (id {id}, kind TEXT NOT NULL, local_id BIGINT NOT NULL,
 CREATE UNIQUE INDEX fed_follows_one ON fed_follows (kind, local_id, actor_url);
 CREATE TABLE fed_seen (url TEXT PRIMARY KEY, created_at BIGINT NOT NULL);
 CREATE TABLE fed_hosts (host TEXT PRIMARY KEY, name TEXT, software TEXT, state TEXT, last_error TEXT, seen_at BIGINT NOT NULL);
+CREATE TABLE traffic (repo_id BIGINT NOT NULL, day BIGINT NOT NULL, kind TEXT NOT NULL, page TEXT NOT NULL, referrer TEXT NOT NULL, who TEXT NOT NULL, n BIGINT NOT NULL, PRIMARY KEY (repo_id, day, kind, page, referrer, who));
 CREATE TABLE queue (id {id}, kind TEXT NOT NULL, key TEXT NOT NULL DEFAULT '', payload TEXT, run_at BIGINT NOT NULL, tries BIGINT NOT NULL DEFAULT 0, error TEXT, created_at BIGINT NOT NULL);
 CREATE INDEX queue_due ON queue (run_at);
 CREATE TABLE audit (id {id}, actor_id BIGINT NOT NULL, org_id BIGINT NOT NULL DEFAULT 0, repo_id BIGINT NOT NULL DEFAULT 0, action TEXT NOT NULL, data TEXT, ip TEXT, created_at BIGINT NOT NULL);
-CREATE TABLE traffic (repo_id BIGINT NOT NULL, day BIGINT NOT NULL, kind TEXT NOT NULL, path TEXT NOT NULL, count BIGINT NOT NULL, uniques BIGINT NOT NULL, PRIMARY KEY (repo_id, day, kind, path));
 CREATE TABLE invites (id {id}, code TEXT NOT NULL UNIQUE, email TEXT, org_id BIGINT NOT NULL DEFAULT 0, role TEXT, inviter_id BIGINT NOT NULL, used_by BIGINT NOT NULL DEFAULT 0, created_at BIGINT NOT NULL);
 CREATE TABLE replies (id {id}, user_id BIGINT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL);
 CREATE TABLE autolinks (id {id}, repo_id BIGINT NOT NULL, prefix TEXT NOT NULL, template TEXT NOT NULL, alphanumeric BIGINT NOT NULL, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL);

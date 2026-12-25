@@ -158,7 +158,12 @@ func (a *Service) ViewerBySSH(ctx context.Context, pk ssh.PublicKey) (*Viewer, *
 		a.DB.Exec(ctx, "UPDATE ssh_keys SET used_at=? WHERE id=?", db.Now(), k.ID)
 	}
 	if k.Use == "deploy" {
-		return &Viewer{SSH: true}, k, nil
+		perm := "write"
+		if k.ReadOnly {
+			perm = "read"
+		}
+		// It acts like an app that has only this repository.
+		return &Viewer{SSH: true, Token: &Token{Kind: TokenDeploy, Permissions: Perms{V: map[string]string{"metadata": "read", "contents": perm, "workflows": perm}}, Repos: Ints{V: []int64{k.RepoID}}}}, k, nil
 	}
 	u, err := db.ByID[User](ctx, a.DB, k.UserID)
 	if err != nil {

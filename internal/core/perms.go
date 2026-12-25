@@ -122,7 +122,7 @@ func (v *Viewer) limited() bool {
 		return false
 	}
 	switch v.Token.Kind {
-	case TokenFine, TokenAppUser, TokenInstall, TokenJob:
+	case TokenFine, TokenAppUser, TokenInstall, TokenJob, TokenDeploy:
 		return true
 	}
 	return false
@@ -296,7 +296,7 @@ func (a *Service) role(ctx context.Context, v *Viewer, r *Repo) Level {
 			base = Read
 		}
 	}
-	if t := v.Token; t != nil && (t.Kind == TokenInstall || t.Kind == TokenJob) {
+	if t := v.Token; t != nil && (t.Kind == TokenInstall || t.Kind == TokenJob || t.Kind == TokenDeploy) {
 		// An app or a job acts as itself. Its permission list is the limit.
 		if v.covers(r) {
 			return Admin
@@ -494,7 +494,7 @@ func (a *Service) NeedOwner(ctx context.Context, owner *User) error {
 // may see.
 func (a *Service) VisibleRepos(ctx context.Context) (string, []any) {
 	v := From(ctx)
-	if v.Token != nil && (v.Token.Kind == TokenInstall || v.Token.Kind == TokenJob) {
+	if v.Token != nil && (v.Token.Kind == TokenInstall || v.Token.Kind == TokenJob || v.Token.Kind == TokenDeploy) {
 		if v.Token.Repos.V == nil {
 			return "(t.visibility='public' OR t.owner_id=?)", []any{v.Token.OwnerID}
 		}

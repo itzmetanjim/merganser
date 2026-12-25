@@ -133,6 +133,7 @@ const (
 	TokenInstall  = "installation" // an installable app acting as itself
 	TokenJob      = "job"          // a CI job
 	TokenRefresh  = "refresh"
+	TokenDeploy   = "deploy" // a deploy key, never stored
 )
 
 // Token is an API credential. Only its hash is stored.

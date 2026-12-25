@@ -118,6 +118,7 @@ func (a *Service) CreateRepo(ctx context.Context, owner *User, n NewRepo) (*Repo
 	r := &Repo{OwnerID: owner.ID, Name: n.Name, Lower: lower(n.Name), Desc: n.Desc, Homepage: n.Homepage, Visibility: n.Visibility, Format: f, Branch: n.Branch, Dir: newDir(), Template: n.Template, Owner: owner,
 		CreatedAt: db.Now(), UpdatedAt: db.Now(), PushedAt: db.Now(), NextNumber: 1}
 	r.Settings.V = n.Settings
+	r.Settings.V.WikiWriters = true
 	r.Mirror.V = n.Mirror
 	if r.Topics.V, err = CleanTopics(n.Topics); err != nil {
 		return nil, err
