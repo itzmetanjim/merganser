@@ -1,0 +1,336 @@
+=== mira | 212 | main
+Start with the harmonic model
+
+-- go.mod --
+module harbor.example/tidepool
+
+go 1.25
+-- README.md --
+# tidepool
+
+Tide predictions from harmonic constituents.
+-- tide.go --
+// Package tidepool predicts tides from harmonic constituents.
+package tidepool
+
+import (
+	"math"
+	"time"
+)
+
+// A Constituent is one sine wave of a tide.
+type Constituent struct {
+	Name      string  // such as M2 or K1
+	Amplitude float64 // metres
+	Phase     float64 // degrees, relative to Greenwich
+	Speed     float64 // degrees per hour
+}
+
+// A Station is a place with known constituents.
+type Station struct {
+	Name         string
+	Datum        float64 // mean sea level above chart datum, in metres
+	Constituents []Constituent
+}
+
+// Height predicts the water level above chart datum.
+func (s *Station) Height(t time.Time) float64 {
+	hours := t.Sub(epoch).Hours()
+	h := s.Datum
+	for _, c := range s.Constituents {
+		h += c.Amplitude * math.Cos((c.Speed*hours-c.Phase)*math.Pi/180)
+	}
+	return h
+}
+
+var epoch = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+-- LICENSE --
+MIT License
+
+Copyright (c) 2026 Harbor Lab
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+=== jonas | 180 | main
+Find high and low water
+
+Extremes walks the curve in ten-minute steps and refines each turning point
+by bisection, which is plenty for a tide table.
+-- extremes.go --
+package tidepool
+
+import "time"
+
+// An Extreme is a high or low water.
+type Extreme struct {
+	Time   time.Time
+	Height float64
+	High   bool
+}
+
+// Extremes lists the high and low waters between two times.
+func (s *Station) Extremes(from, to time.Time) []Extreme {
+	const step = 10 * time.Minute
+	var out []Extreme
+	rising := s.Height(from.Add(time.Second)) > s.Height(from)
+	for t := from; t.Before(to); t = t.Add(step) {
+		up := s.Height(t.Add(step)) > s.Height(t.Add(step-time.Second))
+		if up == rising {
+			continue
+		}
+		lo, hi := t, t.Add(step)
+		for hi.Sub(lo) > time.Second {
+			mid := lo.Add(hi.Sub(lo) / 2)
+			if (s.Height(mid.Add(time.Second)) > s.Height(mid)) == rising {
+				lo = mid
+			} else {
+				hi = mid
+			}
+		}
+		out = append(out, Extreme{lo, s.Height(lo), rising})
+		rising = up
+	}
+	return out
+}
+-- extremes_test.go --
+package tidepool
+
+import (
+	"testing"
+	"time"
+)
+
+func TestExtremesAlternate(t *testing.T) {
+	s := &Station{Constituents: []Constituent{{"M2", 1.2, 40, 28.9841042}, {"S2", 0.4, 70, 30}}}
+	from := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	l := s.Extremes(from, from.AddDate(0, 0, 2))
+	if len(l) < 7 {
+		t.Fatalf("got %d extremes in two days", len(l))
+	}
+	for i := 1; i < len(l); i++ {
+		if l[i].High == l[i-1].High {
+			t.Errorf("two in a row at %v", l[i].Time)
+		}
+	}
+}
+=== tess | 141 | main
+Add a command that prints a tide table
+
+-- cmd/tide/main.go --
+// Command tide prints the high and low waters of a station.
+package main
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"time"
+
+	"harbor.example/tidepool"
+	"harbor.example/tidepool/stations"
+)
+
+func main() {
+	days := flag.Int("days", 1, "how many days to show")
+	flag.Parse()
+	if flag.NArg() != 1 {
+		fmt.Fprintln(os.Stderr, "usage: tide [-days n] station")
+		os.Exit(2)
+	}
+	s, ok := stations.Find(flag.Arg(0))
+	if !ok {
+		fmt.Fprintf(os.Stderr, "tide: no station called %q\n", flag.Arg(0))
+		os.Exit(1)
+	}
+	now := time.Now()
+	for _, x := range s.Extremes(now, now.AddDate(0, 0, *days)) {
+		fmt.Printf("%s  %-4s  %5.2f m\n", x.Time.Local().Format("Mon 02 Jan 15:04"), word(x), x.Height)
+	}
+}
+
+func word(x tidepool.Extreme) string {
+	if x.High {
+		return "high"
+	}
+	return "low"
+}
+-- stations/stations.go --
+// Package stations holds a few places to start with.
+package stations
+
+import (
+	"strings"
+
+	"harbor.example/tidepool"
+)
+
+var all = []tidepool.Station{
+	{Name: "Greywater Bay", Datum: 2.4, Constituents: []tidepool.Constituent{
+		{Name: "M2", Amplitude: 1.71, Phase: 112.0, Speed: 28.9841042},
+		{Name: "S2", Amplitude: 0.58, Phase: 151.3, Speed: 30.0},
+		{Name: "N2", Amplitude: 0.33, Phase: 95.8, Speed: 28.4397295},
+		{Name: "K1", Amplitude: 0.11, Phase: 171.0, Speed: 15.0410686},
+		{Name: "O1", Amplitude: 0.08, Phase: 20.4, Speed: 13.9430356},
+	}},
+	{Name: "Lantern Point", Datum: 1.1, Constituents: []tidepool.Constituent{
+		{Name: "M2", Amplitude: 0.42, Phase: 210.6, Speed: 28.9841042},
+		{Name: "K1", Amplitude: 0.36, Phase: 98.2, Speed: 15.0410686},
+		{Name: "O1", Amplitude: 0.27, Phase: 81.9, Speed: 13.9430356},
+	}},
+}
+
+// Find looks a station up by name, without regard to case.
+func Find(name string) (*tidepool.Station, bool) {
+	for i := range all {
+		if strings.EqualFold(all[i].Name, name) {
+			return &all[i], true
+		}
+	}
+	return nil, false
+}
+=== mira | 96 | main
+Describe the library and how to take part
+
+-- README.md --
+# tidepool
+
+Tide predictions from harmonic constituents, as a small Go library and a
+command that prints a tide table. No network, no database, no dependencies.
+
+```go
+s, _ := stations.Find("Greywater Bay")
+for _, x := range s.Extremes(time.Now(), time.Now().Add(24*time.Hour)) {
+	fmt.Println(x.Time.Format("15:04"), x.High, x.Height)
+}
+```
+
+## Install
+
+```sh
+go install harbor.example/tidepool/cmd/tide@latest
+tide -days 2 "Greywater Bay"
+```
+
+## How good is it?
+
+Compared with a month of gauge readings at each station:
+
+| Station        | Constituents | Mean error | Worst error |
+| -------------- | -----------: | ---------: | ----------: |
+| Greywater Bay  |            5 |     0.06 m |      0.21 m |
+| Lantern Point  |            3 |     0.09 m |      0.34 m |
+
+> [!NOTE]
+> Weather moves the water too. A strong onshore wind can add half a metre that
+> no tide table knows about.
+
+## What is next
+
+- [x] High and low waters
+- [x] A command
+- [ ] Nodal corrections, see #4
+- [ ] Reading constituents from a file
+
+Please read [how to take part](CONTRIBUTING.md) before you open a pull
+request.
+-- CONTRIBUTING.md --
+# Taking part
+
+1. Open an issue first for anything bigger than a typo.
+2. Run `go test ./...` before you push.
+3. Keep the library free of dependencies.
+
+Predictions are compared with real gauges, so a change to the maths needs a
+note on how the errors moved.
+-- .forge/CODEOWNERS --
+*             @mira
+/stations/    @harbor/data
+/cmd/         @tess
+-- .forge/ISSUE_TEMPLATE/bug.yml --
+name: Something is wrong
+description: A prediction, a crash or a confusing message
+title: ""
+labels: [bug]
+body:
+  - type: input
+    id: station
+    attributes:
+      label: Station
+      placeholder: Greywater Bay
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: dropdown
+    id: version
+    attributes:
+      label: Version
+      options: [main, v0.2.0, v0.1.0]
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: I compared the prediction with a gauge, not with another table
+          required: true
+-- .forge/ISSUE_TEMPLATE/idea.md --
+---
+name: An idea
+about: Something the library or the command could do
+labels: enhancement
+---
+
+**What would you like to do?**
+
+**How do you do it today?**
+-- .forge/ISSUE_TEMPLATE/config.yml --
+blank_issues_enabled: true
+contact_links:
+  - name: Questions
+    url: https://harbor.example/tidepool/discussions
+    about: Ask in the discussions instead
+-- .forge/pull_request_template.md --
+What does this change, and why?
+
+How did the errors move? (for changes to the maths)
+=== jonas | 60 | main
+Test every push
+
+-- .forge/workflows/test.yml --
+name: Test
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        go: ["1.25", "1.26"]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test ./...

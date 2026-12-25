@@ -141,12 +141,12 @@ func (a *Service) CommitPerson(u *User) git.Person {
 	if u.Prefs.V.KeepEmailPrivate || e == "" {
 		e = a.Noreply(u)
 	}
-	return git.Person{Name: u.Display(), Email: e, When: time.Now()}
+	return git.Person{Name: u.Display(), Email: e, When: db.Time()}
 }
 
 // WebCommitter is the committer of commits that the server signs.
 func (a *Service) WebCommitter() git.Person {
-	return git.Person{Name: a.Cfg.Instance.Name, Email: "noreply@" + a.Cfg.Hostname(), When: time.Now()}
+	return git.Person{Name: a.Cfg.Instance.Name, Email: "noreply@" + a.Cfg.Hostname(), When: db.Time()}
 }
 
 // NewUser is a request for an account.

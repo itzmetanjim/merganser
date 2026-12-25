@@ -1,0 +1,66 @@
+=== oyelaran | 45 | main
+Read gauge files
+
+-- README.md --
+# kelp
+
+Cleans up readings from tide gauges and works out harmonic constituents for
+[tidepool](../tidepool).
+
+This repository uses SHA-256 object IDs.
+-- pyproject.toml --
+[project]
+name = "kelp"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["numpy>=2"]
+-- kelp/__init__.py --
+"""Gauge readings in, constituents out."""
+-- kelp/gauge.py --
+from __future__ import annotations
+
+import csv
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+
+@dataclass(slots=True)
+class Reading:
+    at: datetime
+    height: float
+
+
+def read(path: Path) -> list[Reading]:
+    """Read a gauge file, skipping gaps and spikes."""
+    out: list[Reading] = []
+    with path.open(newline="") as f:
+        for row in csv.DictReader(f):
+            if not row["height"]:
+                continue
+            r = Reading(datetime.fromisoformat(row["time"]), float(row["height"]))
+            if out and abs(r.height - out[-1].height) > 1.5:
+                continue  # a boat, a bird or a flat battery
+            out.append(r)
+    return out
+=== oyelaran | 30 | main
+Fit constituents with least squares
+
+-- kelp/fit.py --
+import numpy as np
+
+SPEEDS = {"M2": 28.9841042, "S2": 30.0, "N2": 28.4397295, "K1": 15.0410686, "O1": 13.9430356}
+
+
+def fit(hours: np.ndarray, heights: np.ndarray) -> dict[str, tuple[float, float]]:
+    """Amplitude and phase for each constituent."""
+    cols = [np.ones_like(hours)]
+    for speed in SPEEDS.values():
+        a = np.radians(speed * hours)
+        cols += [np.cos(a), np.sin(a)]
+    x, *_ = np.linalg.lstsq(np.column_stack(cols), heights, rcond=None)
+    out = {}
+    for i, name in enumerate(SPEEDS):
+        c, s = x[1 + 2 * i], x[2 + 2 * i]
+        out[name] = (float(np.hypot(c, s)), float(np.degrees(np.arctan2(s, c)) % 360))
+    return out

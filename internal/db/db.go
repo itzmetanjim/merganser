@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -540,7 +541,15 @@ func (j J[T]) MarshalJSON() ([]byte, error) { return json.Marshal(j.V) }
 func (j *J[T]) UnmarshalJSON(b []byte) error { return json.Unmarshal(b, &j.V) }
 
 // Now is the current time as stored: whole seconds.
-func Now() int64 { return time.Now().Unix() }
+func Now() int64 { return Time().Unix() }
+
+var shift atomic.Int64
+
+// Time is the current time for records.
+func Time() time.Time { return time.Now().Add(-time.Duration(shift.Load())) }
+
+// Shift makes Time run behind by d, so that sample content gets a history.
+func Shift(d time.Duration) { shift.Store(int64(d)) }
 
 // Migrate brings the schema up to date.
 func (d *DB) Migrate(ctx context.Context, steps []string) error {

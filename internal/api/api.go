@@ -416,12 +416,9 @@ func (c *Ctx) viewer() (*core.Viewer, error) {
 // allow counts the request against the hourly limit.
 func (a *API) allow(c *Ctx, kind string) bool {
 	v := c.Viewer()
-	who, limit, window := "ip:"+v.IP, a.S.Cfg.Limits.AnonPerHour, int64(3600)
+	who, limit, window := limitKey(v), a.S.Cfg.Limits.AnonPerHour, int64(3600)
 	if v.User != nil {
-		who, limit = "user:"+strconv.FormatInt(v.User.ID, 10), a.S.Cfg.Limits.APIPerHour
-	}
-	if v.Install != nil {
-		who = "inst:" + strconv.FormatInt(v.Install.ID, 10)
+		limit = a.S.Cfg.Limits.APIPerHour
 	}
 	if kind == "search" {
 		limit, window = a.S.Cfg.Limits.SearchPerMin, 60
@@ -505,3 +502,74 @@ func (c *Ctx) fail(err error) {
 
 // Background keeps the viewer but not the life of the request.
 func (c *Ctx) Background() context.Context { return context.WithoutCancel(c.Ctx) }
+
+// Used gives how much of an hourly limit the viewer has spent.
+func (a *API) Used(ctx context.Context, kind string) (int, int64) {
+	return a.count(kind+":"+limitKey(core.From(ctx)), 3600, false)
+}
+
+func limitKey(v *core.Viewer) string {
+	switch {
+	case v.Install != nil:
+		return "inst:" + strconv.FormatInt(v.Install.ID, 10)
+	case v.User != nil:
+		return "user:" + strconv.FormatInt(v.User.ID, 10)
+	}
+	return "ip:" + v.IP
+}
+
+// GraphQL serves the other API with the same credentials, headers and limits.
+// run gets the query and gives what to answer.
+func (a *API) GraphQL(run func(ctx context.Context, body []byte) any) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c := &Ctx{API: a, W: w, R: r, Ctx: r.Context(), P: map[string]string{}}
+		h := w.Header()
+		id := strings.ToUpper(core.RandHex(8))
+		h.Set("X-GitHub-Request-Id", id)
+		h.Set("X-Request-Id", id)
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Content-Security-Policy", "default-src 'none'")
+		h.Set("Access-Control-Allow-Origin", "*")
+		h.Set("Access-Control-Expose-Headers", "ETag, Link, Retry-After, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Used, X-RateLimit-Resource, X-RateLimit-Reset, X-OAuth-Scopes, X-Accepted-OAuth-Scopes, X-GitHub-Request-Id")
+		if v := a.S.Cfg.Compat.Version; v != "" {
+			h.Set("X-GitHub-Enterprise-Version", v)
+		}
+		if r.Method == http.MethodOptions {
+			h.Set("Access-Control-Allow-Methods", "GET, POST")
+			h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-GitHub-Api-Version, X-Requested-With")
+			w.WriteHeader(204)
+			return
+		}
+		v, err := c.viewer()
+		if err != nil {
+			c.fail(err)
+			return
+		}
+		v.IP = ip(r)
+		c.Ctx = core.With(c.Ctx, v)
+		c.R = r.WithContext(c.Ctx)
+		if t := v.Token; t != nil && (t.Kind == core.TokenPersonal || t.Kind == core.TokenOAuth) {
+			h.Set("X-OAuth-Scopes", strings.Join(t.Scopes.V, ", "))
+			h.Set("X-Accepted-OAuth-Scopes", "repo")
+		}
+		if v.User == nil && v.Install == nil {
+			c.fail(core.Bad(401, "This endpoint requires you to be authenticated."))
+			return
+		}
+		if !a.allow(c, "graphql") {
+			return
+		}
+		if r.Method != "POST" && r.Method != "GET" {
+			c.fail(core.ErrNotFound)
+			return
+		}
+		var body []byte
+		if r.Method == "POST" {
+			body = c.Body()
+		}
+		c.JSON(200, run(c.Ctx, body))
+	})
+}
+
+// UserNode is the global ID of an account.
+func UserNode(u *core.User) string { return userNode(u) }

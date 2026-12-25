@@ -781,17 +781,17 @@ func (x Render) Event(r *core.Repo, i *core.Issue, e *core.IssueEvent) M {
 	d := e.Data.V
 	switch e.Event {
 	case "labeled", "unlabeled":
-		m["label"] = M{"name": d["name"], "color": d["color"]}
+		m["label"] = d["label"]
 	case "assigned", "unassigned":
 		m["assignee"], m["assigner"] = x.UserID(e.Num("assignee")), x.UserID(e.ActorID)
 	case "milestoned", "demilestoned":
-		m["milestone"] = M{"title": d["title"]}
+		m["milestone"] = M{"title": d["milestone"]}
 	case "renamed":
 		m["rename"] = M{"from": d["from"], "to": d["to"]}
 	case "closed":
 		m["state_reason"] = d["state_reason"]
 	case "locked":
-		m["lock_reason"] = d["reason"]
+		m["lock_reason"] = d["lock_reason"]
 	case "review_requested", "review_request_removed":
 		m["review_requester"] = x.UserID(e.ActorID)
 		if id := e.Num("reviewer"); id != 0 {
