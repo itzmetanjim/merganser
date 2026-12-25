@@ -1,9 +1,12 @@
-{{define "feed-row"}}{{$k := .Kind}}{{$r := .R.Full}}<article>{{avatar .By 34}}<div class="what"><p>{{template "user" .By}} {{if eq $k "PushEvent"}}pushed {{plural .N "commit" "commits"}} to <a class="refname" href="/{{$r}}/tree/{{pathesc .Ref}}">{{.Ref}}</a> in
+{{define "feed-row"}}{{$k := .Kind}}{{$r := .R.Full}}<article>{{avatar .By 34}}<div class="what"><p>{{template "user" .By}} {{if eq $k "PushEvent"}}pushed {{plural .N "commit" "commits"}} to {{if .Gone}}<span class="refname">{{.Ref}}</span>{{else}}<a class="refname" href="/{{$r}}/tree/{{pathesc .Ref}}">{{.Ref}}</a>{{end}} in
 {{- else if eq $k "CreateEvent"}}{{if eq .Text "repository"}}made{{else}}made the {{.Text}} <span class="refname">{{.Ref}}</span> in{{end}}
 {{- else if eq $k "DeleteEvent"}}deleted the {{.Text}} <span class="refname">{{.Ref}}</span> in
 {{- else if eq $k "WatchEvent"}}starred
 {{- else if eq $k "ForkEvent"}}forked
 {{- else if eq $k "PublicEvent"}}opened to everybody
+{{- else if eq $k "DiscussionEvent"}}started the discussion <a href="/{{$r}}/discussions/{{.N}}">{{title .Tag}}</a> in
+{{- else if eq $k "GollumEvent"}}changed the wiki of
+{{- else if eq $k "CommitCommentEvent"}}commented on a commit in
 {{- else if eq $k "MemberEvent"}}added somebody to
 {{- else if eq $k "ReleaseEvent"}}released <a href="/{{$r}}/releases/tag/{{pathesc .Tag}}"><b>{{.Tag}}</b></a> of
 {{- else if eq $k "IssueCommentEvent"}}commented in

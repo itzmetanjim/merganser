@@ -1,0 +1,1 @@
+{{define "main"}}{{$p := .P}}{{$v := .X}}<p class="crumbs mb"><a href="{{$p.Path "/releases"}}">Releases</a><span>/</span><b>{{$v.Tag}}</b></p>{{template "release" (dict "P" $p "X" $v)}}{{end}}

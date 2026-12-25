@@ -1,0 +1,1 @@
+{{define "main"}}<div class="gate">{{avatar .Avatar 72}}<h1>Join {{.To}}?</h1><form class="card form" method="post" action="{{.Action}}"><p>{{template "user" .By}} invites you{{with .Role}} with the role <b>{{.}}</b>{{end}}.</p><button class="btn main" name="do" value="yes">Join</button><button class="btn" name="do" value="no">No, thank you</button></form></div>{{end}}

@@ -5,7 +5,7 @@ Read gauge files
 # kelp
 
 Cleans up readings from tide gauges and works out harmonic constituents for
-[tidepool](../tidepool).
+[tidepool](../../../tidepool).
 
 This repository uses SHA-256 object IDs.
 -- pyproject.toml --

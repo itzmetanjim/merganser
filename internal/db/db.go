@@ -408,6 +408,15 @@ func (d *DB) Int(ctx context.Context, q string, args ...any) (int64, error) {
 	return n, err
 }
 
+// Str runs a query that gives one text. No row or NULL is empty.
+func (d *DB) Str(ctx context.Context, q string, args ...any) (string, error) {
+	l, err := Vals[string](ctx, d, q, args...)
+	if err != nil || len(l) == 0 {
+		return "", err
+	}
+	return l[0], nil
+}
+
 // Has reports whether a query gives any row.
 func (d *DB) Has(ctx context.Context, q string, args ...any) bool {
 	found := false

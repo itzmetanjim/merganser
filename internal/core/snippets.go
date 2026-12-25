@@ -25,6 +25,14 @@ type SnippetFile struct {
 	Size   int64
 }
 
+// Content is the text of the file, empty when it is too big to load.
+func (f SnippetFile) Content() string {
+	if f.Text == nil {
+		return ""
+	}
+	return *f.Text
+}
+
 func snippetName(n string) (string, error) {
 	n = strings.TrimSpace(n)
 	if n == "" || strings.ContainsAny(n, "/\\\x00\n") || n == ".git" || n == "." || n == ".." {

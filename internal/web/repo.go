@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -101,7 +102,7 @@ func (p *Page) Tabs() []TabView {
 			return !p.Off("advisories") || !p.Off("secret_scanning") || !p.Off("dependencies") || !p.Off("code_scanning")
 		}},
 		{Key: "insights", Name: "Insights", Path: "/pulse", Icon: "chart-line", At: 80, On: func(p *Page) bool { return !p.Off("insights") }},
-		{Key: "settings", Name: "Settings", Path: "/settings", Icon: "gear", At: 90, On: func(p *Page) bool { return p.Is("admin") || p.Is("maintain") }},
+		{Key: "settings", Name: "Settings", Path: "/settings", Icon: "gear", At: 90, On: func(p *Page) bool { return p.Is("admin") }},
 	}
 	l = append(l, p.tabs...)
 	sort.SliceStable(l, func(i, j int) bool { return l[i].At < l[j].At })
@@ -210,8 +211,10 @@ func (p *Page) commitView(c *git.Commit) *CommitView {
 	}
 	v := &CommitView{Commit: c, Who: p.byEmail(c.Author.Email), By: p.byEmail(c.Committer.Email)}
 	v.Proof = p.S.VerifyCommit(p.Ctx, c)
-	v.Checks, _ = p.S.Checks(p.Ctx, p.Repo.ID, c.ID)
-	v.Rollup = strings.ToLower(core.Rollup(v.Checks))
+	if p.Repo != nil {
+		v.Checks, _ = p.S.Checks(p.Ctx, p.Repo.ID, c.ID)
+		v.Rollup = strings.ToLower(core.Rollup(v.Checks))
+	}
 	return v
 }
 
@@ -1043,6 +1046,9 @@ func (w *Web) forks(p *Page) error {
 }
 
 // homes lists the accounts that the viewer can put a repository into.
+// Homes are the accounts where the viewer can put something new.
+func (p *Page) Homes() []*core.User { return p.homes() }
+
 func (p *Page) homes() []*core.User {
 	out := []*core.User{p.User}
 	l, _ := p.S.Orgs(p.Ctx, p.User.ID)
@@ -1083,6 +1089,11 @@ func (w *Web) syncFork(p *Page) error {
 		return err
 	}
 	return p.Back(map[string]string{"none": b + " was up to date already.", "fast-forward": b + " was brought up to date.", "merge": "The changes were merged into " + b + "."}[how])
+}
+
+// HasBranch reports whether a branch is still there.
+func (p *Page) HasBranch(name string) bool {
+	return slices.Contains(memo(p, "branches", func() []string { return branchNames(p) }), name)
 }
 
 func (w *Web) activity(p *Page) error {
@@ -1135,4 +1146,32 @@ func (w *Web) commitComment(p *Page) error {
 		return err
 	}
 	return p.Go(p.Path("/commit/%s", p.V("id")) + "#comment-" + itoa(c.ID))
+}
+
+// ProjectPath is the address of a project.
+func (p *Page) ProjectPath(x *core.Project) string {
+	o := p.U(x.OwnerID)
+	if o == nil {
+		return "#"
+	}
+	if o.IsOrg() {
+		return "/orgs/" + o.Login + "/projects/" + itoa(x.Number)
+	}
+	return "/users/" + o.Login + "/projects/" + itoa(x.Number)
+}
+
+// At reports whether a menu entry is the page one is on.
+func (p *Page) At(path string) bool { return p.R.URL.Path == path }
+
+// PullPath is the address of a pull request, which may be in the repository
+// that this one was forked from.
+func (p *Page) PullPath(i *core.Issue) string {
+	r := p.Repo
+	if i.RepoID != r.ID {
+		var err error
+		if r, err = p.S.RepoByID(p.Ctx, i.RepoID); err != nil {
+			return "#"
+		}
+	}
+	return issuePath(r, i)
 }

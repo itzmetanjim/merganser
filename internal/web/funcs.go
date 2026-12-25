@@ -184,6 +184,7 @@ var funcs = template.FuncMap{
 	"add":      func(a, b any) int64 { return whole(a) + whole(b) },
 	"sub":      func(a, b any) int64 { return whole(a) - whole(b) },
 	"mul":      func(a, b any) int64 { return whole(a) * whole(b) },
+	"div":      func(a, b any) int64 { return whole(a) / max(1, whole(b)) },
 	"pct": func(a, b any) int64 {
 		if whole(b) == 0 {
 			return 0
@@ -233,7 +234,13 @@ var funcs = template.FuncMap{
 	},
 	"langcolor": func(s string) template.CSS { return template.CSS(core.LanguageColor(s)) },
 	"tone":      tone,
-	"humanize":  func(s string) string { return capital(strings.ReplaceAll(strings.ReplaceAll(s, "_", " "), "-", " ")) },
+	"shade": func(s string) template.CSS {
+		if c := optionColors[strings.ToUpper(s)]; c != "" {
+			return template.CSS(c)
+		}
+		return "#7d8a83"
+	},
+	"humanize": func(s string) string { return capital(strings.ReplaceAll(strings.ReplaceAll(s, "_", " "), "-", " ")) },
 	"host": func(s string) string {
 		if u, err := url.Parse(s); err == nil && u.Host != "" {
 			return u.Host + strings.TrimSuffix(u.Path, "/")

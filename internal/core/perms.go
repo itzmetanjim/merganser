@@ -332,7 +332,7 @@ func (a *Service) UserRole(ctx context.Context, u *User, r *Repo) Level {
 		return best
 	}
 	m, err := a.Membership(ctx, owner.ID, u.ID)
-	if err != nil || m.State != "active" {
+	if err != nil || m.State != "active" || owner.Prefs.V.RequireTwoFactor && !a.SecondStep(ctx, u) {
 		return best
 	}
 	if m.Role == "admin" {
@@ -350,6 +350,11 @@ func (a *Service) UserRole(ctx context.Context, u *User, r *Repo) Level {
 		}
 	}
 	return best
+}
+
+// SecondStep reports whether a person signs in with more than a password.
+func (a *Service) SecondStep(ctx context.Context, u *User) bool {
+	return u.TOTP != "" || a.DB.Has(ctx, "SELECT 1 FROM passkeys WHERE user_id=?", u.ID)
 }
 
 // Can reports whether the viewer has a role and the credential covers it.

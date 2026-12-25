@@ -252,7 +252,7 @@ func (a *Service) notify(ctx context.Context, e *Event) {
 		if u.Kind != KindUser || u.Remote() || u.Status != "active" || self && !(u.Prefs.V.MailOwn || n.kind == "CheckSuite") {
 			continue
 		}
-		if a.WatchMode(ctx, id, r.ID) == "ignore" && !n.direct[id] || e.Sender != nil && a.Blocked(ctx, id, e.Sender.ID) {
+		if a.WatchMode(ctx, id, r.ID) == "ignore" || e.Sender != nil && a.Blocked(ctx, id, e.Sender.ID) {
 			continue
 		}
 		if a.Role(ctx, &Viewer{User: u}, r) < Read {
@@ -425,6 +425,9 @@ var feedKinds = map[string]string{
 // recordFeed keeps the events that activity pages and the events API show.
 func (a *Service) recordFeed(ctx context.Context, e *Event) {
 	kind := feedKinds[e.Name]
+	if e.Push != nil && (e.Push.Total == 0 || !strings.HasPrefix(e.Push.Ref, "refs/heads/")) {
+		return // a new branch or tag has an event of its own
+	}
 	if kind == "" || e.Repo == nil || e.Sender == nil || e.Quiet {
 		return
 	}
@@ -514,5 +517,5 @@ func (a *Service) Feed(ctx context.Context, f FeedFilter) ([]*FeedEvent, error) 
 	if f.Per == 0 {
 		f.Per = 30
 	}
-	return db.Many[FeedEvent](ctx, a.DB, fmt.Sprintf("WHERE %s ORDER BY t.id DESC LIMIT %d OFFSET %d", q, f.Per, max(0, f.Page-1)*f.Per), args...)
+	return db.Many[FeedEvent](ctx, a.DB, fmt.Sprintf("WHERE %s ORDER BY t.created_at DESC, t.id DESC LIMIT %d OFFSET %d", q, f.Per, max(0, f.Page-1)*f.Per), args...)
 }

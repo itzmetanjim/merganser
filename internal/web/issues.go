@@ -882,6 +882,9 @@ func randomColor() string {
 }
 
 func (w *Web) labelView(p *Page) error {
+	if !w.S.IssuesOn(p.Repo) {
+		return p.Go(p.Path("/pulls?q=%s", url.QueryEscape("state:open label:"+quote(p.V("name")))))
+	}
 	return p.Go(p.Path("/issues?q=%s", url.QueryEscape("state:open label:"+quote(p.V("name")))))
 }
 

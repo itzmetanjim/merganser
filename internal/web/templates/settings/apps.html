@@ -1,0 +1,3 @@
+{{define "main"}}{{$b := .Base}}{{template "settings" .}}<h1>Apps</h1><p class="muted">Programs you make that work with this instance. An app that people sign in to acts for them. An installable app has an account and permissions of its own.</p>
+<div class="row"><a class="btn" href="{{$b}}/new">{{icon "plus"}} App to sign in to</a><a class="btn" href="{{$b}}/new?kind=installable">{{icon "plus"}} Installable app</a></div>
+<ul class="card rows">{{range .L}}<li>{{icon (or (and (eq .Kind "installable") "bot") "plug")}}<div class="grow"><a href="{{$b}}/{{.Slug}}"><b>{{.Name}}</b></a><br><small class="muted">{{.Desc}}</small></div><code class="muted">{{.ClientID}}</code></li>{{else}}<li class="muted">None yet.</li>{{end}}</ul>{{template "/settings" .}}{{end}}

@@ -677,7 +677,7 @@ func (a *Service) Requirements(ctx context.Context, r *Repo, p *Pull) (*Requirem
 			q.NeedResolved = true
 		case "required_status_checks":
 			q.NeedCurrent = q.NeedCurrent || x.Bool("strict_required_status_checks_policy")
-			for _, n := range requiredChecks(x.Rule) {
+			for _, n := range RequiredChecks(x.Rule) {
 				i := slices.IndexFunc(q.Checks, func(c *Check) bool { return c.Name == n })
 				if i < 0 {
 					q.Checks = append(q.Checks, &Check{Name: n, State: "expected", Desc: "Waiting for this to be reported", Required: true})
@@ -1526,7 +1526,7 @@ func (a *Service) stepQueue(ctx context.Context, r *Repo, base string) bool {
 		if x.Type != "required_status_checks" {
 			continue
 		}
-		for _, n := range requiredChecks(x.Rule) {
+		for _, n := range RequiredChecks(x.Rule) {
 			k := slices.IndexFunc(have, func(c *Check) bool { return c.Name == n })
 			if k < 0 || have[k].Pending() {
 				wait = true

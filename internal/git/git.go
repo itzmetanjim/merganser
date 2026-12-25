@@ -111,7 +111,20 @@ func Setup(dir, hooks string) error {
 	if !versionAtLeast(string(out), 2, 40) {
 		return fmt.Errorf("git 2.40 or newer is needed, found %s", strings.TrimSpace(string(out)))
 	}
+	Version = strings.TrimPrefix(strings.TrimSpace(string(out)), "git version ")
 	return os.WriteFile(globalConfig, []byte(cfg), 0o644)
+}
+
+// Version is the version of the git program in use.
+var Version string
+
+// Maintain packs a repository and removes what nothing needs any more.
+func (r *Repo) Maintain(ctx context.Context) error {
+	if _, err := r.Run(ctx, "gc", "--quiet"); err != nil {
+		return err
+	}
+	_, err := r.Run(ctx, "commit-graph", "write", "--reachable", "--changed-paths")
+	return err
 }
 
 var reVersion = regexp.MustCompile(`(\d+)\.(\d+)`)

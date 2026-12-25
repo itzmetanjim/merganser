@@ -1,0 +1,10 @@
+{{define "main"}}{{template "settings" .}}<h1>Profile</h1>{{template "avatar-form" (dict "U" .U "To" "/settings/avatar")}}
+<form class="card pad form" method="post" action="/settings/profile">
+<div class="pair">{{template "field" (dict "Name" "name" "Label" "Name" "Value" .U.Name "Max" 120 "Auto" "name")}}{{template "field" (dict "Name" "pronouns" "Label" "Pronouns" "Value" .U.Pronouns "Max" 40)}}</div>
+{{template "area" (dict "Name" "bio" "Label" "About you" "Value" .U.Bio "Rows" 3)}}
+<div class="pair">{{template "field" (dict "Name" "company" "Label" "Company" "Value" .U.Company "Max" 120)}}{{template "field" (dict "Name" "location" "Label" "Place" "Value" .U.Location "Max" 120)}}</div>
+{{template "field" (dict "Name" "website" "Label" "Website" "Value" .U.Website "Max" 250)}}
+<fieldset class="stack tight"><legend>Other places you are</legend>{{range .Social}}<input name="social" value="{{.}}" placeholder="https://" aria-label="Address">{{end}}</fieldset>
+{{template "check" (dict "Name" "email_public" "Label" "Show your main email address on your profile" "On" .U.EmailPublic)}}
+{{if .Repos}}<details><summary>Pinned repositories</summary><p class="muted mt">Up to six show first on your profile.</p><div class="many mt">{{$pins := .U.Prefs.V.Pinned}}{{range .Repos}}{{$id := .ID}}<label class="check"><input type="checkbox" name="pin" value="{{.ID}}"{{range $pins}}{{if eq . $id}} checked{{end}}{{end}}><span>{{.Full}}</span></label>{{end}}</div></details>{{end}}
+<div class="row end"><a class="btn" href="/{{.U.Login}}">See your profile</a><button class="btn main">Save</button></div></form>{{template "/settings" .}}{{end}}

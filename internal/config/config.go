@@ -423,3 +423,43 @@ func (c *Config) CloneSSH(full string) string {
 
 // Reload checks the settings again after a program changed them.
 func (c *Config) Reload() error { return c.finish() }
+
+// Shown is the configuration as text, without anything secret.
+func (c *Config) Shown() string {
+	x := *c
+	x.OIDC = append([]OIDC(nil), c.OIDC...)
+	var hide func(v reflect.Value)
+	hide = func(v reflect.Value) {
+		switch v.Kind() {
+		case reflect.Slice:
+			for i := range v.Len() {
+				hide(v.Index(i))
+			}
+		case reflect.Struct:
+			for i := range v.NumField() {
+				f, t := v.Field(i), v.Type().Field(i).Tag.Get("toml")
+				if f.Kind() != reflect.String {
+					if f.CanSet() {
+						hide(f)
+					}
+					continue
+				}
+				if f.CanSet() && f.String() != "" && (strings.Contains(t, "password") || strings.Contains(t, "secret") || strings.Contains(t, "token") || strings.HasSuffix(t, "_key")) {
+					f.SetString("(hidden)")
+				}
+			}
+		}
+	}
+	hide(reflect.ValueOf(&x).Elem())
+	if u, err := url.Parse(x.Database.URL); err == nil && u.User != nil {
+		if _, ok := u.User.Password(); ok {
+			u.User = url.UserPassword(u.User.Username(), "hidden")
+			x.Database.URL = u.String()
+		}
+	}
+	b, err := toml.Marshal(&x)
+	if err != nil {
+		return err.Error()
+	}
+	return string(b)
+}

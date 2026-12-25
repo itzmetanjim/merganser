@@ -45,11 +45,19 @@ type Web struct {
 	cross  *http.CrossOriginProtection
 	tabs   []Tab
 	hooks  hooks
+
+	// profileTab holds the tabs of accounts that components add.
+	profileTab map[string]func(p *Page, u *core.User) (template.HTML, error)
+}
+
+// AddProfileTab adds a tab to the pages of people and organisations.
+func (w *Web) AddProfileTab(key string, f func(p *Page, u *core.User) (template.HTML, error)) {
+	w.profileTab[key] = f
 }
 
 // hooks are filled in by components.
 type hooks struct {
-	repoSettings, orgSettings, userSettings, adminPages []Link
+	repoSettings, orgSettings, userSettings, adminPages, insights []Link
 }
 
 // Link is an entry of a menu.
@@ -69,7 +77,7 @@ type Tab struct {
 
 // New prepares the pages.
 func New(s *core.Service, a *api.API) *Web {
-	w := &Web{S: s, API: a, Mark: &markup.Renderer{S: s}, cross: http.NewCrossOriginProtection()}
+	w := &Web{S: s, API: a, Mark: &markup.Renderer{S: s}, cross: http.NewCrossOriginProtection(), profileTab: map[string]func(*Page, *core.User) (template.HTML, error){}}
 	w.cross.AddTrustedOrigin(s.Cfg.Instance.URL)
 	a.Markdown = w.Mark.For
 	w.register()
@@ -79,7 +87,8 @@ func New(s *core.Service, a *api.API) *Web {
 // AddTab adds a tab to repositories.
 func (w *Web) AddTab(t Tab) { w.tabs = append(w.tabs, t) }
 
-// AddSettings adds a page to a settings menu: repo, org, user or admin.
+// AddSettings adds a page to a settings menu: repo, org, user, admin or
+// insights.
 func (w *Web) AddSettings(where string, l Link) {
 	switch where {
 	case "repo":
@@ -88,6 +97,8 @@ func (w *Web) AddSettings(where string, l Link) {
 		w.hooks.orgSettings = append(w.hooks.orgSettings, l)
 	case "user":
 		w.hooks.userSettings = append(w.hooks.userSettings, l)
+	case "insights":
+		w.hooks.insights = append(w.hooks.insights, l)
 	case "admin":
 		w.hooks.adminPages = append(w.hooks.adminPages, l)
 	}
@@ -104,6 +115,7 @@ type Page struct {
 	Repo  *core.Repo
 	Role  core.Level
 	Org   *core.User // the account whose pages these are
+	Base  string     // where comments go on pages without a repository
 	Begin time.Time
 
 	vals  map[string]string
@@ -391,6 +403,9 @@ func (p *Page) takeFlash() *[2]string {
 
 // Path is an address inside the repository.
 func (p *Page) Path(format string, args ...any) string {
+	if p.Repo == nil {
+		return p.Base + fmt.Sprintf(format, args...)
+	}
 	return "/" + p.Repo.Full() + fmt.Sprintf(format, args...)
 }
 
@@ -535,6 +550,9 @@ func (p *Page) Theme() string {
 	}
 	return ""
 }
+
+// Now is the time in seconds.
+func (p *Page) Now() int64 { return time.Now().Unix() }
 
 // Took is how long the page took.
 func (p *Page) Took() string { return time.Since(p.Begin).Round(time.Millisecond).String() }

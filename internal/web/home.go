@@ -77,6 +77,7 @@ type FeedRow struct {
 	Issue *IssueRow
 	Text  string
 	Ref   string
+	Gone  bool // the branch was deleted since
 	Tag   string
 	N     int64
 	Other *core.Repo
@@ -112,6 +113,8 @@ func (p *Page) feedRows(l []*core.FeedEvent) []*FeedRow {
 		case "PushEvent":
 			x.Icon = "upload"
 			x.N = whole(v["size"])
+			_, err := p.S.Git(x.R).RefID("refs/heads/" + x.Ref)
+			x.Gone = err != nil
 			if h := str("head"); h != "" {
 				if c, err := p.S.Git(x.R).Commit(h); err == nil {
 					x.Lines = append(x.Lines, M{"ID": c.ID, "Title": c.Title()})
@@ -148,6 +151,10 @@ func (p *Page) feedRows(l []*core.FeedEvent) []*FeedRow {
 					x.Tag = r.Tag
 				}
 			}
+		case "DiscussionEvent":
+			x.Icon, x.N, x.Tag = "discussion", whole(v["number"]), str("title")
+		case "GollumEvent":
+			x.Icon = "wiki"
 		case "PublicEvent":
 			x.Icon = "globe"
 		case "MemberEvent":

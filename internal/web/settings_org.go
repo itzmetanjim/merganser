@@ -1,0 +1,429 @@
+package web
+
+import (
+	"fmt"
+	"runtime"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/itzmetanjim/merganser/internal/core"
+	"github.com/itzmetanjim/merganser/internal/db"
+	"github.com/itzmetanjim/merganser/internal/git"
+)
+
+// orgMenu is the list of settings of an organisation.
+func (w *Web) orgMenu(p *Page) []Link {
+	c := w.S.Cfg.Components
+	l := []Link{{Name: "General", Path: "", Icon: "gear"}, {Name: "What members may do", Path: "/members", Icon: "users"},
+		{Group: "Repositories", Name: "Rules", Path: "/rules", Icon: "law"}, {Group: "Repositories", Name: "Properties", Path: "/properties", Icon: "tag"}}
+	if c.Issues {
+		l = append(l, Link{Group: "Repositories", Name: "Issue types", Path: "/issue-types", Icon: "circle-dot"})
+	}
+	if c.Webhooks {
+		l = append(l, Link{Group: "Connections", Name: "Webhooks", Path: "/hooks", Icon: "plug"})
+	}
+	if c.Apps {
+		l = append(l, Link{Group: "Connections", Name: "Installed apps", Path: "/installations", Icon: "plug"}, Link{Group: "Connections", Name: "Own apps", Path: "/apps", Icon: "bot"})
+	}
+	l = append(l, Link{Group: "Safety", Name: "Blocked people", Path: "/blocked", Icon: "ban"}, Link{Group: "Safety", Name: "What happened", Path: "/log", Icon: "history"})
+	l = p.add(l, w.hooks.orgSettings, "")
+	for i := range l {
+		l[i].Path = "/orgs/" + p.Org.Login + "/settings" + l[i].Path
+	}
+	return l
+}
+
+func (w *Web) orgSettings(p *Page) error {
+	o, s := p.Org, w.S
+	d := M{"U": o, "Pre": o.Prefs.V, "SBase": "/orgs/" + o.Login + "/settings"}
+	switch p.V("part") {
+	case "":
+		return p.Settings("org", "settings/org", "Settings", d)
+	case "members":
+		d["Create"], d["Public"] = o.Prefs.V.MembersCreate == nil || *o.Prefs.V.MembersCreate, o.Prefs.V.MembersPublic == nil || *o.Prefs.V.MembersPublic
+		ms, _ := s.Members(p.Ctx, o, "", true)
+		var weak []*core.User
+		for _, m := range ms {
+			if !s.SecondStep(p.Ctx, m) {
+				weak = append(weak, m)
+			}
+		}
+		d["Weak"] = weak
+		return p.Settings("org", "settings/org-members", "What members may do", d)
+	case "rules":
+		l, err := db.Many[core.Ruleset](p.Ctx, s.DB, "WHERE t.owner_id=? AND t.repo_id=0 ORDER BY t.id", o.ID)
+		if err != nil {
+			return err
+		}
+		d["L"], d["Base"] = l, "/orgs/"+o.Login+"/settings/rules"
+		return p.Settings("org", "settings/rules", "Rules", d)
+	case "properties":
+		d["L"], _ = s.Properties(p.Ctx, o.ID)
+		return p.Settings("org", "settings/org-properties", "Properties", d)
+	case "issue-types":
+		d["L"], _ = s.IssueTypes(p.Ctx, o.ID)
+		return p.Settings("org", "settings/issue-types", "Issue types", d)
+	case "hooks":
+		return w.hookList(p, "org", "WHERE t.org_id=? ORDER BY t.id", o.ID)
+	case "installations":
+		d["Installed"] = w.installed(p, o)
+		return p.Settings("org", "settings/installations", "Installed apps", d)
+	case "apps":
+		return w.appList(p, o, "org")
+	case "blocked":
+		d["L"], _ = db.Many[core.User](p.Ctx, s.DB, "WHERE t.id IN (SELECT target_id FROM blocks WHERE user_id=?) ORDER BY t.lower_login", o.ID)
+		return p.Settings("org", "settings/blocked", "Blocked people", d)
+	case "log":
+		return w.auditPage(p, "org", "(t.org_id=? OR t.repo_id IN (SELECT id FROM repos WHERE owner_id=?))", o.ID, o.ID)
+	}
+	return core.ErrNotFound
+}
+
+func (w *Web) orgSettingsSave(p *Page) error {
+	o, s := p.Org, w.S
+	id := p.FN("id")
+	switch p.V("part") {
+	case "general":
+		o.Name, o.Bio, o.Website, o.Location, o.Email, o.EmailPublic = p.F("name"), p.F("bio"), p.F("website"), p.F("location"), p.F("email"), p.F("email") != ""
+		if o.Website != "" && !strings.Contains(o.Website, "://") {
+			o.Website = "https://" + o.Website
+		}
+		if err := s.SaveUser(p.Ctx, o, "name", "bio", "website", "location", "email", "email_public"); err != nil {
+			return err
+		}
+	case "avatar":
+		if err := w.setAvatar(p, o); err != nil {
+			return err
+		}
+	case "rename":
+		if err := s.RenameUser(p.Ctx, o, p.F("login")); err != nil {
+			return err
+		}
+		return p.Go("/orgs/"+o.Login+"/settings", "The old addresses lead here.")
+	case "delete":
+		if p.F("confirm") != o.Login {
+			return core.Bad(422, "Type %s to confirm.", o.Login)
+		}
+		if err := s.DeleteOrg(p.Ctx, o); err != nil {
+			return err
+		}
+		return p.Go("/", "Deleted "+o.Login+".")
+	case "members":
+		v := &o.Prefs.V
+		v.DefaultPermission = p.F("default")
+		if _, ok := core.ParseLevel(v.DefaultPermission); !ok {
+			return core.ErrNotFound
+		}
+		a, b := p.On("create"), p.On("public")
+		v.MembersCreate, v.MembersPublic, v.MembersFork, v.SignoffRequired, v.RequireTwoFactor = &a, &b, p.On("fork"), p.On("signoff"), p.On("two")
+		if v.RequireTwoFactor && !s.SecondStep(p.Ctx, p.User) && !p.User.Admin {
+			return core.Bad(422, "Turn on a second step for yourself first, or you would lock yourself out.")
+		}
+		if err := s.SaveUser(p.Ctx, o, "prefs"); err != nil {
+			return err
+		}
+	case "properties":
+		x := &core.Property{OrgID: o.ID, Name: p.F("name")}
+		if id != 0 {
+			y, err := db.ByID[core.Property](p.Ctx, s.DB, id)
+			if err != nil || y.OrgID != o.ID {
+				return core.ErrNotFound
+			}
+			x = y
+		}
+		if p.F("do") == "delete" {
+			if err := s.DeleteProperty(p.Ctx, o, x); err != nil {
+				return err
+			}
+			return p.Back()
+		}
+		x.ValueType, x.Required, x.Default, x.Desc, x.EditedBy = p.F("type"), p.On("required"), p.F("default"), p.F("description"), p.F("who")
+		x.Allowed.V = nil
+		for _, l := range strings.Split(p.Text("allowed"), "\n") {
+			if l = strings.TrimSpace(l); l != "" {
+				x.Allowed.V = append(x.Allowed.V, l)
+			}
+		}
+		if err := s.SaveProperty(p.Ctx, o, x); err != nil {
+			return err
+		}
+	case "issue-types":
+		x := &core.IssueType{OwnerID: o.ID, CreatedAt: db.Now(), Enabled: true}
+		if id != 0 {
+			y, err := db.ByID[core.IssueType](p.Ctx, s.DB, id)
+			if err != nil || y.OwnerID != o.ID {
+				return core.ErrNotFound
+			}
+			x = y
+		}
+		if p.F("do") == "delete" {
+			s.DB.Exec(p.Ctx, "UPDATE issues SET type_id=0 WHERE type_id=?", x.ID)
+			if _, err := s.DB.Exec(p.Ctx, "DELETE FROM issue_types WHERE id=?", x.ID); err != nil {
+				return err
+			}
+			return p.Back()
+		}
+		x.Name, x.Desc, x.Color, x.UpdatedAt = p.F("name"), p.F("description"), p.F("color"), db.Now()
+		if id != 0 {
+			x.Enabled = p.On("on")
+		}
+		if x.Name == "" {
+			return core.Bad(422, "A type needs a name.")
+		}
+		var err error
+		if id == 0 {
+			err = db.Insert(p.Ctx, s.DB, x)
+		} else {
+			err = db.Save(p.Ctx, s.DB, x)
+		}
+		if err != nil {
+			return err
+		}
+	case "blocked":
+		x, err := s.UserByLogin(p.Ctx, p.F("login"))
+		if err != nil {
+			return core.Bad(404, "Nobody here is called %s.", p.F("login"))
+		}
+		if err := s.Block(p.Ctx, o.ID, x.ID, p.F("on") != "0"); err != nil {
+			return err
+		}
+		return p.Back()
+	default:
+		return core.ErrNotFound
+	}
+	return p.Back("Saved.")
+}
+
+// The pages of those who run the instance.
+
+func (w *Web) adminMenu(p *Page) []Link {
+	l := []Link{{Name: "Overview", Path: "/admin", Icon: "home"}, {Name: "Settings", Path: "/admin/config", Icon: "gear"},
+		{Group: "Contents", Name: "People", Path: "/admin/people", Icon: "users"}, {Group: "Contents", Name: "Organizations", Path: "/admin/organizations", Icon: "building"}, {Group: "Contents", Name: "Repositories", Path: "/admin/repositories", Icon: "book"}, {Group: "Contents", Name: "Invitations", Path: "/admin/invitations", Icon: "mail"},
+		{Group: "Machine room", Name: "Waiting work", Path: "/admin/work", Icon: "clock"}, {Group: "Machine room", Name: "Webhooks", Path: "/admin/hooks", Icon: "plug"}, {Group: "Machine room", Name: "What happened", Path: "/admin/log", Icon: "history"}}
+	return p.add(l, w.hooks.adminPages, "")
+}
+
+func (w *Web) admin(p *Page) error {
+	s := w.S
+	n := func(q string, a ...any) int64 { x, _ := s.DB.Int(p.Ctx, q, a...); return x }
+	d := M{}
+	per, off := 50, (p.Num()-1)*50
+	like := func(col string) (string, []any) {
+		q := strings.ToLower(strings.NewReplacer("%", "", "_", "").Replace(p.Q("q")))
+		if q == "" {
+			return "", nil
+		}
+		return " AND " + col + " LIKE ?", []any{"%" + q + "%"}
+	}
+	switch p.V("part") {
+	case "":
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		d["Figures"] = []M{{"Name": "People", "N": n("SELECT COUNT(*) FROM users WHERE kind='user' AND host=''"), "Path": "/admin/people"}, {"Name": "Organizations", "N": n("SELECT COUNT(*) FROM users WHERE kind='org' AND host=''"), "Path": "/admin/organizations"}, {"Name": "Repositories", "N": n("SELECT COUNT(*) FROM repos"), "Path": "/admin/repositories"},
+			{"Name": "Seen this week", "N": n("SELECT COUNT(*) FROM users WHERE kind='user' AND seen_at>?", db.Now()-7*86400), "Path": "/admin/people?sort=seen"}, {"Name": "Waiting work", "N": n("SELECT COUNT(*) FROM tasks"), "Path": "/admin/work"}}
+		d["Pending"] = n("SELECT COUNT(*) FROM users WHERE kind='user' AND status='pending'")
+		d["Failed"] = n("SELECT COUNT(*) FROM tasks WHERE tries>0")
+		size := n("SELECT SUM(size) FROM repos")
+		base := "SQLite"
+		if s.DB.PG {
+			base = "PostgreSQL"
+		}
+		d["Facts"] = [][2]string{{"Version", p.Version()}, {"Up for", s.Uptime().String()}, {"Address", s.Cfg.Instance.URL}, {"Data", s.Cfg.Instance.Data}, {"Database", base}, {"git", git.Version}, {"Repositories take", Bytes(size)}, {"Memory", Bytes(int64(m.Sys))}, {"Go", runtime.Version() + " on " + runtime.GOOS + "/" + runtime.GOARCH}}
+		var warn []string
+		if s.Cfg.Mail.Host == "" {
+			warn = append(warn, "No mail server is set up, so nobody gets mail and lost passwords can only be reset here.")
+		}
+		if strings.HasPrefix(s.Cfg.Instance.URL, "http://") && !strings.Contains(s.Cfg.Instance.URL, "localhost") && !strings.Contains(s.Cfg.Instance.URL, "127.0.0.1") {
+			warn = append(warn, "The address starts with http://, so passwords and tokens travel in the open.")
+		}
+		d["Warn"] = warn
+		return p.Settings("admin", "settings/admin", "Overview", d)
+	case "people", "organizations":
+		kind := core.KindUser
+		if p.V("part") == "organizations" {
+			kind = core.KindOrg
+		}
+		c, a := like("(t.lower_login || ' ' || LOWER(t.name) || ' ' || LOWER(t.email))")
+		c = "t.kind=? AND t.host=''" + c
+		a = append([]any{kind}, a...)
+		if x := p.Q("status"); x != "" {
+			c, a = c+" AND t.status=?", append(a, x)
+		}
+		total := n("SELECT COUNT(*) FROM users t WHERE "+c, a...)
+		sort := map[string]string{"seen": "t.seen_at DESC", "new": "t.id DESC"}[p.Q("sort")]
+		if sort == "" {
+			sort = "t.lower_login"
+		}
+		l, err := db.Many[core.User](p.Ctx, s.DB, fmt.Sprintf("WHERE %s ORDER BY %s LIMIT %d OFFSET %d", c, sort, per, off), a...)
+		if err != nil {
+			return err
+		}
+		d["L"], d["Pager"], d["Kind"], d["Q"] = l, p.pager(per, int(total)), kind, p.Q("q")
+		d["Repos"], _ = s.DB.Pairs(p.Ctx, "SELECT owner_id, COUNT(*) FROM repos GROUP BY owner_id")
+		if v := s.Take(p.Ctx, "admin-show:"+itoa(p.User.ID)); v != "" {
+			d["Secret"], _ = s.Unseal(v)
+		}
+		return p.Settings("admin", "settings/admin-people", map[string]string{core.KindUser: "People", core.KindOrg: "Organizations"}[kind], d)
+	case "repositories":
+		c, a := like("t.lower_name")
+		c = "1=1" + c
+		total := n("SELECT COUNT(*) FROM repos t WHERE "+c, a...)
+		sort := map[string]string{"size": "t.size DESC", "new": "t.id DESC", "pushed": "t.pushed_at DESC"}[p.Q("sort")]
+		if sort == "" {
+			sort = "t.lower_name"
+		}
+		l, err := db.Many[core.Repo](p.Ctx, s.DB, fmt.Sprintf("WHERE %s ORDER BY %s LIMIT %d OFFSET %d", c, sort, per, off), a...)
+		if err != nil {
+			return err
+		}
+		for _, r := range l {
+			s.Owner(p.Ctx, r)
+		}
+		d["L"], d["Pager"], d["Q"] = l, p.pager(per, int(total)), p.Q("q")
+		return p.Settings("admin", "settings/admin-repos", "Repositories", d)
+	case "invitations":
+		l, err := db.Many[core.Invite](p.Ctx, s.DB, "WHERE t.used_by=0 ORDER BY t.id DESC")
+		if err != nil {
+			return err
+		}
+		var out []M
+		for _, x := range l {
+			m := M{"X": x, "By": p.U(x.InviterID), "Link": s.Cfg.Instance.URL + "/invite/" + x.Code}
+			if x.OrgID != 0 {
+				m["Org"] = p.U(x.OrgID)
+			}
+			out = append(out, m)
+		}
+		d["L"] = out
+		return p.Settings("admin", "settings/invitations", "Invitations", d)
+	case "work":
+		l, err := db.Many[core.Task](p.Ctx, s.DB, "WHERE 1=1 ORDER BY t.tries DESC, t.run_at LIMIT 100")
+		if err != nil {
+			return err
+		}
+		d["L"], d["Now"] = l, time.Now().Unix()
+		return p.Settings("admin", "settings/work", "Waiting work", d)
+	case "hooks":
+		return w.hookList(p, "admin", "WHERE t.repo_id=0 AND t.org_id=0 AND t.app_id=0 ORDER BY t.id")
+	case "log":
+		return w.auditPage(p, "admin", "1=1")
+	case "config":
+		m := s.Cfg.Components.Map()
+		var names []string
+		for k := range m {
+			names = append(names, k)
+		}
+		slices.Sort(names)
+		var parts []M
+		for _, k := range names {
+			parts = append(parts, M{"Key": k, "On": m[k]})
+		}
+		d["Parts"], d["File"], d["Text"] = parts, s.Cfg.Path(), s.Cfg.Shown()
+		return p.Settings("admin", "settings/config", "Settings", d)
+	}
+	return core.ErrNotFound
+}
+
+func (w *Web) adminSave(p *Page) error {
+	s := w.S
+	id := p.FN("id")
+	show := func(v string) error {
+		return s.Set(p.Ctx, "admin-show:"+itoa(p.User.ID), s.Seal(v), 5*time.Minute)
+	}
+	switch p.V("part") {
+	case "people":
+		if p.F("do") == "add" {
+			pw := core.RandToken(12)
+			u, err := s.CreateUser(p.Ctx, core.NewUser{Login: p.F("login"), Email: p.F("email"), Password: pw, Verified: true})
+			if err != nil {
+				return err
+			}
+			if err := show("The first password of " + u.Login + " is " + pw); err != nil {
+				return err
+			}
+			s.Audit(p.Ctx, 0, 0, "user.create", map[string]any{"login": u.Login})
+			return p.Back()
+		}
+		u, err := db.ByID[core.User](p.Ctx, s.DB, id)
+		if err != nil {
+			return core.ErrNotFound
+		}
+		if u.ID == p.User.ID && slices.Contains([]string{"suspend", "delete", "no-admin"}, p.F("do")) {
+			return core.Bad(422, "You can't do that to yourself.")
+		}
+		s.Audit(p.Ctx, 0, 0, "admin.user_"+p.F("do"), map[string]any{"login": u.Login})
+		switch p.F("do") {
+		case "activate":
+			u.Status = "active"
+			err = s.SaveUser(p.Ctx, u, "status")
+		case "suspend":
+			u.Status = "suspended"
+			if err = s.SaveUser(p.Ctx, u, "status"); err == nil {
+				_, err = s.DB.Exec(p.Ctx, "DELETE FROM sessions WHERE user_id=?", u.ID)
+			}
+		case "admin", "no-admin":
+			u.Admin = p.F("do") == "admin"
+			err = s.SaveUser(p.Ctx, u, "admin")
+		case "reset":
+			var l string
+			if l, err = s.ResetLink(p.Ctx, u); err == nil {
+				err = show("Send " + u.Login + " this address, good for a day: " + l)
+			}
+		case "no-second":
+			err = s.DisableTOTP(p.Ctx, u)
+		case "delete":
+			if u.IsOrg() {
+				err = s.DeleteOrg(p.Ctx, u)
+			} else {
+				err = s.DeleteUser(p.Ctx, u)
+			}
+		default:
+			return core.ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+	case "repositories":
+		r, err := s.RepoByID(p.Ctx, id)
+		if err != nil {
+			return core.ErrNotFound
+		}
+		switch p.F("do") {
+		case "tidy":
+			err = s.Git(r).Maintain(p.Ctx)
+		case "delete":
+			err = s.DeleteRepo(p.Ctx, r)
+		default:
+			return core.ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		return p.Back("Done.")
+	case "invitations":
+		if p.F("do") == "remove" {
+			_, err := s.DB.Exec(p.Ctx, "DELETE FROM invites WHERE id=?", id)
+			if err != nil {
+				return err
+			}
+			return p.Back()
+		}
+		if _, err := s.InviteUser(p.Ctx, p.F("email"), nil, ""); err != nil {
+			return err
+		}
+	case "work":
+		q := "UPDATE tasks SET run_at=? WHERE id=?"
+		args := []any{db.Now(), id}
+		if p.F("do") == "drop" {
+			q, args = "DELETE FROM tasks WHERE id=?", []any{id}
+		}
+		if _, err := s.DB.Exec(p.Ctx, q, args...); err != nil {
+			return err
+		}
+		s.Kick()
+	default:
+		return core.ErrNotFound
+	}
+	return p.Back()
+}

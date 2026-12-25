@@ -72,12 +72,12 @@
 {{template "repo-tags" $r}}</h1>
 <div class="repo-acts">
 {{if .P.User}}
-<details class="menu"><summary class="btn small">{{if eq .P.Watching "ignored"}}{{icon "bell-off"}} Muted{{else if eq .P.Watching ""}}{{icon "bell"}} Watch{{else}}{{icon "eye"}} Watching{{end}}<span class="n">{{num $r.Watchers}}</span></summary>
+<details class="menu"><summary class="btn small">{{if eq .P.Watching "ignore"}}{{icon "bell-off"}} Muted{{else if eq .P.Watching ""}}{{icon "bell"}} Watch{{else}}{{icon "eye"}} Watching{{end}}<span class="n">{{num $r.Watchers}}</span></summary>
 <form class="pop right picks" method="post" action="{{.P.Path "/watch"}}">
 {{$w := .P.Watching}}
 <button name="mode" value="participating" {{if eq $w ""}}aria-current="true"{{end}}><b>Taking part and mentions</b><small>Only when you are part of it or called by name.</small></button>
 <button name="mode" value="all" {{if eq $w "all"}}aria-current="true"{{end}}><b>Everything</b><small>All that happens in this repository.</small></button>
-<button name="mode" value="ignored" {{if eq $w "ignored"}}aria-current="true"{{end}}><b>Nothing</b><small>Never, not even when called.</small></button>
+<button name="mode" value="ignore" {{if eq $w "ignore"}}aria-current="true"{{end}}><b>Nothing</b><small>Never, not even when called.</small></button>
 </form></details>
 {{if not $r.Settings.V.NoFork}}<a class="btn small" href="{{.P.Path "/fork"}}">{{icon "fork"}} Fork<span class="n">{{num $r.Forks}}</span></a>{{end}}
 <form method="post" action="{{.P.Path "/star"}}"><button class="btn small{{if .P.Starred}} starred{{end}}" name="on" value="{{if .P.Starred}}0{{else}}1{{end}}">{{icon "star"}} {{if .P.Starred}}Starred{{else}}Star{{end}}<span class="n">{{num $r.Stars}}</span></button></form>

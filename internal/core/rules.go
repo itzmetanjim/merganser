@@ -420,8 +420,8 @@ func Rollup(l []*Check) string {
 	return s
 }
 
-// requiredChecks reads the names in a required_status_checks rule.
-func requiredChecks(x Rule) []string {
+// RequiredChecks reads the names in a required_status_checks rule.
+func RequiredChecks(x Rule) []string {
 	var out []string
 	l, _ := x.Params["required_status_checks"].([]any)
 	for _, c := range l {
@@ -437,7 +437,7 @@ func requiredChecks(x Rule) []string {
 func (a *Service) missingChecks(ctx context.Context, r *Repo, x Rule, commit string) []string {
 	have, _ := a.Checks(ctx, r.ID, commit)
 	var miss []string
-	for _, n := range requiredChecks(x) {
+	for _, n := range RequiredChecks(x) {
 		if !slices.ContainsFunc(have, func(c *Check) bool { return c.Name == n && c.Passed() }) {
 			miss = append(miss, n)
 		}
