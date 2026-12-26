@@ -51,6 +51,7 @@ type Service struct {
 	stop      context.CancelFunc
 	wg        sync.WaitGroup
 	jobs      sync.WaitGroup
+	running   sync.Map // tasks by ID
 	passSem   chan struct{}
 	started   time.Time
 
@@ -420,7 +421,6 @@ func (a *Service) Kick() {
 
 func (a *Service) runQueue(ctx context.Context) {
 	sem := make(chan struct{}, 8)
-	var running sync.Map
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for {
@@ -440,14 +440,14 @@ func (a *Service) runQueue(ctx context.Context) {
 			}
 			started := 0
 			for _, t := range due {
-				if _, dup := running.LoadOrStore(t.ID, true); dup {
+				if !a.claim(ctx, t) {
 					continue
 				}
 				started++
 				sem <- struct{}{}
 				a.jobs.Add(1)
 				go func() {
-					defer func() { running.Delete(t.ID); <-sem; a.jobs.Done(); a.Kick() }()
+					defer func() { a.running.Delete(t.ID); <-sem; a.jobs.Done(); a.Kick() }()
 					a.runTask(ctx, t)
 				}()
 			}
@@ -456,6 +456,18 @@ func (a *Service) runQueue(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// claim takes a task, unless it runs already or was done since it was listed.
+func (a *Service) claim(ctx context.Context, t *Task) bool {
+	if _, dup := a.running.LoadOrStore(t.ID, true); dup {
+		return false
+	}
+	if !a.DB.Has(ctx, "SELECT 1 FROM queue WHERE id=? AND tries=?", t.ID, t.Tries) {
+		a.running.Delete(t.ID)
+		return false
+	}
+	return true
 }
 
 func (a *Service) runTask(ctx context.Context, t *Task) {
@@ -490,8 +502,16 @@ func (a *Service) Drain(ctx context.Context) {
 		if err != nil || len(due) == 0 {
 			return
 		}
+		done := 0
 		for _, t := range due {
-			a.runTask(ctx, t)
+			if a.claim(ctx, t) {
+				a.runTask(ctx, t)
+				a.running.Delete(t.ID)
+				done++
+			}
+		}
+		if done == 0 {
+			time.Sleep(5 * time.Millisecond) // the queue has them
 		}
 	}
 }

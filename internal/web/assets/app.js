@@ -442,7 +442,7 @@ on("click", "[data-passkey], [data-new-passkey]", async (e, t) => {
 function live(x) {
   const step = async () => {
     if (!document.contains(x)) return;
-    if (!document.hidden && !$("details.menu[open]", x) && !x.contains(typing() && document.activeElement)) try {
+    if (!document.hidden && !$("details.menu[open]", x) && !(typing() && x.contains(document.activeElement))) try {
       const end = x.matches(".log") && x.scrollTop + x.clientHeight > x.scrollHeight - 40, open = new Set($$("details[open][id]", x).map(d => d.id)), closed = new Set($$("details:not([open])[id]", x).map(d => d.id));
       const h = await ask(x.dataset.live), n = el("template"); n.innerHTML = h;
       const y = n.content.firstElementChild;

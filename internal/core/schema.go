@@ -339,6 +339,11 @@ CREATE TABLE manifests (id {id}, repo_id BIGINT NOT NULL, path TEXT NOT NULL, ec
 CREATE UNIQUE INDEX manifests_path ON manifests (repo_id, path);
 CREATE TABLE advisories (id {id}, repo_id BIGINT NOT NULL, uid TEXT NOT NULL UNIQUE, cve TEXT, summary TEXT NOT NULL, description TEXT, severity TEXT, cvss TEXT, cwes TEXT, packages TEXT, state TEXT NOT NULL, author_id BIGINT NOT NULL, credits TEXT, reported BIGINT NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, published_at BIGINT NOT NULL DEFAULT 0, closed_at BIGINT NOT NULL DEFAULT 0);
 
+CREATE TABLE imports (id {id}, user_id BIGINT NOT NULL, repo_id BIGINT NOT NULL, url TEXT NOT NULL, options TEXT, secret TEXT, status TEXT NOT NULL, step TEXT, message TEXT, report TEXT,
+  since BIGINT NOT NULL DEFAULT 0, last_event BIGINT NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, done_at BIGINT NOT NULL DEFAULT 0);
+CREATE INDEX imports_repo ON imports (repo_id);
+CREATE INDEX comments_remote ON comments (repo_id, remote_url) WHERE remote_url<>'';
+CREATE INDEX reviews_remote ON reviews (repo_id, remote_url) WHERE remote_url<>'';
 CREATE TABLE fed_follows (id {id}, kind TEXT NOT NULL, local_id BIGINT NOT NULL, actor_url TEXT NOT NULL, inbox TEXT NOT NULL, name TEXT, state TEXT NOT NULL DEFAULT '', activity TEXT, created_at BIGINT NOT NULL);
 CREATE UNIQUE INDEX fed_follows_one ON fed_follows (kind, local_id, actor_url);
 CREATE INDEX fed_follows_actor ON fed_follows (actor_url);

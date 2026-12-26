@@ -242,7 +242,7 @@ func (a *Service) submit(ctx context.Context, r *Repo, p *Pull, v *Review, event
 	a.addEvent(ctx, p.Issue, who, "reviewed", v.CommitID, map[string]any{"review": v.ID})
 	a.touch(ctx, p.Issue)
 	a.Subscribe(ctx, who.ID, "issue", p.IssueID, "comment")
-	a.crossRefs(ctx, r, p.Issue, v.Body, who, "")
+	a.crossRefs(ctx, r, p.Issue, v.Body, who, 0)
 	a.Emit(ctx, &Event{Name: "pull_request_review", Action: "submitted", Repo: r, Issue: p.Issue, Pull: p, Review: v, Sender: who})
 	cs, _ := db.Many[Comment](ctx, a.DB, "WHERE t.review_id=? ORDER BY t.id", v.ID)
 	for _, c := range cs {
@@ -330,7 +330,7 @@ func (a *Service) AddLineComment(ctx context.Context, r *Repo, p *Pull, c LineCo
 		}
 		a.touch(ctx, p.Issue)
 		a.Subscribe(ctx, who.ID, "issue", p.IssueID, "comment")
-		a.crossRefs(ctx, r, p.Issue, c.Body, who, "")
+		a.crossRefs(ctx, r, p.Issue, c.Body, who, 0)
 		a.Emit(ctx, &Event{Name: "pull_request_review_comment", Action: "created", Repo: r, Issue: p.Issue, Pull: p, Comment: out, Review: v, Sender: who})
 		return nil
 	})

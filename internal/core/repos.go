@@ -514,7 +514,7 @@ func (a *Service) TransferRepo(ctx context.Context, r *Repo, to *User, name stri
 // repoTables are the tables that hold rows of a repository.
 var repoTables = strings.Fields(`collaborators repo_invites stars watches team_repos labels milestones issues comments issue_events pulls stacks reviews threads
 	rulesets merge_queue statuses check_suites check_runs releases assets uploads hooks activity events notifications categories discussions project_repos workflows runs jobs artifacts caches
-	secrets runners environments deployments sites site_builds lfs_objects lfs_locks alerts analyses manifests advisories traffic autolinks installation_repos oid_map`)
+	secrets runners environments deployments sites site_builds lfs_objects lfs_locks alerts analyses manifests advisories traffic autolinks installation_repos oid_map imports fed_pulls fed_forks`)
 
 // DeleteRepo removes a repository. The caller has checked access or is the
 // server itself; everyone else goes through RemoveRepo.

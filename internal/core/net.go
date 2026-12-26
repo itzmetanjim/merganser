@@ -46,7 +46,7 @@ func (a *Service) CheckAddress(ctx context.Context, u *url.URL) error {
 	}
 	if ip, err := netip.ParseAddr(h); err == nil {
 		if !publicIP(ip) {
-			return Bad(422, "%s", errPrivate)
+			return Bad(422, "That address belongs to a private network, which this server doesn't contact.")
 		}
 		return nil
 	}
@@ -61,7 +61,7 @@ func (a *Service) CheckAddress(ctx context.Context, u *url.URL) error {
 	}
 	for _, ip := range l {
 		if !publicIP(ip) {
-			return Bad(422, "%s", errPrivate)
+			return Bad(422, "That address belongs to a private network, which this server doesn't contact.")
 		}
 	}
 	return nil

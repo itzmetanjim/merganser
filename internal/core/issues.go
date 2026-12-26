@@ -202,7 +202,7 @@ func (a *Service) insertIssue(ctx context.Context, r *Repo, i *Issue, n NewIssue
 		}
 		a.Subscribe(ctx, who.ID, "issue", i.ID, "author")
 		if !n.Quiet {
-			a.crossRefs(ctx, r, i, i.Body, who, "")
+			a.crossRefs(ctx, r, i, i.Body, who, 0)
 		}
 		if n.Parent != nil {
 			if err := a.AddSubIssue(ctx, n.Parent, i, false); err != nil {
@@ -267,7 +267,7 @@ func (a *Service) EditIssue(ctx context.Context, r *Repo, i *Issue, title, body 
 			changes["body"] = map[string]any{"from": i.Body}
 			db.Insert(ctx, a.DB, &Edit{Kind: "issue", SubjectID: i.ID, EditorID: who.ID, Before: i.Body, CreatedAt: db.Now()})
 			i.Body, i.EditedAt = *body, db.Now()
-			a.crossRefs(ctx, r, i, i.Body, who, "")
+			a.crossRefs(ctx, r, i, i.Body, who, 0)
 		}
 		if len(changes) == 0 {
 			return nil
@@ -951,7 +951,7 @@ func (a *Service) Linked(ctx context.Context, kind, side string, id int64) ([]*I
 
 // crossRefs notes on other issues that this one mentions them, and subscribes
 // people who are called.
-func (a *Service) crossRefs(ctx context.Context, r *Repo, i *Issue, text string, who *User, comment string) {
+func (a *Service) crossRefs(ctx context.Context, r *Repo, i *Issue, text string, who *User, at int64) {
 	for _, ref := range FindRefs(text) {
 		t := r
 		if ref.Owner != "" {
@@ -968,7 +968,10 @@ func (a *Service) crossRefs(ctx context.Context, r *Repo, i *Issue, text string,
 		if a.DB.Has(ctx, "SELECT 1 FROM issue_events WHERE issue_id=? AND event='cross-referenced' AND data LIKE ?", o.ID, fmt.Sprintf(`%%"source":%d}%%`, i.ID)) {
 			continue
 		}
-		a.addEvent(ctx, o, who, "cross-referenced", "", map[string]any{"closes": ref.Closes && i.IsPull, "source": i.ID})
+		e := a.addEvent(ctx, o, who, "cross-referenced", "", map[string]any{"closes": ref.Closes && i.IsPull, "source": i.ID})
+		if at != 0 {
+			a.DB.Exec(ctx, "UPDATE issue_events SET created_at=? WHERE id=?", at, e.ID)
+		}
 	}
 }
 
@@ -1116,7 +1119,7 @@ func (a *Service) addComment(ctx context.Context, r *Repo, i *Issue, c *Comment,
 			return nil
 		}
 		a.Subscribe(ctx, who.ID, "issue", i.ID, "comment")
-		a.crossRefs(ctx, r, i, c.Body, who, "")
+		a.crossRefs(ctx, r, i, c.Body, who, 0)
 		a.Emit(ctx, &Event{Name: "issue_comment", Action: "created", Repo: r, Issue: i, Comment: c, Sender: who})
 		return nil
 	})

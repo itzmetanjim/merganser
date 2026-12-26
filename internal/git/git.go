@@ -159,6 +159,22 @@ func Env(extra ...string) []string {
 	return append(env, extra...)
 }
 
+// RemoteFormat finds out how a repository elsewhere names its objects.
+func RemoteFormat(ctx context.Context, address string, env []string) (string, error) {
+	c := exec.CommandContext(ctx, "git", "ls-remote", "--refs", "--", address)
+	c.Env = Env(env...)
+	var errb bytes.Buffer
+	c.Stderr = &errb
+	out, err := c.Output()
+	if err != nil {
+		return "", wrap(err, []string{"ls-remote"}, errb.String())
+	}
+	if id, _, _ := strings.Cut(string(out), "\t"); len(id) == 64 {
+		return "sha256", nil
+	}
+	return "sha1", nil
+}
+
 // Cmd prepares a git command in the repository.
 func (r *Repo) Cmd(ctx context.Context, args ...string) *exec.Cmd {
 	c := exec.CommandContext(ctx, "git", args...)
@@ -400,6 +416,9 @@ func (r *Repo) Stat(spec string) (*Object, error) { return r.ask("info", spec, f
 
 // Read loads an object into memory.
 func (r *Repo) Read(spec string) (*Object, error) { return r.ask("contents", spec, true) }
+
+// Has reports whether an object is here.
+func (r *Repo) Has(id string) bool { _, err := r.Stat(id); return err == nil }
 
 // Stream copies a blob to w without holding it in memory.
 func (r *Repo) Stream(ctx context.Context, id string, w io.Writer) error {

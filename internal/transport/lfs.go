@@ -2,7 +2,6 @@ package transport
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -60,8 +59,6 @@ func validLFS(id string) bool {
 	_, err := hex.DecodeString(id)
 	return err == nil && strings.ToLower(id) == id
 }
-
-func lfsKey(id string) string { return "lfs/" + id[:2] + "/" + id[2:4] + "/" + id }
 
 func (h *HTTP) lfsFail(w http.ResponseWriter, r *http.Request, err error) {
 	code := core.StatusOf(err)
@@ -184,7 +181,7 @@ func (h *HTTP) lfsData(w http.ResponseWriter, r *http.Request, repo *core.Repo, 
 		return
 	}
 	if op == "get" {
-		b, _, err := h.S.Blobs.Get(ctx, lfsKey(id))
+		b, _, err := h.S.Blobs.Get(ctx, core.LFSKey(id))
 		if err != nil {
 			h.lfsFail(w, r, core.ErrNotFound)
 			return
@@ -194,29 +191,7 @@ func (h *HTTP) lfsData(w http.ResponseWriter, r *http.Request, repo *core.Repo, 
 		http.ServeContent(w, r, "", time.Time{}, b)
 		return
 	}
-	// Check the content while it is stored, under a name of its own until it
-	// is known to be right.
-	tmp := lfsKey(id) + ".part-" + core.RandHex(8)
-	sum := sha256.New()
-	n, err := h.S.Blobs.Put(ctx, tmp, io.TeeReader(io.LimitReader(r.Body, size+1), sum))
-	defer h.S.Blobs.Delete(context.WithoutCancel(ctx), tmp)
-	if err != nil {
-		h.lfsFail(w, r, err)
-		return
-	}
-	if n != size || hex.EncodeToString(sum.Sum(nil)) != id {
-		h.lfsFail(w, r, core.Bad(422, "The content doesn't match its ID."))
-		return
-	}
-	b, _, err := h.S.Blobs.Get(ctx, tmp)
-	if err == nil {
-		_, err = h.S.Blobs.Put(ctx, lfsKey(id), b)
-		b.Close()
-	}
-	if err == nil {
-		_, err = h.S.DB.Exec(ctx, "INSERT INTO lfs_objects (repo_id,oid,size,created_at) VALUES (?,?,?,?) ON CONFLICT DO NOTHING", repo.ID, id, size, db.Now())
-	}
-	if err != nil {
+	if err := h.S.StoreLFS(ctx, repo, id, size, r.Body); err != nil {
 		h.lfsFail(w, r, err)
 		return
 	}

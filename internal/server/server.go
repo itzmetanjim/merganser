@@ -17,6 +17,7 @@ import (
 	"github.com/itzmetanjim/merganser/internal/core"
 	"github.com/itzmetanjim/merganser/internal/fed"
 	"github.com/itzmetanjim/merganser/internal/graphql"
+	"github.com/itzmetanjim/merganser/internal/importer"
 	"github.com/itzmetanjim/merganser/internal/registry"
 	"github.com/itzmetanjim/merganser/internal/sites"
 	"github.com/itzmetanjim/merganser/internal/supply"
@@ -37,6 +38,7 @@ type Server struct {
 	Packages *registry.Registry
 	Supply   *supply.Supply
 	Fed      *fed.Fed
+	Import   *importer.Importer
 
 	gql   http.Handler
 	paths []mount
@@ -90,6 +92,15 @@ func New(c *config.Config, log *slog.Logger) (*Server, error) {
 	}
 	if c.Components.Dependencies || c.Components.CodeScanning {
 		x.Supply = supply.New(s, x.API, x.Web)
+	}
+	if c.Components.Import {
+		x.Import = importer.New(s, x.API, x.Web)
+		if x.CI != nil {
+			x.Import.Vars = func(ctx context.Context, r *core.Repo, name, value string) error {
+				_, err := x.CI.Put(ctx, "variable", ci.Place{Repo: r.ID}, name, value, "", nil)
+				return err
+			}
+		}
 	}
 	if c.Components.Federation {
 		if x.Fed, err = fed.New(s, x.Web); err != nil {
