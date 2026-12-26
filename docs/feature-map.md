@@ -96,7 +96,7 @@ gaps in the notes. Notes also say what was only tried against a stand-in.
 | CI: workflows, runs, logs, artifacts, caches, secrets | Component `ci` | done | Reads existing workflow files |
 | Matrix, reusable workflows, composite, script and container actions | Component `ci` | done | |
 | Background and parallel steps | Component `ci` | done | |
-| Runners: own machine, container, E2B, Vercel, Modal, Daytona | Component `ci` | done | E2B, Vercel, Modal and Daytona were tried against stand-ins that follow their documentation |
+| Runners: own machine, container, E2B, Vercel, Modal, Daytona | Component `ci` | done | E2B, Vercel, Modal and Daytona were only tried against stand-ins, never with a real account. Daytona's short region names, like `us`, need a key that isn't sent yet |
 | Environments and deployments | Component `ci` | done | |
 | Signed identity tokens for cloud login (OIDC) | Component `ci` | done | |
 | Artifact attestations | Left out for now | | Depends on a public transparency log |

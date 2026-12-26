@@ -16,7 +16,8 @@ it when you give them its address.
   twenty others each have a switch. A part that is off is gone: no tab, no API,
   no background work.
 - **Yours or somebody else's machines.** CI jobs run on this server, in
-  containers, on your own runners, or in a sandbox at E2B or Vercel.
+  containers, on your own runners, or in a sandbox at E2B, Vercel, Modal or
+  Daytona.
 - **Federation, if you want it.** Follow, star, report issues and send pull
   requests to repositories on other instances. Off by default.
 - **A way in.** Bring a repository over from GitHub with its issues, pull

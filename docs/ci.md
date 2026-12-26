@@ -32,6 +32,21 @@ A sandbox downloads the runner from the server, so it has to reach the server's
 public address, or `[ci] url` if that is another one. It needs `git` and `curl` or
 `wget` in its image, and `node` for steps written in JavaScript.
 
+More settings for two of the services, all under `[ci]`:
+
+| Setting | What it does |
+| --- | --- |
+| `modal_app` | The app at Modal that the sandboxes belong to, `merganser-ci` by default. It is made when it isn't there |
+| `modal_image` | An image from a registry. Empty takes the one of `[ci] image` |
+| `modal_environment` | The environment at Modal. Empty takes the one that Modal takes by default |
+| `daytona_image` | The name of an image that you registered at Daytona, not an address in a registry. Empty takes Daytona's own, whose list of tools doesn't name `git`, so jobs that check out code most likely need one of yours |
+| `daytona_region` | One exact region, like `eu-central-fra-1`. Empty takes the default one of the account. Leave out the short names `earth`, `us`, `us-east`, `eu` and `eu-central` for now: Daytona documents that it refuses them without an idempotency key, and none is sent |
+| `daytona_url` | Another address of the API |
+
+A sandbox at Modal or Daytona is there for one job, and for 24 hours at most, even
+if `job_minutes` allows more. No amount of processors or memory is asked for, so
+each service gives what it gives by default.
+
 ## Your own runners
 
 The settings of a repository, an organization and the instance have a page for
@@ -84,5 +99,5 @@ merg run local test.yml --job unit
 
 Runners for macOS and Windows exist only as far as you register one there, and
 nobody has tried that. There are no larger hosted machines, and no artifact
-attestations. The sandbox services were tested against stand-ins that behave
-as their documentation says, not with a live account.
+attestations. The four sandbox services, E2B, Vercel, Modal and Daytona, were
+tested against stand-ins, and none of them with a real account.
