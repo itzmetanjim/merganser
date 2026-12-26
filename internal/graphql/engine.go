@@ -134,6 +134,9 @@ func Run(ctx context.Context, a *api.API, req Request) any {
 	if op == nil {
 		return failed(&Error{Message: "No operation named \"" + req.Operation + "\""})
 	}
+	for _, d := range op.VariableDefinitions {
+		prune(s, d.Type, req.Variables[d.Variable])
+	}
 	vars, err := validator.VariableValues(s, op, req.Variables)
 	if err != nil {
 		var g *gqlerror.Error
@@ -184,6 +187,9 @@ func translate(g *gqlerror.Error) *Error {
 	} else if m := noArg.FindStringSubmatch(g.Message); m != nil {
 		e.Message = fmt.Sprintf("Field '%s' doesn't accept argument '%s'", m[3], m[1])
 		e.Extensions = map[string]any{"code": "argumentNotAccepted", "typeName": "Field", "name": m[3], "argumentName": m[1]}
+	}
+	if l := strings.Split(g.Path.String(), "."); len(l) > 1 && l[0] == "variable" {
+		e.Message = fmt.Sprintf("Variable $%s was provided invalid value for %s (%s)", l[1], strings.Join(l[2:], "."), g.Message)
 	}
 	return e
 }
@@ -1001,6 +1007,38 @@ type Mutation struct{ Inputs, Outputs []string }
 
 // Mutations and Extra are what the generator needs to know.
 var Mutations = map[string]Mutation{}
+
+// prune takes out empty inputs that the schema doesn't have. Clients send null
+// for all that they know of, also for what isn't here.
+func prune(s *ast.Schema, t *ast.Type, v any) {
+	if t == nil {
+		return
+	}
+	if t.Elem != nil {
+		if l, ok := v.([]any); ok {
+			for _, x := range l {
+				prune(s, t.Elem, x)
+			}
+		}
+		return
+	}
+	d, m := s.Types[t.NamedType], map[string]any(nil)
+	if x, ok := v.(map[string]any); ok {
+		m = x
+	}
+	if d == nil || d.Kind != ast.InputObject {
+		return
+	}
+	for k, x := range m {
+		if f := d.Fields.ForName(k); f != nil {
+			prune(s, f.Type, x)
+			continue
+		}
+		if l, ok := x.([]any); x == nil || ok && len(l) == 0 {
+			delete(m, k)
+		}
+	}
+}
 
 // mut registers a mutation with the inputs it understands and the fields of
 // its answer.

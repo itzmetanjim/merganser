@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -40,7 +41,7 @@ jobs:
     runs-on: x
     container: {image: ` + image + `, env: {INSIDE: "yes"}, volumes: ["cache:/kept"], options: --hostname boxy}
     services:
-      web: {image: ` + image + `, options: "--entrypoint /usr/bin/node", command: "-e \"require('http').createServer((q,r)=>r.end('served')).listen(80)\""}
+      web: {image: ` + image + `, options: "--entrypoint node", command: "-e \"require('http').createServer((q,r)=>r.end('served')).listen(80)\""}
     env: {TOP: top}
     steps:
       - uses: actions/checkout@v4
@@ -65,6 +66,37 @@ jobs:
 	if o, _ := exec.Command("docker", "ps", "-aq", "--filter", "label=merganser").Output(); len(o) != 0 {
 		t.Errorf("containers stayed: %s", o)
 	}
+	// Without a container of its own, a job finds its services at localhost,
+	// and another job with the same port isn't in the way.
+	web := func(say string) string {
+		return `{image: ` + image + `, options: "--entrypoint node", command: "-e \"require('http').createServer((q,r)=>r.end('` + say + `')).listen(8123)\""`
+	}
+	near := `
+jobs:
+  a:
+    runs-on: x
+    services:
+      one: ` + web("first") + `, ports: ["8123:8123"]}
+      two: ` + web("second") + `, ports: ["8124:8123"]}
+      three: ` + web("third") + `}
+    steps:
+      - run: |
+          for u in localhost:${{ job.services.one.ports['8123'] }} one:8123 two:8123 three:8123; do node -e "fetch('http://$u').then(r=>r.text()).then(x=>console.log('$u', 'says', x))"; done
+          sleep 2
+`
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r := do(t, near, func(k *Task) { set(k); k.Image = image })
+			if r.end != "success" {
+				t.Errorf("%s:\n%s", r.end, r.log)
+			}
+			r.has(t, "localhost:8123 says first", "one:8123 says first", "two:8123 says second", "three:8123 says third", "The service two doesn't answer at localhost: port 8124 can't lead to 8123 here. Reach it as two:8123.")
+		}()
+	}
+	wg.Wait()
 	for _, x := range []string{"options: --privileged", "volumes: ['/:/host']", "options: '-v /:/host'", "options: '--pid=host'", "options: '-e A=1 --network host'"} {
 		r := do(t, "\njobs:\n  a:\n    runs-on: x\n    container: {image: "+image+", "+x+"}\n    steps: [{run: echo got in}]\n", set)
 		if r.end != "failure" || strings.Contains(r.log, "got in\n") && !strings.Contains(r.log, "isn't allowed") {

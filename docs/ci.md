@@ -49,6 +49,10 @@ starts the runner, so use a machine that holds nothing else.
   `--image` for that, or a builder that needs no engine.
 - Options in a workflow that would reach the machine around the container, like
   `--privileged` or mounts of its directories, are refused.
+- A service with `ports: ["5432:5432"]` answers at `localhost:5432`, and always
+  under its own name. A port that leads to another number, like `5433:5432`,
+  works only through the name, as `db:5432`, and the log says so. No port is
+  opened on the server.
 
 ## Steps with `uses`
 

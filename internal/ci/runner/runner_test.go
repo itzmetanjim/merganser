@@ -169,11 +169,20 @@ fs.appendFileSync(process.env.GITHUB_STATE, 'kept=it\n')
 	for _, format := range []string{"sha1", "sha256"} {
 		dir := repo(t, format, map[string]string{"act/action.yml": composite, "README.md": "hello\n", "node/action.yml": "inputs: {name: {default: d}}\nruns: {using: node20, main: main.js, post: post.js}\n", "node/main.js": js, "node/post.js": "console.log('post ' + process.env.STATE_kept)", "a/b.txt": "b"})
 		b, _ := exec.Command("git", "-C", dir, "rev-parse", "HEAD").Output()
+		// The branch has moved on since, and there is another one.
+		for _, a := range [][]string{{"-c", "user.name=T", "-c", "user.email=t@example.org", "commit", "-q", "--allow-empty", "-m", "later"}, {"branch", "side"}} {
+			if out, err := exec.Command("git", append([]string{"-C", dir}, a...)...).CombinedOutput(); err != nil {
+				t.Fatal(string(out))
+			}
+		}
 		r := do(t, `
 jobs:
   a:
     runs-on: x
     steps:
+      - {uses: actions/checkout@v4, with: {path: all, fetch-depth: 0}}
+      - {uses: actions/checkout@v4, with: {path: all, fetch-depth: 0, clean: false}}
+      - run: cd all; echo "all is at $(git rev-parse HEAD) with $(git branch -r | tr -d '\n') and $(git tag)"
       - uses: actions/checkout@v4
       - run: cat README.md; git status -sb | head -1; git log --oneline | wc -l
       - {id: c, uses: ./act, with: {who: "${{ hashFiles('README.md') == '' }}"}}
@@ -191,7 +200,7 @@ jobs:
 		if r.end != "success" {
 			t.Errorf("%s:\n%s", format, r.log)
 		}
-		r.has(t, "hello", "## main", "hi false mira 1", "action.yml", "!never", "input x y", "js yes", "post it", "got/README.md", "got/a/b.txt", "HEAD is now at "+strings.TrimSpace(string(b)))
+		r.has(t, "hello", "## main", "hi false mira 1", "action.yml", "!never", "input x y", "js yes", "post it", "got/README.md", "got/a/b.txt", "all is at "+strings.TrimSpace(string(b))+" with   origin/main  origin/side and v1", "HEAD is now at "+strings.TrimSpace(string(b)))
 	}
 }
 

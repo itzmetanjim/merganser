@@ -251,9 +251,10 @@ func (j *job) setup(ctx context.Context, l *stepLog) error {
 	if err != nil {
 		return fmt.Errorf("container: %w", err)
 	}
+	implied := false // the workflow didn't ask for a container of its own
 	if own == nil || own == "" {
 		own = nil
-		if j.t.Image != "" {
+		if implied = j.t.Image != ""; implied {
 			own = j.t.Image
 		}
 	}
@@ -262,7 +263,7 @@ func (j *job) setup(ctx context.Context, l *stepLog) error {
 		return fmt.Errorf("services: %w", err)
 	}
 	if sv := object(services); own != nil || len(sv) > 0 {
-		if err := j.containers(ctx, own, sv); err != nil {
+		if err := j.containers(ctx, own, implied, sv); err != nil {
 			return err
 		}
 	}

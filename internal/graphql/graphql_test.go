@@ -345,6 +345,16 @@ func TestQueries(t *testing.T) {
 		t.Errorf("no page size: %+v", e)
 	}
 
+	// Null for something that isn't here is fine, a value isn't.
+	repo := dig(x.ask(`{ repository(owner: "harbor", name: "tidepool") { id } }`, nil), "repository", "id")
+	const make = `mutation($i: CreateIssueInput!) { createIssue(input: $i) { issue { number } } }`
+	if e := x.try(make, map[string]any{"i": map[string]any{"repositoryId": repo, "title": "From gh", "projectIds": nil, "assigneeIds": nil}}); len(e.Errors) > 0 {
+		t.Errorf("null inputs: %+v", e.Errors[0])
+	}
+	if e := x.try(make, map[string]any{"i": map[string]any{"repositoryId": repo, "title": "From gh", "projectIds": []any{"x"}}}); len(e.Errors) != 1 || !strings.Contains(e.Errors[0].Message, "projectIds") {
+		t.Errorf("a value for an unknown input: %+v", e)
+	}
+
 	// Introspection as clients do it.
 	i := x.ask(`{ Issue: __type(name: "Issue") { fields(includeDeprecated: true) { name } } SearchType: __type(name: "SearchType") { enumValues(includeDeprecated: true) { name } } }`, nil)
 	if !strings.Contains(fmt.Sprint(i), "blockedBy") || !strings.Contains(fmt.Sprint(i), "ISSUE_ADVANCED") {

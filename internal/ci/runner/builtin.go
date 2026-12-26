@@ -125,6 +125,9 @@ func checkout(ctx context.Context, c *inner) error {
 		}
 		n, err := m.run(ctx, command{args: append([]string{"git", "-c", "safe.directory=*"}, args...), env: env, dir: at, out: out})
 		if err == nil && n != 0 {
+			for len(args) > 2 && args[0] == "-c" {
+				args = args[2:]
+			}
 			err = fmt.Errorf("git %s ended with exit code %d", args[0], n)
 		}
 		return err
@@ -189,9 +192,6 @@ func checkout(ctx context.Context, c *inner) error {
 	// What to check out: a branch with a name, or a commit without one.
 	start, branch := "", ""
 	specs := []string{}
-	if depth == 0 {
-		specs = append(specs, "+refs/heads/*:refs/remotes/origin/*")
-	}
 	take := func(full string) {
 		if b, ok := strings.CutPrefix(full, "refs/heads/"); ok {
 			branch, start = b, "refs/remotes/origin/"+b
@@ -225,14 +225,27 @@ func checkout(ctx context.Context, c *inner) error {
 		start = "FETCH_HEAD"
 		specs = append(specs, "HEAD")
 	}
-	fetch = append(append(fetch, "origin"), specs...)
 	var err error
-	for range 3 {
-		if err = git(fetch...); err == nil || ctx.Err() != nil {
-			break
+	try := func(args ...string) error {
+		for range 3 {
+			if err = git(args...); err == nil || ctx.Err() != nil {
+				break
+			}
+		}
+		return err
+	}
+	if depth == 0 {
+		// The commit comes after all of the branches, since a branch can have
+		// moved on, and git doesn't take two commits for one name.
+		if err := try(append(fetch, "origin", "+refs/heads/*:refs/remotes/origin/*")...); err != nil {
+			return err
+		}
+		fetch = []string{"-c", "protocol.version=2", "fetch", "--no-tags", "--no-recurse-submodules", "-q"}
+		if f := c.with["filter"]; f != "" {
+			fetch = append(fetch, "--filter="+f)
 		}
 	}
-	if err != nil {
+	if err := try(append(append(fetch, "origin"), specs...)...); err != nil {
 		return err
 	}
 	if sc := strings.Fields(c.with["sparse-checkout"]); len(sc) > 0 {

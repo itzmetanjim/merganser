@@ -239,8 +239,28 @@ func (j *job) pull(ctx context.Context, s *spec) error {
 	return err
 }
 
-// containers starts the network, the services and the job's own container.
-func (j *job) containers(ctx context.Context, own any, services map[string]any) error {
+// port reads "5432", "5433:5432" or "127.0.0.1:5433:5432/tcp".
+func port(s string) (outside, inside string) {
+	s, _, _ = strings.Cut(s, "/")
+	l := strings.Split(s, ":")
+	inside = l[len(l)-1]
+	if len(l) > 1 && l[len(l)-2] != "" {
+		return l[len(l)-2], inside
+	}
+	return inside, inside
+}
+
+// ownNet finds options that can't go with a shared network.
+var ownNet = regexp.MustCompile(`(^|\s)--?(hostname|h|network|net|network-alias|dns|add-host|publish|p)([= ]|$)`)
+
+// containers starts the network, the job's own container and the services.
+//
+// A workflow that names no container expects a machine of its own, where a
+// service with open ports answers at localhost. When the job runs in the
+// container that this runner picked, such a service shares the network of that
+// container. Nothing is opened on the machine outside, so that jobs don't get
+// into each other's way.
+func (j *job) containers(ctx context.Context, own any, implied bool, services map[string]any) error {
 	if _, err := exec.LookPath("docker"); err != nil {
 		return errors.New("this job needs containers, and the runner has no docker")
 	}
@@ -249,8 +269,10 @@ func (j *job) containers(ctx context.Context, own any, services map[string]any) 
 	if _, err := dockerOut(ctx, "network", "create", "--label", label, j.network); err != nil {
 		return err
 	}
-	ctxs := map[string]any{}
-	for _, n := range flow.Keys(services) {
+	specs, near, taken := map[string]*spec{}, map[string]bool{}, map[string]string{}
+	names := flow.Keys(services)
+	var aliases []string
+	for _, n := range names {
 		s, err := readSpec(services[n])
 		if err != nil {
 			return fmt.Errorf("service %s: %w", n, err)
@@ -258,10 +280,70 @@ func (j *job) containers(ctx context.Context, own any, services map[string]any) 
 		if s.image == "" {
 			continue // an expression that gave nothing switches a service off
 		}
+		specs[n] = s
+		if !implied || len(s.ports) == 0 {
+			continue
+		}
+		why := ""
+		for _, p := range s.ports {
+			if out, in := port(p); out != in {
+				why = fmt.Sprintf("port %s can't lead to %s here", out, in)
+			} else if taken[in] != "" {
+				why = fmt.Sprintf("port %s is already the one of %s", in, taken[in])
+			}
+		}
+		if ownNet.MatchString(s.options) {
+			why = "its options set up a network of its own"
+		}
+		if why != "" {
+			_, in := port(s.ports[0])
+			fmt.Fprintf(j.w(), "##[warning]The service %s doesn't answer at localhost: %s. Reach it as %s:%s.\n", n, why, n, in)
+			continue
+		}
+		for _, p := range s.ports {
+			_, in := port(p)
+			taken[in] = n
+		}
+		near[n], aliases = true, append(aliases, "--network-alias", n)
+	}
+	var home string
+	if own != nil {
+		s, err := readSpec(own)
+		if err != nil {
+			return err
+		}
+		if s.image == "" {
+			own = nil
+		} else if home, err = j.create(ctx, s, append(aliases, "--network", j.network), label, []string{"-v", j.work + ":" + inside, "-w", inside, "--entrypoint", "tail"}); err != nil {
+			return err
+		} else {
+			j.boxes = append(j.boxes, home)
+			if _, err := dockerOut(ctx, "start", home); err != nil {
+				return err
+			}
+		}
+	}
+	ctxs := map[string]any{}
+	for _, n := range names {
+		s := specs[n]
+		if s == nil {
+			continue
+		}
 		if j.t.Strict && len(s.ports) > 0 && own == nil {
 			return fmt.Errorf("service %s: ports can't be opened here", n)
 		}
-		id, err := j.create(ctx, s, n, label, nil)
+		ports, net := map[string]any{}, []string{"--network", j.network, "--network-alias", n}
+		if near[n] {
+			net = []string{"--network", "container:" + home}
+		}
+		if own != nil {
+			for _, p := range s.ports {
+				_, in := port(p)
+				ports[in] = in
+			}
+			s.ports = nil
+		}
+		id, err := j.create(ctx, s, net, label, nil)
 		if err != nil {
 			return fmt.Errorf("service %s: %w", n, err)
 		}
@@ -269,8 +351,7 @@ func (j *job) containers(ctx context.Context, own any, services map[string]any) 
 		if _, err := dockerOut(ctx, "start", id); err != nil {
 			return fmt.Errorf("service %s: %w", n, err)
 		}
-		ports := map[string]any{}
-		if out, err := dockerOut(ctx, "port", id); err == nil {
+		if out, err := dockerOut(ctx, "port", id); err == nil && own == nil {
 			for _, l := range strings.Split(out, "\n") {
 				if a, b, ok := strings.Cut(l, " -> "); ok {
 					p, _, _ := strings.Cut(a, "/")
@@ -288,28 +369,13 @@ func (j *job) containers(ctx context.Context, own any, services map[string]any) 
 	if own == nil {
 		return nil
 	}
-	s, err := readSpec(own)
-	if err != nil {
-		return err
-	}
-	if s.image == "" {
-		return nil
-	}
-	id, err := j.create(ctx, s, "", label, []string{"-v", j.work + ":" + inside, "-w", inside, "--entrypoint", "tail"})
-	if err != nil {
-		return err
-	}
-	j.boxes = append(j.boxes, id)
-	if _, err := dockerOut(ctx, "start", id); err != nil {
-		return err
-	}
-	j.jobCtx["container"] = map[string]any{"id": id, "network": j.network}
-	h, _ := dockerOut(ctx, "exec", id, "sh", "-c", "echo ~")
-	j.m = &box{id: id, work: j.work, homeDir: h}
+	j.jobCtx["container"] = map[string]any{"id": home, "network": j.network}
+	h, _ := dockerOut(ctx, "exec", home, "sh", "-c", "echo ~")
+	j.m = &box{id: home, work: j.work, homeDir: h}
 	return nil
 }
 
-func (j *job) create(ctx context.Context, s *spec, name, label string, more []string) (string, error) {
+func (j *job) create(ctx context.Context, s *spec, net []string, label string, more []string) (string, error) {
 	opts, err := s.checkOptions(j.t.Strict)
 	if err != nil {
 		return "", err
@@ -317,9 +383,9 @@ func (j *job) create(ctx context.Context, s *spec, name, label string, more []st
 	if err := j.pull(ctx, s); err != nil {
 		return "", err
 	}
-	args := []string{"create", "--label", label, "--network", j.network, "--pids-limit", "4096", "--add-host", "host.docker.internal:host-gateway"}
-	if name != "" {
-		args = append(args, "--network-alias", name)
+	args := []string{"create", "--label", label, "--pids-limit", "4096"}
+	if args = append(args, net...); !strings.HasPrefix(net[1], "container:") {
+		args = append(args, "--add-host", "host.docker.internal:host-gateway")
 	}
 	for _, p := range s.ports {
 		args = append(args, "-p", p)
