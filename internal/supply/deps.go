@@ -317,10 +317,17 @@ func pyLock(_ string, b []byte) (string, []Dep) {
 	toml.Unmarshal(b, &m)
 	direct := map[string]bool{}
 	names := func(v any) {
-		l, _ := v.([]map[string]any)
+		l, _ := v.([]any)
+		if t, ok := v.([]map[string]any); ok {
+			for _, d := range t {
+				l = append(l, d)
+			}
+		}
 		for _, d := range l {
-			n, _ := d["name"].(string)
-			direct[n] = true
+			if d, ok := d.(map[string]any); ok {
+				n, _ := d["name"].(string)
+				direct[n] = true
+			}
 		}
 	}
 	var out []Dep
