@@ -134,6 +134,9 @@ func demoCmd(o *options) *cobra.Command {
 		if c.SSH.Listen == ":2222" {
 			c.SSH.Listen = "127.0.0.1:2222"
 		}
+		if c.Pages.Domain == "" && c.Pages.Listen == "" {
+			c.Pages.Listen = "127.0.0.1:3001"
+		}
 		if err := c.Reload(); err != nil {
 			return err
 		}

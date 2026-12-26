@@ -15,8 +15,8 @@ import (
 	"github.com/itzmetanjim/merganser/internal/ci"
 	"github.com/itzmetanjim/merganser/internal/config"
 	"github.com/itzmetanjim/merganser/internal/core"
-	"github.com/itzmetanjim/merganser/internal/demo"
 	"github.com/itzmetanjim/merganser/internal/graphql"
+	"github.com/itzmetanjim/merganser/internal/sites"
 	"github.com/itzmetanjim/merganser/internal/transport"
 	"github.com/itzmetanjim/merganser/internal/web"
 	"github.com/itzmetanjim/merganser/internal/webhook"
@@ -24,12 +24,13 @@ import (
 
 // Server is a running instance.
 type Server struct {
-	S   *core.Service
-	API *api.API
-	Web *web.Web
-	SSH *transport.SSH
-	Git http.Handler
-	CI  *ci.CI
+	S     *core.Service
+	API   *api.API
+	Web   *web.Web
+	SSH   *transport.SSH
+	Git   http.Handler
+	CI    *ci.CI
+	Sites *sites.Sites
 
 	gql   http.Handler
 	paths []mount
@@ -75,15 +76,28 @@ func New(c *config.Config, log *slog.Logger) (*Server, error) {
 		x.Mount("/_ci", x.CI)
 		x.OnStop(x.CI.Close)
 	}
+	if c.Components.Pages {
+		x.Sites = sites.New(s, x.API, x.Web)
+		if c.Pages.Domain != "" || c.Pages.Listen != "" {
+			x.Host(x.Sites.Host)
+		}
+		if x.CI != nil {
+			x.CI.Publish, x.CI.SiteURL = x.Sites.Publish, x.Sites.SiteURL
+		}
+	}
 	return x, nil
 }
 
-// Fakes gives what the sample content needs to make up workflows.
-func (x *Server) Fakes() []demo.Runner {
-	if x.CI == nil {
-		return nil
+// Fakes gives the components that the sample content uses.
+func (x *Server) Fakes() []any {
+	var l []any
+	if x.CI != nil {
+		l = append(l, x.CI)
 	}
-	return []demo.Runner{x.CI}
+	if x.Sites != nil {
+		l = append(l, x.Sites)
+	}
+	return l
 }
 
 // Mount serves everything below a path with another handler.
@@ -248,6 +262,16 @@ func (x *Server) Run(ctx context.Context) error {
 				bad <- err
 			}
 		}()
+	}
+	if c.Pages.Listen != "" && x.Sites != nil {
+		l2, err := net.Listen("tcp", c.Pages.Listen)
+		if err != nil {
+			l.Close()
+			return err
+		}
+		h2 := &http.Server{Handler: x.Sites, ReadHeaderTimeout: 20 * time.Second, IdleTimeout: 2 * time.Minute, ErrorLog: h.ErrorLog}
+		go h2.Serve(l2)
+		defer h2.Close()
 	}
 	x.S.Start()
 	x.S.Log.Info("ready", "url", c.Instance.URL, "http", l.Addr().String(), "ssh", c.SSH.Listen, "data", c.Instance.Data)

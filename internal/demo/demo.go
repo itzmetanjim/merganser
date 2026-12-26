@@ -28,6 +28,7 @@ const Password = "low water at dawn"
 // Demo is what was made.
 type Demo struct {
 	ci          Runner
+	sites       Sites
 	S           *core.Service
 	People      map[string]*core.User
 	Org         *core.User
@@ -109,17 +110,30 @@ type Runner interface {
 	Pretend(ctx context.Context, r *core.Repo, play func(job, branch string) core.Play) error
 }
 
-// Fill makes everything. It refuses an instance that is in use.
-func Fill(ctx context.Context, s *core.Service, ci ...Runner) (*Demo, error) {
+// Sites is the component for sites.
+type Sites interface {
+	On() bool
+	Begin(ctx context.Context, r *core.Repo, dir string) error
+	SiteURL(ctx context.Context, r *core.Repo) string
+}
+
+// Fill makes everything. It refuses an instance that is in use. The parts are
+// components that have something to show as well.
+func Fill(ctx context.Context, s *core.Service, parts ...any) (*Demo, error) {
 	if s.DB.Has(ctx, "SELECT 1 FROM users WHERE kind='user' AND login<>'admin'") {
 		return nil, errors.New("this instance already has people on it, so no sample content was added")
 	}
 	defer db.Shift(0)
 	d := &Demo{S: s, People: map[string]*core.User{}}
-	if len(ci) > 0 && s.Cfg.Components.CI {
-		d.ci = ci[0]
-		d.ci.Hold(true)
-		defer d.ci.Hold(false)
+	for _, p := range parts {
+		switch p := p.(type) {
+		case Runner:
+			d.ci = p
+			p.Hold(true)
+			defer p.Hold(false)
+		case Sites:
+			d.sites = p
+		}
 	}
 	d.people(ctx)
 	if d.err != nil {
@@ -136,6 +150,9 @@ func Fill(ctx context.Context, s *core.Service, ci ...Runner) (*Demo, error) {
 	}
 	s.Drain(ctx)
 	d.tests()
+	if d.err == nil && d.sites != nil && d.sites.On() {
+		d.check(d.sites.Begin(d.as("mira"), d.Tidepool, "/docs"))
+	}
 	return d, d.err
 }
 
@@ -470,7 +487,11 @@ func (d *Demo) rest() {
 	head := got[string](d)(d.S.Git(r).Branch("main"))
 	dep := &core.Deployment{Ref: "main", CommitID: head, Environment: "website", Task: "deploy", Desc: "Docs site", Production: true}
 	d.check(d.S.CreateDeployment(m, r, dep))
-	d.check(d.S.AddDeploymentStatus(m, r, dep, &core.DeploymentStatus{State: "success", EnvURL: "https://harbor.example/tidepool"}, true))
+	at := "https://harbor.example/tidepool"
+	if d.sites != nil && d.sites.On() {
+		at = d.sites.SiteURL(m, r)
+	}
+	d.check(d.S.AddDeploymentStatus(m, r, dep, &core.DeploymentStatus{State: "success", EnvURL: at}, true))
 	// Protection for main.
 	d.check(func() error {
 		c := &core.ClassicSettings{Reviews: &core.ClassicReviews{Count: 1}}

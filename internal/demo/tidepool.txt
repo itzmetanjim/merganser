@@ -334,3 +334,37 @@ jobs:
         run: go vet ./...
       - name: Test
         run: go test ./...
+=== mira | 58 | main
+Start a site from the docs folder
+-- docs/_config.yml --
+title: tidepool
+description: Tide predictions from harmonic constituents
+-- docs/index.md --
+# When is the water high?
+
+tidepool works out the tide from a handful of numbers per place, with no
+network and no database. Move the slider to see what they add up to.
+
+<p><svg id="sea" viewBox="0 0 600 180" role="img" aria-label="The tide over three days" style="width:100%;display:block"><path fill="none" stroke="currentColor" stroke-width="2.5"/></svg>
+<label>Days since new moon <input id="day" type="range" min="0" max="28" step=".5" value="0"></label></p>
+
+<script>
+// M2, S2 and K1 of Greywater Bay.
+const parts = [[1.62, 28.984, 0], [0.55, 30, 0], [0.11, 15.041, 80]];
+const height = h => parts.reduce((s, [a, v, p]) => s + a * Math.cos((v * h - p) * Math.PI / 180), 0);
+const draw = () => {
+  const from = day.value * 24, pts = [];
+  for (let x = 0; x <= 600; x += 3) pts.push(`${x} ${(90 - height(from + x / 600 * 72) * 34).toFixed(1)}`);
+  sea.querySelector("path").setAttribute("d", "M" + pts.join("L"));
+};
+day.oninput = draw; draw();
+</script>
+
+## Get it
+
+```sh
+go install harbor.example/tidepool/cmd/tide@latest
+tide -days 2 "Greywater Bay"
+```
+
+- [What the heights are measured from](datum.md)
