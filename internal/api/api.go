@@ -574,3 +574,9 @@ func (a *API) GraphQL(run func(ctx context.Context, body []byte) any) http.Handl
 
 // UserNode is the global ID of an account.
 func UserNode(u *core.User) string { return userNode(u) }
+
+// Render makes JSON for whoever asks.
+func (c *Ctx) Render() Render { return c.r() }
+
+// Links writes the Link header of a page that was cut out elsewhere.
+func (c *Ctx) Links(page, per, total int) { c.link(page, per, total) }

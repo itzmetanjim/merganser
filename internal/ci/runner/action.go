@@ -127,7 +127,7 @@ func (j *job) fetchAction(ctx context.Context, l *stepLog, uses string) (string,
 	}
 	var err error
 	for i := range 3 {
-		if err = fetchGit(ctx, dir, base+"/"+repo, ref, auth); err == nil || ctx.Err() != nil {
+		if err = Fetch(ctx, dir, base+"/"+repo, ref, auth); err == nil || ctx.Err() != nil {
 			break
 		}
 		time.Sleep(time.Duration(i) * 2 * time.Second)
@@ -156,7 +156,8 @@ func gitEnv(base, token string) []string {
 	return env
 }
 
-func fetchGit(ctx context.Context, dir, url, ref, token string) error {
+// Fetch checks out one version of a repository, without its history.
+func Fetch(ctx context.Context, dir, url, ref, token string) error {
 	base := url
 	if i := strings.Index(url, "://"); i > 0 {
 		if k := strings.IndexByte(url[i+3:], '/'); k > 0 {

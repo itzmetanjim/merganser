@@ -27,6 +27,7 @@ const Password = "low water at dawn"
 
 // Demo is what was made.
 type Demo struct {
+	ci          Runner
 	S           *core.Service
 	People      map[string]*core.User
 	Org         *core.User
@@ -102,13 +103,24 @@ func (d *Demo) commit(who string, r *core.Repo, branch, from, msg string, files 
 	return got[string](d)(d.S.CommitFiles(d.as(who), r, core.FileCommit{Branch: branch, From: from, Message: msg, Changes: ch}))
 }
 
+// Runner is the component for workflows. It makes up how they went.
+type Runner interface {
+	Hold(on bool)
+	Pretend(ctx context.Context, r *core.Repo, play func(job, branch string) core.Play) error
+}
+
 // Fill makes everything. It refuses an instance that is in use.
-func Fill(ctx context.Context, s *core.Service) (*Demo, error) {
+func Fill(ctx context.Context, s *core.Service, ci ...Runner) (*Demo, error) {
 	if s.DB.Has(ctx, "SELECT 1 FROM users WHERE kind='user' AND login<>'admin'") {
 		return nil, errors.New("this instance already has people on it, so no sample content was added")
 	}
 	defer db.Shift(0)
 	d := &Demo{S: s, People: map[string]*core.User{}}
+	if len(ci) > 0 && s.Cfg.Components.CI {
+		d.ci = ci[0]
+		d.ci.Hold(true)
+		defer d.ci.Hold(false)
+	}
 	d.people(ctx)
 	if d.err != nil {
 		return d, d.err
@@ -123,7 +135,32 @@ func Fill(ctx context.Context, s *core.Service) (*Demo, error) {
 		}
 	}
 	s.Drain(ctx)
+	d.tests()
 	return d, d.err
+}
+
+// tests finishes the workflows of tidepool that wait.
+func (d *Demo) tests() {
+	if d.ci == nil || d.err != nil {
+		return
+	}
+	d.check(d.ci.Pretend(d.as("mira"), d.Tidepool, func(job, branch string) core.Play {
+		v := strings.TrimSuffix(strings.TrimPrefix(job, "test ("), ")")
+		p := core.Play{Steps: []core.PlayStep{
+			{Name: "Set up job", Seconds: 1, Log: "Runner: built-in 1 on lighthouse (linux/amd64)\n##[group]Permissions of the token\ncontents: read\nmetadata: read\n##[endgroup]"},
+			{Name: "Run actions/checkout@v5", Seconds: 1, Log: "##[group]Run actions/checkout@v5\n##[endgroup]\n##[command]git init -q --object-format=sha1 .\n##[command]git fetch -q --depth=1 --no-tags origin\nHEAD is now at " + branch},
+			{Name: "Vet", Seconds: 9, Log: "##[group]Run go vet ./...\n\x1b[36;1mgo vet ./...\x1b[0m\nshell: bash -e {0}\n##[endgroup]"},
+			{Name: "Test", Seconds: 21, Log: "##[group]Run go test ./...\n\x1b[36;1mgo test ./...\x1b[0m\nshell: bash -e {0}\n##[endgroup]\nok  \tharbor.example/tidepool\t0.214s\n?   \tharbor.example/tidepool/cmd/tides\t[no test files]"},
+			{Name: "Complete job", Log: "Clean up"},
+		}, Summary: "All tests passed with Go " + v + "."}
+		if branch == "last-high-water" && v == "1.26" {
+			p.Failed, p.Summary = true, ""
+			p.Steps[3].Failed = true
+			p.Steps[3].Log = "##[group]Run go test ./...\n\x1b[36;1mgo test ./...\x1b[0m\nshell: bash -e {0}\n##[endgroup]\n\x1b[31m--- FAIL: TestLastHighWater (0.00s)\x1b[0m\n    extremes_test.go:27: got 3 extremes, want 4\nFAIL\nFAIL\tharbor.example/tidepool\t0.231s\n?   \tharbor.example/tidepool/cmd/tides\t[no test files]\n##[error]Process completed with exit code 1"
+			p.Notes = []core.Annotation{{Path: "extremes_test.go", StartLine: 27, EndLine: 27, Level: "failure", Title: "TestLastHighWater", Message: "got 3 extremes, want 4"}}
+		}
+		return p
+	}))
 }
 
 func (d *Demo) people(ctx context.Context) {
@@ -253,7 +290,11 @@ func (d *Demo) pulls() {
 		return p
 	}
 	test := func(p *core.Pull, ok bool) {
+		d.tests()
 		for _, v := range []string{"1.25", "1.26"} {
+			if d.ci != nil {
+				break
+			}
 			c := &core.CheckRun{HeadID: p.HeadID, Name: "test (" + v + ")", Status: "completed", Conclusion: "success", App: "ci", StartedAt: db.Now() - 48, CompletedAt: db.Now() - 9, Title: "go test ./..."}
 			if !ok && v == "1.26" {
 				c.Conclusion, c.Summary = "failure", "`TestLastHighWater` failed."

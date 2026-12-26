@@ -315,45 +315,40 @@ func (a *app) logs(repo string, js []M, failed bool) error {
 		if failed && str(j, "conclusion") != "failure" {
 			continue
 		}
-		x, err := a.send("GET", "repos/"+repo+"/actions/jobs/"+str(j, "id")+"/logs", nil, nil)
-		if err != nil {
-			return err
-		}
-		if x.StatusCode != 200 {
-			err := a.fail(x)
-			x.Body.Close()
-			if notFound(err) {
-				a.warn("%s has no log", str(j, "name"))
+		some := false
+		for _, s := range objs(j, "steps") {
+			if str(s, "conclusion") == "skipped" || str(s, "status") == "queued" || failed && str(s, "conclusion") != "failure" {
 				continue
 			}
-			return err
-		}
-		steps := objs(j, "steps")
-		sc := bufio.NewScanner(x.Body)
-		sc.Buffer(nil, 4<<20)
-		i := 0
-		for sc.Scan() {
-			l := sc.Text()
-			if t, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(reStamp.FindString(l))); err == nil {
-				// A line belongs to the last step that had begun by then.
-				for i+1 < len(steps) && !when(steps[i+1], "started_at").IsZero() && !t.Before(when(steps[i+1], "started_at")) && t.After(when(steps[i], "completed_at")) {
-					i++
-				}
+			x, err := a.send("GET", "repos/"+repo+"/actions/jobs/"+str(j, "id")+"/steps/"+str(s, "number")+"/logs", nil, nil)
+			if err != nil {
+				return err
 			}
-			n := "log"
-			if i < len(steps) {
-				if n = str(steps[i], "name"); failed && str(steps[i], "conclusion") != "failure" {
+			if x.StatusCode != 200 {
+				err := a.fail(x)
+				x.Body.Close()
+				if notFound(err) {
 					continue
 				}
+				return err
 			}
-			if a.tty {
-				l = reStamp.ReplaceAllString(l, "")
+			some = true
+			sc := bufio.NewScanner(x.Body)
+			sc.Buffer(nil, 4<<20)
+			for sc.Scan() {
+				l := sc.Text()
+				if a.tty {
+					l = reStamp.ReplaceAllString(l, "")
+				}
+				fmt.Fprintf(a.out, "%s\t%s\t%s\n", a.cool(str(j, "name")), a.cool(str(s, "name")), l)
 			}
-			fmt.Fprintf(a.out, "%s\t%s\t%s\n", a.cool(str(j, "name")), a.cool(n), l)
+			x.Body.Close()
+			if err := sc.Err(); err != nil {
+				return err
+			}
 		}
-		x.Body.Close()
-		if err := sc.Err(); err != nil {
-			return err
+		if !some {
+			a.warn("%s has no log", str(j, "name"))
 		}
 	}
 	return nil

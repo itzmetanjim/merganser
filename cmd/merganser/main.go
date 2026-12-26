@@ -82,7 +82,7 @@ func root() *cobra.Command {
 	c.PersistentFlags().StringVarP(&o.config, "config", "c", "", "configuration `file`")
 	c.PersistentFlags().BoolVar(&o.debug, "debug", false, "log more")
 	c.PersistentFlags().BoolVar(&o.json, "json-log", false, "log as JSON")
-	c.AddCommand(serveCmd(o), demoCmd(o), configCmd(o), userCmd(o), tokenCmd(o))
+	c.AddCommand(serveCmd(o), demoCmd(o), configCmd(o), userCmd(o), tokenCmd(o), runnerCmd(o))
 	return c
 }
 
@@ -126,6 +126,14 @@ func demoCmd(o *options) *cobra.Command {
 			defer os.RemoveAll(data)
 		}
 		c.Instance.Data, c.Database.URL = data, ""
+		// The password is known to everybody, so only this machine gets in
+		// unless the configuration says otherwise.
+		if c.HTTP.Listen == ":3000" {
+			c.HTTP.Listen = "127.0.0.1:3000"
+		}
+		if c.SSH.Listen == ":2222" {
+			c.SSH.Listen = "127.0.0.1:2222"
+		}
 		if err := c.Reload(); err != nil {
 			return err
 		}
@@ -133,10 +141,13 @@ func demoCmd(o *options) *cobra.Command {
 			if x.S.DB.Has(context.Background(), "SELECT 1 FROM users WHERE login='mira'") {
 				return nil
 			}
-			if _, err := demo.Fill(context.Background(), x.S); err != nil {
+			if _, err := demo.Fill(context.Background(), x.S, x.Fakes()...); err != nil {
 				return err
 			}
 			fmt.Printf("\n  Open %s and sign in as mira, jonas, tess or oyelaran.\n  The password is: %s\n\n", c.Instance.URL, demo.Password)
+			if c.CI.Runner == "none" {
+				fmt.Printf("  New workflows only wait, as there is no runner. To let them run commands right\n  on this computer, start with FORGE_CI__RUNNER=host in the environment.\n\n")
+			}
 			return nil
 		})
 	}}

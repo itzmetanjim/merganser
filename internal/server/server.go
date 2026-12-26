@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"github.com/itzmetanjim/merganser/internal/api"
+	"github.com/itzmetanjim/merganser/internal/ci"
 	"github.com/itzmetanjim/merganser/internal/config"
 	"github.com/itzmetanjim/merganser/internal/core"
+	"github.com/itzmetanjim/merganser/internal/demo"
 	"github.com/itzmetanjim/merganser/internal/graphql"
 	"github.com/itzmetanjim/merganser/internal/transport"
 	"github.com/itzmetanjim/merganser/internal/web"
@@ -27,6 +29,7 @@ type Server struct {
 	Web *web.Web
 	SSH *transport.SSH
 	Git http.Handler
+	CI  *ci.CI
 
 	gql   http.Handler
 	paths []mount
@@ -64,7 +67,23 @@ func New(c *config.Config, log *slog.Logger) (*Server, error) {
 	if c.Components.GraphQL {
 		x.gql = graphql.Handler(x.API)
 	}
+	if c.Components.CI {
+		if x.CI, err = ci.New(s, x.API, x.Web); err != nil {
+			s.Close()
+			return nil, err
+		}
+		x.Mount("/_ci", x.CI)
+		x.OnStop(x.CI.Close)
+	}
 	return x, nil
+}
+
+// Fakes gives what the sample content needs to make up workflows.
+func (x *Server) Fakes() []demo.Runner {
+	if x.CI == nil {
+		return nil
+	}
+	return []demo.Runner{x.CI}
 }
 
 // Mount serves everything below a path with another handler.

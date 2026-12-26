@@ -267,7 +267,11 @@ func (a *Service) Settle(ctx context.Context, r *Repo, p *Pull) {
 
 // refreshPulls updates the pull requests that come from or go into a branch.
 func (a *Service) refreshPulls(ctx context.Context, r *Repo, branch string, push *Push, who *User) {
-	from, err := db.Many[Issue](ctx, a.DB, "JOIN pulls p ON p.issue_id=t.id WHERE p.head_repo_id=? AND p.head_ref=? AND p.merged_at=0", r.ID, branch)
+	which := " AND p.merged_at=0"
+	if push.Deleted() {
+		which = " AND p.head_deleted=0"
+	}
+	from, err := db.Many[Issue](ctx, a.DB, "JOIN pulls p ON p.issue_id=t.id WHERE p.head_repo_id=? AND p.head_ref=?"+which, r.ID, branch)
 	if err != nil {
 		a.Log.Error("pull requests", "error", err)
 		return

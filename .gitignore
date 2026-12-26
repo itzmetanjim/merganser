@@ -1,0 +1,8 @@
+/merganser
+/merg
+/dist/
+/data/
+/merganser.toml
+*.db
+*.db-*
+*.key

@@ -474,7 +474,58 @@ async function fancy(root = document) {
 }
 function icon(name) { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), u = document.createElementNS("http://www.w3.org/2000/svg", "use"), from = $("svg.i use")?.getAttribute("href").split("#")[0]; s.setAttribute("class", "i"); u.setAttribute("href", from + "#" + name); s.append(u); return s; }
 
+// The log of a job: steps load when they are opened, and grow while they run.
+function jobLog(box) {
+  const at = box.dataset.job, mine = new Set(), pad = n => String(n).padStart(2, "0");
+  const took = s => s < 1 ? "" : s < 60 ? s + "s" : s < 3600 ? Math.floor(s / 60) + "m " + pad(s % 60) + "s" : Math.floor(s / 3600) + "h " + pad(Math.floor(s % 3600 / 60)) + "m";
+  async function load(d, more) {
+    if (d.busy) return;
+    d.busy = true;
+    const l = $(".lines", d);
+    try {
+      const r = await fetch(at + "/steps/" + d.dataset.step + (more ? "?from=" + d.dataset.from + "&line=" + d.dataset.line : ""), { headers: { "X-Requested-With": "fetch" } });
+      if (!r.ok) throw new Error();
+      const h = await r.text();
+      if (more) l.insertAdjacentHTML("beforeend", h); else l.innerHTML = h.trim() ? h : '<p class="ask">It said nothing.</p>';
+      d.dataset.from = r.headers.get("X-From"); d.dataset.line = r.headers.get("X-Line");
+    } catch { if (!more) l.innerHTML = '<p class="ask">This log can\'t be read.</p>'; }
+    d.busy = false;
+  }
+  box.addEventListener("toggle", e => { const d = e.target; if (d.matches(".step") && d.open && !d.dataset.from) load(d); }, true);
+  box.addEventListener("click", e => { const s = e.target.closest(".step>summary"); if (s) mine.add(s.parentElement.dataset.step); });
+  const icons = { success: ["circle-check", "good"], failure: ["circle-x", "bad"], cancelled: ["circle-stop", "dull"], skipped: ["circle-slash", "dull"], in_progress: ["loader", "wait spin"] };
+  function sign(state) { const [n, c] = icons[state] || ["circle-dashed", "wait"], i = icon(n); i.setAttribute("class", "i " + c); return i; }
+  function row(n) {
+    const old = $('[data-step="' + n + '"]', box);
+    if (old) return old;
+    const d = el("details", { className: "step", id: "step-" + n }, el("summary", {}, el("span", { className: "grow" }), el("small")), el("div", { className: "lines" }));
+    d.dataset.step = n;
+    $(":scope>.ask", box)?.remove();
+    box.append(d);
+    return d;
+  }
+  async function step() {
+    if (!document.contains(box)) return;
+    if (!document.hidden) try {
+      const x = await ask(at + "/state"), low = innerHeight + scrollY > document.documentElement.scrollHeight - 120;
+      if (x.done) { location.reload(); return; }
+      for (const s of x.steps) {
+        const d = row(s.n), y = $("summary", d), was = d.dataset.state;
+        if (was !== s.state) { d.dataset.state = s.state; $("svg", y)?.remove(); y.prepend(sign(s.state)); }
+        $(".grow", y).textContent = s.name; $("small", y).textContent = took(s.took);
+        if (s.state === "in_progress" && !mine.has(d.dataset.step) && !d.open) d.open = true;
+        else if (was === "in_progress" && s.state !== was) { if (d.open) await load(d); if (s.state === "success" && !mine.has(d.dataset.step)) d.open = false; }
+        else if (s.state === "in_progress" && d.open && d.dataset.from) await load(d, true);
+      }
+      if (low) scrollTo({ top: document.documentElement.scrollHeight });
+    } catch { /* tries again */ }
+    setTimeout(step, 1500);
+  }
+  if ("running" in box.dataset) setTimeout(step, 1000);
+}
+
 document.addEventListener("DOMContentLoaded", () => {
+  $$("[data-job]").forEach(jobLog);
   fancy(); lines(true);
   $$("[data-merge]").forEach(optional);
   $$("[data-tasks]").forEach(x => { if (!$(`[data-edit-form]`, x.parentElement)) return; $$("input[type=checkbox]", x).forEach(c => c.disabled = false); });

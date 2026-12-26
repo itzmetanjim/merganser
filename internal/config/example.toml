@@ -95,6 +95,7 @@ import = true
 #   vercel   a sandbox at Vercel
 #   command  a program of yours that starts a runner somewhere
 runner = "none"
+url = ""                           # how jobs reach this server, if not by its public address
 labels = ["ubuntu-latest", "self-hosted", "linux"]
 capacity = 2                       # jobs at once
 image = "ghcr.io/catthehacker/ubuntu:act-24.04"

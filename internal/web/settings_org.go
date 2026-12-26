@@ -229,7 +229,7 @@ func (w *Web) admin(p *Page) error {
 		if s.DB.PG {
 			base = "PostgreSQL"
 		}
-		d["Facts"] = [][2]string{{"Version", p.Version()}, {"Up for", s.Uptime().String()}, {"Address", s.Cfg.Instance.URL}, {"Data", s.Cfg.Instance.Data}, {"Database", base}, {"git", git.Version}, {"Repositories take", Bytes(size<<10)}, {"Memory", Bytes(int64(m.Sys))}, {"Go", runtime.Version() + " on " + runtime.GOOS + "/" + runtime.GOARCH}}
+		d["Facts"] = [][2]string{{"Version", p.Version()}, {"Up for", s.Uptime().String()}, {"Address", s.Cfg.Instance.URL}, {"Data", s.Cfg.Instance.Data}, {"Database", base}, {"git", git.Version}, {"Repositories take", Bytes(size << 10)}, {"Memory", Bytes(int64(m.Sys))}, {"Go", runtime.Version() + " on " + runtime.GOOS + "/" + runtime.GOARCH}}
 		var warn []string
 		if s.Cfg.Mail.Host == "" {
 			warn = append(warn, "No mail server is set up, so nobody gets mail and lost passwords can only be reset here.")

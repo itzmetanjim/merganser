@@ -161,6 +161,7 @@ type CI struct {
 	// Runner is where jobs go when nobody registered a runner for their
 	// labels: none, host, docker, e2b, vercel or command.
 	Runner         string   `toml:"runner"`
+	URL            string   `toml:"url"`         // address of this server for jobs, if it isn't the public one
 	Labels         []string `toml:"labels"`      // labels the built-in runner answers to
 	Capacity       int      `toml:"capacity"`    // jobs at once on the built-in runner
 	Image          string   `toml:"image"`       // container image for docker

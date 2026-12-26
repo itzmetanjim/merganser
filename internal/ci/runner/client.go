@@ -22,6 +22,7 @@ type Remote struct {
 	Job   int64
 	Work  string
 	Name  string
+	Image string // container for jobs that name none
 	Log   *slog.Logger
 }
 
@@ -111,8 +112,12 @@ func (r *Remote) Claim(ctx context.Context) (*Task, error) {
 // Do does a job and reports to the server.
 func (r *Remote) Do(ctx context.Context, t *Task) string {
 	h := &Remote{URL: r.URL, Token: t.Runtime, Job: t.JobID}
+	t.Image = or(t.Image, r.Image)
 	return Do(ctx, h, t, Options{Work: r.Work, Name: r.Name})
 }
+
+// Leave takes the runner off the list of the server.
+func (r *Remote) Leave(ctx context.Context) error { return r.send(ctx, "POST", "leave", nil, nil) }
 
 // Loop does jobs until the context ends. A job that is running then is
 // finished first.

@@ -635,3 +635,33 @@ func (p *Page) file(name, ctype string, size int64, body io.Reader, attach bool)
 	}
 	return nil
 }
+
+// Pager is for pages that components add.
+func (p *Page) Pager(per, total int) *Pager { return p.pager(per, total) }
+
+// Send answers with a file.
+func (p *Page) Send(name, ctype string, size int64, body io.Reader, attach bool) error {
+	return p.file(name, ctype, size, body, attach)
+}
+
+// Count gives the numbers up to n.
+func (p *Page) Count(n int64) []int64 {
+	var l []int64
+	for i := int64(1); i <= n; i++ {
+		l = append(l, i)
+	}
+	return l
+}
+
+// Dur writes how many seconds something took.
+func (p *Page) Dur(s int64) string {
+	switch {
+	case s < 1:
+		return "a moment"
+	case s < 60:
+		return fmt.Sprintf("%ds", s)
+	case s < 3600:
+		return fmt.Sprintf("%dm %02ds", s/60, s%60)
+	}
+	return fmt.Sprintf("%dh %02dm", s/3600, s%3600/60)
+}

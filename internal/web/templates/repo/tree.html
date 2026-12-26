@@ -26,7 +26,7 @@
 <b>Command line</b><div class="clone-row"><input readonly value="merg repo clone {{$r.Full}}" aria-label="Command"><button type="button" class="btn" data-copy="merg repo clone {{$r.Full}}" aria-label="Copy">{{icon "copy"}}</button></div>
 <hr style="margin:.2rem 0"><a href="{{$p.Path "/archive/%s.zip" (pathesc $rv.Name)}}">{{icon "archive"}} Download as .zip</a><a href="{{$p.Path "/archive/%s.tar.gz" (pathesc $rv.Name)}}">{{icon "archive"}} Download as .tar.gz</a></div></details>{{end}}
 
-{{define "about"}}{{$p := .P}}{{$r := .P.Repo}}<aside class="side"><section><h2>About{{if $p.Is "maintain"}}<a class="bare" href="{{$p.Path "/settings"}}" aria-label="Change">{{icon "edit"}}</a>{{end}}</h2>
+{{define "about"}}{{$p := .P}}{{$r := .P.Repo}}<aside class="side"><section><h2>About{{if $p.Is "admin"}}<a class="bare" href="{{$p.Path "/settings"}}" aria-label="Change">{{icon "edit"}}</a>{{end}}</h2>
 {{if $r.Desc}}<p>{{$p.Line $r.Desc}}</p>{{else}}<p class="muted">No description yet.</p>{{end}}
 {{with $r.Homepage}}<p class="mt" style="margin-top:.6rem">{{icon "link"}} <a href="{{safeurl .}}" rel="nofollow">{{host .}}</a></p>{{end}}
 {{with $r.Topics.V}}<div class="topics" style="margin-top:.7rem">{{range .}}<a class="topic" href="/topics/{{.}}">{{.}}</a>{{end}}</div>{{end}}

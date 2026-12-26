@@ -131,6 +131,13 @@ func Do(ctx context.Context, h Host, t *Task, o Options) string {
 	outputs := map[string]string{}
 	if ok {
 		e := s.expr(nil)
+		if u := flow.Text(object(t.Job.Environment)["url"]); u != "" {
+			if v, err := flow.Fill(u, e); err != nil {
+				j.pub.note(Note{Level: "warning", Message: "The address of the environment can't be worked out: " + err.Error()})
+			} else if x := strings.ToLower(v); strings.HasPrefix(x, "http://") || strings.HasPrefix(x, "https://") {
+				j.envURL = j.pub.mask(v)
+			}
+		}
 		for k, v := range t.Job.Outputs {
 			x, err := flow.Fill(v, e)
 			if err != nil {
@@ -441,6 +448,7 @@ func stepName(s *scope, x *flow.Step) string {
 	if v, err := flow.Fill(n, s.expr(nil)); err == nil {
 		n = v
 	}
+	n, _, _ = strings.Cut(n, "\n")
 	if r := []rune(n); len(r) > 200 {
 		n = string(r[:199]) + "…"
 	}
@@ -451,8 +459,8 @@ func stepName(s *scope, x *flow.Step) string {
 // little later.
 func (s *scope) step(now, after context.Context, x *flow.Step, st *Step) {
 	j := s.j
-	if strings.Contains(x.Name, "${{") {
-		j.pub.rename(st, stepName(s, x))
+	if strings.Contains(x.Name+x.Run, "${{") {
+		j.pub.rename(st, j.pub.mask(stepName(s, x)))
 	}
 	if x.Wait != nil || x.WaitAll || x.Cancel != "" {
 		if j.isStopped() {

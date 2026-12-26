@@ -151,3 +151,18 @@ func (Runner) Table() string { return "runners" }
 
 // Online reports whether the runner called in lately.
 func (r *Runner) Online() bool { return r.SeenAt > db.Now()-90 }
+
+// Play is how a job of the sample content went.
+type Play struct {
+	Failed  bool
+	Summary string
+	Notes   []Annotation
+	Steps   []PlayStep
+}
+
+// PlayStep is a step of it.
+type PlayStep struct {
+	Name, Log string
+	Seconds   int
+	Failed    bool
+}

@@ -114,7 +114,7 @@ func (a *Service) SaveCheckRun(ctx context.Context, r *Repo, c *CheckRun) error 
 			}
 			c.SuiteID = s.ID
 		}
-		if c.ID == 0 {
+		if c.CreatedAt == 0 {
 			c.RepoID, c.CreatedAt = r.ID, db.Now()
 			if err := db.Insert(ctx, a.DB, c); err != nil {
 				return err
@@ -135,6 +135,22 @@ func (a *Service) SaveCheckRun(ctx context.Context, r *Repo, c *CheckRun) error 
 	})
 }
 
+// AddJob keeps a new job. It gets the ID that its check run will have, since
+// clients take one for the other.
+func (a *Service) AddJob(ctx context.Context, j *Job) error {
+	return a.DB.Tx(ctx, func(ctx context.Context) error {
+		c := &CheckRun{RepoID: j.RepoID, Name: "job", Status: "queued", App: "ci"}
+		if err := db.Insert(ctx, a.DB, c); err != nil {
+			return err
+		}
+		if _, err := a.DB.Exec(ctx, "DELETE FROM check_runs WHERE id=?", c.ID); err != nil {
+			return err
+		}
+		j.ID = c.ID
+		return db.Insert(ctx, a.DB, j)
+	})
+}
+
 // refreshSuite derives the state of a suite from its runs.
 func (a *Service) refreshSuite(ctx context.Context, r *Repo, id int64) error {
 	s, err := db.ByID[CheckSuite](ctx, a.DB, id)
@@ -147,6 +163,10 @@ func (a *Service) refreshSuite(ctx context.Context, r *Repo, id int64) error {
 	}
 	was := s.Status
 	s.Status, s.Conclusion = SumRuns(runs)
+	if s.RunID != 0 && s.Status == "completed" {
+		// More jobs of the workflow may follow. The run closes its suite.
+		s.Status, s.Conclusion = "in_progress", ""
+	}
 	s.UpdatedAt = db.Now()
 	if err := db.Save(ctx, a.DB, s, "status", "conclusion", "updated_at"); err != nil {
 		return err

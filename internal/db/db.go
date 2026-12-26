@@ -417,6 +417,20 @@ func (d *DB) Str(ctx context.Context, q string, args ...any) (string, error) {
 	return l[0], nil
 }
 
+// Strs gives a column of texts.
+func (d *DB) Strs(ctx context.Context, q string, args ...any) ([]string, error) {
+	var out []string
+	err := d.Rows(ctx, q, args, func(scan func(...any) error) error {
+		var s string
+		if err := scan(&s); err != nil {
+			return err
+		}
+		out = append(out, s)
+		return nil
+	})
+	return out, err
+}
+
 // Has reports whether a query gives any row.
 func (d *DB) Has(ctx context.Context, q string, args ...any) bool {
 	found := false
@@ -562,6 +576,9 @@ func Time() time.Time { return time.Now().Add(-time.Duration(shift.Load())) }
 
 // Shift makes Time run behind by d, so that sample content gets a history.
 func Shift(d time.Duration) { shift.Store(int64(d)) }
+
+// Shifted tells by how much.
+func Shifted() time.Duration { return time.Duration(shift.Load()) }
 
 // Migrate brings the schema up to date.
 func (d *DB) Migrate(ctx context.Context, steps []string) error {

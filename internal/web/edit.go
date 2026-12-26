@@ -79,6 +79,20 @@ func (w *Web) editForm(kind string) Handler {
 				d["Name"], d["Text"] = ".gitignore", g
 			}
 		}
+		// Cancel leads to the nearest folder that is there.
+		up := rv.Up()
+		if kind != "edit" && kind != "delete" {
+			up = rv.Path
+		}
+		for g := w.S.Git(p.Repo); up != ""; {
+			if e, err := g.Entry(p.Ctx, rv.Commit, up); err == nil && e.IsDir() {
+				break
+			}
+			if up = path.Dir(up); up == "." {
+				up = ""
+			}
+		}
+		d["Home"] = p.Link("tree", rv.Name, up)
 		return p.Render("repo/edit", d)
 	})
 }
