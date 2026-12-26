@@ -21,6 +21,10 @@ import (
 	"github.com/itzmetanjim/merganser/internal/db"
 	"github.com/itzmetanjim/merganser/internal/db/dbtest"
 	"github.com/itzmetanjim/merganser/internal/testkit"
+	modal "github.com/modal-labs/modal-client/go"
+	pb "github.com/modal-labs/modal-client/go/proto/modal_proto"
+	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 type forge struct {
@@ -442,11 +446,32 @@ func (s *sandboxes) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		msg := `{"event":{"start":{"pid":7}}}`
 		w.Header().Set("Content-Type", "application/connect+json")
 		w.Write(append(binary.BigEndian.AppendUint32([]byte{0}, uint32(len(msg))), msg...))
-	case "DELETE /sandboxes/sbx1", "POST /v2/sandboxes/sessions/ses1/stop":
+	case "DELETE /sandboxes/sbx1", "DELETE /sandboxes/day1", "POST /v2/sandboxes/sessions/ses1/stop":
 		s.Lock()
 		s.stopped = append(s.stopped, p)
 		s.Unlock()
 		say(200, `{}`)
+	case "POST /sandboxes":
+		if r.Header.Get("Authorization") != "Bearer day-key" || !strings.Contains(string(b), `"lifecycle_policy"`) {
+			s.t.Errorf("a wrong daytona create: %s %v", b, r.Header)
+		}
+		say(202, `{"id":"day1","status":"pending","toolbox_proxy_url":"http://`+r.Host+`/toolbox"}`)
+	case "GET /sandboxes/day1":
+		if r.Header.Get("Authorization") != "Bearer day-key" || r.URL.Query().Get("wait") != "running" {
+			s.t.Errorf("a wrong daytona wait: %s %v", r.URL.RawQuery, r.Header)
+		}
+		say(200, `{"id":"day1","status":"running","toolbox_proxy_url":"http://`+r.Host+`/toolbox"}`)
+	case "POST /toolbox/day1/processes":
+		var m struct {
+			Kind         string
+			ShellCommand string
+			Env          map[string]string
+		}
+		if r.Header.Get("Authorization") != "Bearer day-key" || json.Unmarshal(b, &m) != nil || m.Kind != "exec" || m.ShellCommand == "" {
+			s.t.Errorf("a wrong daytona exec: %s %v", b, r.Header)
+		}
+		s.boot(m.Env)
+		say(201, `{"id":"proc1"}`)
 	case "POST /v3/sandboxes":
 		if r.Header.Get("Authorization") != "Bearer v-token" || r.URL.Query().Get("teamId") != "team1" || !strings.Contains(string(b), `"projectId":"prj"`) {
 			s.t.Errorf("a wrong request: %s", b)
@@ -469,15 +494,121 @@ func (s *sandboxes) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+type fakeModal struct {
+	pb.ModalClientClient
+	s   *sandboxes
+	env map[string]string
+}
+
+func (m *fakeModal) EnvironmentGetOrCreate(ctx context.Context, in *pb.EnvironmentGetOrCreateRequest, _ ...grpc.CallOption) (*pb.EnvironmentGetOrCreateResponse, error) {
+	return pb.EnvironmentGetOrCreateResponse_builder{
+		EnvironmentId: "en-1",
+		Metadata:      pb.EnvironmentMetadata_builder{Name: "main"}.Build(),
+	}.Build(), nil
+}
+
+func (m *fakeModal) AppGetOrCreate(ctx context.Context, in *pb.AppGetOrCreateRequest, _ ...grpc.CallOption) (*pb.AppGetOrCreateResponse, error) {
+	if in.GetAppName() != "merganser-ci" {
+		m.s.t.Errorf("unexpected modal app %q", in.GetAppName())
+	}
+	return pb.AppGetOrCreateResponse_builder{AppId: "ap-1"}.Build(), nil
+}
+
+func (m *fakeModal) ImageGetOrCreate(ctx context.Context, in *pb.ImageGetOrCreateRequest, _ ...grpc.CallOption) (*pb.ImageGetOrCreateResponse, error) {
+	return pb.ImageGetOrCreateResponse_builder{
+		ImageId: "im-1",
+		Result:  pb.GenericResult_builder{Status: pb.GenericResult_GENERIC_STATUS_SUCCESS}.Build(),
+	}.Build(), nil
+}
+
+func (m *fakeModal) SecretGetOrCreate(ctx context.Context, in *pb.SecretGetOrCreateRequest, _ ...grpc.CallOption) (*pb.SecretGetOrCreateResponse, error) {
+	m.s.Lock()
+	m.env = in.GetEnvDict()
+	m.s.Unlock()
+	return pb.SecretGetOrCreateResponse_builder{SecretId: "st-1"}.Build(), nil
+}
+
+func (m *fakeModal) SandboxCreate(ctx context.Context, in *pb.SandboxCreateRequest, _ ...grpc.CallOption) (*pb.SandboxCreateResponse, error) {
+	def := in.GetDefinition()
+	if in.GetAppId() != "ap-1" || def.GetImageId() != "im-1" || len(def.GetEntrypointArgs()) < 3 || def.GetEntrypointArgs()[0] != "/bin/sh" {
+		m.s.t.Errorf("unexpected modal sandbox create: app=%q img=%q args=%v", in.GetAppId(), def.GetImageId(), def.GetEntrypointArgs())
+	}
+	m.s.Lock()
+	env := m.env
+	m.s.Unlock()
+	m.s.boot(env)
+	return pb.SandboxCreateResponse_builder{SandboxId: "sb-1"}.Build(), nil
+}
+
+func (m *fakeModal) SandboxCreateV2(ctx context.Context, in *pb.SandboxCreateV2Request, _ ...grpc.CallOption) (*pb.SandboxCreateV2Response, error) {
+	def := in.GetDefinition()
+	if in.GetAppId() != "ap-1" || def.GetImageId() != "im-1" || len(def.GetEntrypointArgs()) < 3 || def.GetEntrypointArgs()[0] != "/bin/sh" {
+		m.s.t.Errorf("unexpected modal sandbox create v2: app=%q img=%q args=%v", in.GetAppId(), def.GetImageId(), def.GetEntrypointArgs())
+	}
+	env := map[string]string{}
+	for _, src := range in.GetSecretSources() {
+		for k, v := range src.GetEnv().GetContents() {
+			env[k] = v
+		}
+	}
+	m.s.boot(env)
+	return pb.SandboxCreateV2Response_builder{SandboxId: "sb-1", TaskId: "ta-1"}.Build(), nil
+}
+
+func (m *fakeModal) SandboxGetTaskId(ctx context.Context, in *pb.SandboxGetTaskIdRequest, _ ...grpc.CallOption) (*pb.SandboxGetTaskIdResponse, error) {
+	id := "ta-1"
+	return pb.SandboxGetTaskIdResponse_builder{TaskId: &id}.Build(), nil
+}
+
+func (m *fakeModal) SandboxGetTaskIdV2(ctx context.Context, in *pb.SandboxGetTaskIdRequest, opts ...grpc.CallOption) (*pb.SandboxGetTaskIdResponse, error) {
+	return m.SandboxGetTaskId(ctx, in, opts...)
+}
+
+func (m *fakeModal) SandboxTagsSet(ctx context.Context, in *pb.SandboxTagsSetRequest, _ ...grpc.CallOption) (*emptypb.Empty, error) {
+	return &emptypb.Empty{}, nil
+}
+
+func (m *fakeModal) SandboxTagsSetV2(ctx context.Context, in *pb.SandboxTagsSetRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	return m.SandboxTagsSet(ctx, in, opts...)
+}
+
+func (m *fakeModal) SandboxTerminate(ctx context.Context, in *pb.SandboxTerminateRequest, _ ...grpc.CallOption) (*pb.SandboxTerminateResponse, error) {
+	m.s.Lock()
+	m.s.stopped = append(m.s.stopped, "modal:"+in.GetSandboxId())
+	m.s.Unlock()
+	return &pb.SandboxTerminateResponse{}, nil
+}
+
+func (m *fakeModal) SandboxTerminateV2(ctx context.Context, in *pb.SandboxTerminateRequest, opts ...grpc.CallOption) (*pb.SandboxTerminateResponse, error) {
+	return m.SandboxTerminate(ctx, in, opts...)
+}
+
 func TestSandboxes(t *testing.T) {
-	for _, kind := range []string{"e2b", "vercel"} {
+	for _, kind := range []string{"e2b", "vercel", "daytona", "modal"} {
 		t.Run(kind, func(t *testing.T) {
 			s := &sandboxes{t: t}
 			h := httptest.NewServer(s)
 			defer h.Close()
+			if kind == "modal" {
+				orig := ci.NewModalClient
+				t.Cleanup(func() { ci.NewModalClient = orig })
+				fm := &fakeModal{s: s}
+				ci.NewModalClient = func(x config.CI) (*modal.Client, error) {
+					if x.ModalTokenID != "ak-1" || x.ModalTokenSecret != "as-1" {
+						t.Errorf("unexpected modal credentials %q %q", x.ModalTokenID, x.ModalTokenSecret)
+					}
+					return modal.NewClientWithOptions(&modal.ClientParams{
+						TokenID:            x.ModalTokenID,
+						TokenSecret:        x.ModalTokenSecret,
+						ControlPlaneClient: fm,
+					})
+				}
+			}
 			f := plant(t, func(c *config.Config) {
 				c.CI.Runner, c.CI.E2BKey, c.CI.E2BURL = kind, "e2b-key", h.URL
 				c.CI.VercelToken, c.CI.VercelTeam, c.CI.VercelProject, c.CI.VercelURL = "v-token", "team1", "prj", h.URL
+				c.CI.DaytonaKey, c.CI.DaytonaURL = "day-key", h.URL
+				c.CI.ModalTokenID, c.CI.ModalTokenSecret = "ak-1", "as-1"
 			})
 			r := f.repo("box", "", "README.md", "in a box", ".forge/workflows/a.yml", small)
 			run := f.run(r, 1, "success")

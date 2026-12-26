@@ -20,8 +20,10 @@ import (
 
 	"github.com/itzmetanjim/merganser/internal/ci/flow"
 	"github.com/itzmetanjim/merganser/internal/ci/runner"
+	"github.com/itzmetanjim/merganser/internal/config"
 	"github.com/itzmetanjim/merganser/internal/core"
 	"github.com/itzmetanjim/merganser/internal/db"
+	modal "github.com/modal-labs/modal-client/go"
 )
 
 // provider starts a machine for one job. The machine then runs this program
@@ -38,6 +40,10 @@ func (c *CI) provider() provider {
 		return e2b{}
 	case "vercel":
 		return vercel{}
+	case "modal":
+		return modalProvider{}
+	case "daytona":
+		return daytona{}
 	case "command":
 		return program{}
 	}
@@ -399,6 +405,155 @@ func (v vercel) start(ctx context.Context, c *CI, j *core.Job, token string) (st
 
 func (v vercel) stop(ctx context.Context, c *CI, id string) error {
 	err := v.ask(ctx, c, "POST", "/v2/sandboxes/sessions/"+url.PathEscape(id)+"/stop", M{}, nil)
+	if err != nil && (strings.Contains(err.Error(), "404") || strings.Contains(err.Error(), "410")) {
+		return nil
+	}
+	return err
+}
+
+// NewModalClient constructs the Modal SDK client for a CI configuration.
+// Tests replace it to inject a client backed by a mock control plane.
+var NewModalClient = func(x config.CI) (*modal.Client, error) {
+	return modal.NewClientWithOptions(&modal.ClientParams{
+		TokenID:     x.ModalTokenID,
+		TokenSecret: x.ModalTokenSecret,
+		Environment: x.ModalEnvironment,
+	})
+}
+
+// modalProvider runs jobs in sandboxes at Modal.
+type modalProvider struct{}
+
+func (modalProvider) start(ctx context.Context, c *CI, j *core.Job, token string) (string, error) {
+	x := c.S.Cfg.CI
+	if x.ModalTokenID == "" || x.ModalTokenSecret == "" {
+		return "", errors.New("ci.modal_token_id and ci.modal_token_secret have to be set")
+	}
+	mc, err := NewModalClient(x)
+	if err != nil {
+		return "", err
+	}
+	defer mc.Close()
+	app, err := mc.Apps.FromName(ctx, or(x.ModalApp, "merganser-ci"), &modal.AppFromNameParams{CreateIfMissing: true})
+	if err != nil {
+		return "", err
+	}
+	img := mc.Images.FromRegistry(or(x.ModalImage, or(x.Image, "ghcr.io/catthehacker/ubuntu:act-24.04")), nil)
+	timeout := min(time.Duration(c.minutesOf(j)*60+120)*time.Second, 24*time.Hour)
+	sb, err := mc.Sandboxes.Create(ctx, app, img, &modal.SandboxCreateParams{
+		Command: []string{"/bin/sh", "-c", boot},
+		Env:     c.bootEnv(token),
+		Workdir: "/tmp",
+		Timeout: timeout,
+		Tags:    map[string]string{"job": fmt.Sprint(j.ID)},
+	})
+	if err != nil {
+		return "", err
+	}
+	_ = sb.Detach()
+	return sb.SandboxID, nil
+}
+
+func (modalProvider) stop(ctx context.Context, c *CI, id string) error {
+	x := c.S.Cfg.CI
+	if x.ModalTokenID == "" || x.ModalTokenSecret == "" {
+		return nil
+	}
+	mc, err := NewModalClient(x)
+	if err != nil {
+		return err
+	}
+	defer mc.Close()
+	sb, err := mc.Sandboxes.FromID(ctx, id, nil)
+	if err != nil {
+		var nf modal.NotFoundError
+		if errors.As(err, &nf) {
+			return nil
+		}
+		return err
+	}
+	_, err = sb.Terminate(ctx, nil)
+	var nf modal.NotFoundError
+	if errors.As(err, &nf) {
+		return nil
+	}
+	return err
+}
+
+// daytona runs jobs in sandboxes at Daytona.
+type daytona struct{}
+
+func (daytona) start(ctx context.Context, c *CI, j *core.Job, token string) (string, error) {
+	x := c.S.Cfg.CI
+	if x.DaytonaKey == "" {
+		return "", errors.New("ci.daytona_api_key isn't set")
+	}
+	base := strings.TrimSuffix(or(x.DaytonaURL, "https://api.daytona.com"), "/")
+	head := map[string]string{"Authorization": "Bearer " + x.DaytonaKey}
+	env := c.bootEnv(token)
+	req := M{
+		"env":              env,
+		"labels":           M{"job": fmt.Sprint(j.ID)},
+		"lifecycle_policy": M{"timeout_seconds": min(c.minutesOf(j)*60+120, 86400), "on_timeout": "delete"},
+		"wait_seconds":     60,
+	}
+	if x.DaytonaImage != "" {
+		req["image"] = x.DaytonaImage
+	}
+	if x.DaytonaRegion != "" {
+		req["region_id"] = x.DaytonaRegion
+	}
+	var s struct {
+		ID              string `json:"id"`
+		Status          string `json:"status"`
+		Error           string `json:"error"`
+		ToolboxProxyURL string `json:"toolbox_proxy_url"`
+	}
+	if err := ask(ctx, "POST", base+"/sandboxes", head, req, &s); err != nil {
+		return "", err
+	}
+	fail := func(err error) (string, error) {
+		daytona{}.stop(context.WithoutCancel(ctx), c, s.ID)
+		return "", err
+	}
+	for range 5 {
+		if s.Status == "" || s.Status == "running" {
+			break
+		}
+		if s.Status == "error" || s.Status == "destroying" || s.Status == "destroyed" {
+			return fail(fmt.Errorf("daytona sandbox %s entered %s: %s", s.ID, s.Status, s.Error))
+		}
+		var cur struct {
+			Status          string `json:"status"`
+			Error           string `json:"error"`
+			ToolboxProxyURL string `json:"toolbox_proxy_url"`
+		}
+		if err := ask(ctx, "GET", base+"/sandboxes/"+url.PathEscape(s.ID)+"?wait=running&timeout_ms=60000", head, nil, &cur); err != nil {
+			return fail(err)
+		}
+		s.Status, s.Error = cur.Status, cur.Error
+		if cur.ToolboxProxyURL != "" {
+			s.ToolboxProxyURL = cur.ToolboxProxyURL
+		}
+	}
+	if s.Status != "" && s.Status != "running" {
+		return fail(fmt.Errorf("daytona sandbox %s didn't reach running (status %s)", s.ID, s.Status))
+	}
+	proxy := strings.TrimSuffix(or(s.ToolboxProxyURL, base), "/")
+	procURL := proxy + "/" + url.PathEscape(s.ID) + "/processes"
+	if strings.HasSuffix(proxy, "/"+s.ID) {
+		procURL = proxy + "/processes"
+	}
+	if err := ask(ctx, "POST", procURL, head, M{"kind": "exec", "shellCommand": boot, "cwd": "/tmp", "env": env}, nil); err != nil {
+		return fail(err)
+	}
+	return s.ID, nil
+}
+
+func (daytona) stop(ctx context.Context, c *CI, id string) error {
+	x := c.S.Cfg.CI
+	base := strings.TrimSuffix(or(x.DaytonaURL, "https://api.daytona.com"), "/")
+	err := ask(ctx, "DELETE", base+"/sandboxes/"+url.PathEscape(id), map[string]string{"Authorization": "Bearer " + x.DaytonaKey}, nil, nil)
 	if err != nil && (strings.Contains(err.Error(), "404") || strings.Contains(err.Error(), "410")) {
 		return nil
 	}

@@ -161,25 +161,34 @@ func (c Components) Names() []string {
 // CI sets how jobs run.
 type CI struct {
 	// Runner is where jobs go when nobody registered a runner for their
-	// labels: none, host, docker, e2b, vercel or command.
-	Runner         string   `toml:"runner"`
-	URL            string   `toml:"url"`         // address of this server for jobs, if it isn't the public one
-	Labels         []string `toml:"labels"`      // labels the built-in runner answers to
-	Capacity       int      `toml:"capacity"`    // jobs at once on the built-in runner
-	Image          string   `toml:"image"`       // container image for docker
-	ActionsURL     string   `toml:"actions_url"` // where "uses: owner/name" is looked up when it isn't here
-	JobMinutes     int      `toml:"job_minutes"`
-	LogDays        int      `toml:"log_days"`
-	ArtifactDays   int      `toml:"artifact_days"`
-	CacheMegabytes int      `toml:"cache_megabytes"` // per repository
-	E2BKey         string   `toml:"e2b_api_key"`
-	E2BTemplate    string   `toml:"e2b_template"`
-	E2BURL         string   `toml:"e2b_url"`
-	VercelToken    string   `toml:"vercel_token"`
-	VercelTeam     string   `toml:"vercel_team"`
-	VercelProject  string   `toml:"vercel_project"`
-	VercelURL      string   `toml:"vercel_url"`
-	Command        []string `toml:"command"` // started with RUNNER_URL and RUNNER_TOKEN set
+	// labels: none, host, docker, e2b, vercel, modal, daytona or command.
+	Runner           string   `toml:"runner"`
+	URL              string   `toml:"url"`         // address of this server for jobs, if it isn't the public one
+	Labels           []string `toml:"labels"`      // labels the built-in runner answers to
+	Capacity         int      `toml:"capacity"`    // jobs at once on the built-in runner
+	Image            string   `toml:"image"`       // container image for docker
+	ActionsURL       string   `toml:"actions_url"` // where "uses: owner/name" is looked up when it isn't here
+	JobMinutes       int      `toml:"job_minutes"`
+	LogDays          int      `toml:"log_days"`
+	ArtifactDays     int      `toml:"artifact_days"`
+	CacheMegabytes   int      `toml:"cache_megabytes"` // per repository
+	E2BKey           string   `toml:"e2b_api_key"`
+	E2BTemplate      string   `toml:"e2b_template"`
+	E2BURL           string   `toml:"e2b_url"`
+	VercelToken      string   `toml:"vercel_token"`
+	VercelTeam       string   `toml:"vercel_team"`
+	VercelProject    string   `toml:"vercel_project"`
+	VercelURL        string   `toml:"vercel_url"`
+	ModalTokenID     string   `toml:"modal_token_id"`
+	ModalTokenSecret string   `toml:"modal_token_secret"`
+	ModalApp         string   `toml:"modal_app"`
+	ModalImage       string   `toml:"modal_image"`
+	ModalEnvironment string   `toml:"modal_environment"`
+	DaytonaKey       string   `toml:"daytona_api_key"`
+	DaytonaImage     string   `toml:"daytona_image"`
+	DaytonaRegion    string   `toml:"daytona_region"`
+	DaytonaURL       string   `toml:"daytona_url"`
+	Command          []string `toml:"command"` // started with RUNNER_URL and RUNNER_TOKEN set
 }
 
 // Packages switches the registries one by one.
@@ -274,7 +283,7 @@ func Default() *Config {
 	// a decision.
 	c.Components.Federation = false
 	c.Components.OIDCLogin = false
-	c.CI = CI{Runner: "none", Labels: []string{"ubuntu-latest", "self-hosted", "linux"}, Capacity: 2, Image: "ghcr.io/catthehacker/ubuntu:act-24.04", ActionsURL: "https://github.com", JobMinutes: 360, LogDays: 90, ArtifactDays: 90, CacheMegabytes: 10240, E2BTemplate: "base", E2BURL: "https://api.e2b.app", VercelURL: "https://api.vercel.com"}
+	c.CI = CI{Runner: "none", Labels: []string{"ubuntu-latest", "self-hosted", "linux"}, Capacity: 2, Image: "ghcr.io/catthehacker/ubuntu:act-24.04", ActionsURL: "https://github.com", JobMinutes: 360, LogDays: 90, ArtifactDays: 90, CacheMegabytes: 10240, E2BTemplate: "base", E2BURL: "https://api.e2b.app", VercelURL: "https://api.vercel.com", ModalApp: "merganser-ci", DaytonaURL: "https://api.daytona.com"}
 	c.Dependencies.Database = "https://api.osv.dev"
 	c.Packages = Packages{true, true, true, true, true, true, true, true, true}
 	c.Federation.Mode = "allow"
@@ -395,9 +404,9 @@ func (c *Config) finish() error {
 		return fmt.Errorf("accounts.registration must be open, approval, invite or closed, not %q", c.Accounts.Registration)
 	}
 	switch c.CI.Runner {
-	case "none", "host", "docker", "e2b", "vercel", "command":
+	case "none", "host", "docker", "e2b", "vercel", "modal", "daytona", "command":
 	default:
-		return fmt.Errorf("ci.runner must be none, host, docker, e2b, vercel or command, not %q", c.CI.Runner)
+		return fmt.Errorf("ci.runner must be none, host, docker, e2b, vercel, modal, daytona or command, not %q", c.CI.Runner)
 	}
 	if c.Federation.Mode != "open" && c.Federation.Mode != "allow" {
 		return fmt.Errorf("federation.mode must be open or allow, not %q", c.Federation.Mode)

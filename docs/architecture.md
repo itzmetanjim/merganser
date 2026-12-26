@@ -9,7 +9,7 @@
  merg, gh ──┘   (all the rules)     └─ job queue (in the database)
                      │
               events ├─ webhooks, notifications, feed
-                     ├─ CI ── runners: this machine, containers, E2B, Vercel
+                     ├─ CI ── runners: this machine, containers, E2B, Vercel, Modal, Daytona
                      ├─ sites, packages, scanning
                      ├─ federation ── other instances
                      └─ reviews ── an outside coding agent, if switched on
@@ -50,7 +50,7 @@ handlers and background jobs. Off means they aren't registered at all, so an
 instance that doesn't use CI doesn't pay for it.
 
 **External services are adapters.** Blobs go to a directory or an S3 bucket.
-CI jobs run on this machine, in containers, or in an E2B or Vercel sandbox. In
+CI jobs run on this machine, in containers, or in an E2B, Vercel, Modal or Daytona sandbox. In
 a sandbox the same runner program is started for one job and calls home, so
 every place runs jobs the same way.
 

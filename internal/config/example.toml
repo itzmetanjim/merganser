@@ -93,6 +93,8 @@ import = true
 #   docker   a container per job on this machine
 #   e2b      a sandbox at e2b.dev, or your own E2B server
 #   vercel   a sandbox at Vercel
+#   modal    a sandbox at Modal
+#   daytona  a sandbox at Daytona
 #   command  a program of yours that starts a runner somewhere
 runner = "none"
 url = ""                           # how jobs reach this server, if not by its public address
@@ -111,6 +113,15 @@ vercel_token = ""
 vercel_team = ""
 vercel_project = ""
 vercel_url = "https://api.vercel.com"
+modal_token_id = ""
+modal_token_secret = ""
+modal_app = "merganser-ci"
+modal_image = ""                   # defaults to ci.image
+modal_environment = ""
+daytona_api_key = ""
+daytona_image = ""                 # empty uses Daytona's default image
+daytona_region = ""
+daytona_url = "https://api.daytona.com"
 command = []                       # started with RUNNER_URL and RUNNER_TOKEN set
 
 [packages]

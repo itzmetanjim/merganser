@@ -21,6 +21,8 @@ is, it goes to what `[ci] runner` names:
 | `docker` | One container for each job, with the image of `[ci] image`, on the server |
 | `e2b` | A sandbox at e2b.dev, or at your own E2B server. Needs `e2b_api_key` |
 | `vercel` | A sandbox at Vercel. Needs `vercel_token`, `vercel_team` and `vercel_project` |
+| `modal` | A sandbox at Modal. Needs `modal_token_id` and `modal_token_secret` |
+| `daytona` | A sandbox at Daytona. Needs `daytona_api_key` |
 | `command` | Your own program, started with `RUNNER_URL` and `RUNNER_TOKEN` set. It has to start `merganser runner --once` somewhere |
 
 `[ci] labels` says which `runs-on` this place serves, and `capacity` how many jobs
@@ -82,5 +84,5 @@ merg run local test.yml --job unit
 
 Runners for macOS and Windows exist only as far as you register one there, and
 nobody has tried that. There are no larger hosted machines, and no artifact
-attestations. The two sandbox services were tested against stand-ins that behave
-as their documentation says, not with an account.
+attestations. The sandbox services were tested against stand-ins that behave
+as their documentation says, not with a live account.
