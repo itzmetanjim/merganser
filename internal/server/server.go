@@ -15,6 +15,7 @@ import (
 	"github.com/itzmetanjim/merganser/internal/ci"
 	"github.com/itzmetanjim/merganser/internal/config"
 	"github.com/itzmetanjim/merganser/internal/core"
+	"github.com/itzmetanjim/merganser/internal/fed"
 	"github.com/itzmetanjim/merganser/internal/graphql"
 	"github.com/itzmetanjim/merganser/internal/registry"
 	"github.com/itzmetanjim/merganser/internal/sites"
@@ -35,6 +36,7 @@ type Server struct {
 	Sites    *sites.Sites
 	Packages *registry.Registry
 	Supply   *supply.Supply
+	Fed      *fed.Fed
 
 	gql   http.Handler
 	paths []mount
@@ -88,6 +90,15 @@ func New(c *config.Config, log *slog.Logger) (*Server, error) {
 	}
 	if c.Components.Dependencies || c.Components.CodeScanning {
 		x.Supply = supply.New(s, x.API, x.Web)
+	}
+	if c.Components.Federation {
+		if x.Fed, err = fed.New(s, x.Web); err != nil {
+			s.Close()
+			return nil, err
+		}
+		for _, p := range []string{"/_fed", "/.well-known/webfinger", "/.well-known/nodeinfo", "/nodeinfo"} {
+			x.Mount(p, x.Fed)
+		}
 	}
 	if c.Components.Pages {
 		x.Sites = sites.New(s, x.API, x.Web)
@@ -197,6 +208,12 @@ func (x *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for _, m := range x.paths {
 		if _, ok := below(p, m.prefix); ok {
 			m.h.ServeHTTP(w, r)
+			return
+		}
+	}
+	if x.Fed != nil {
+		if h := x.Fed.Page(r); h != nil {
+			h.ServeHTTP(w, r)
 			return
 		}
 	}

@@ -57,6 +57,7 @@
 {{if not (.P.Off "projects")}}<a href="/{{.P.User.Login}}?tab=projects">{{icon "table"}} Your projects</a>{{end}}
 <a href="/{{.P.User.Login}}?tab=stars">{{icon "star"}} Your stars</a>
 {{if not (.P.Off "snippets")}}<a href="/gist/by/{{.P.User.Login}}">{{icon "code"}} Your snippets</a>{{end}}
+{{if not (.P.Off "federation")}}<a href="/remote">{{icon "network"}} Other servers{{with .P.Elsewhere}} <b class="n">{{num .}}</b>{{end}}</a>{{end}}
 <hr><a href="/settings/profile">{{icon "gear"}} Settings</a>
 {{if .P.User.Admin}}<a href="/admin">{{icon "server"}} Run this instance</a>{{end}}
 <a href="/help">{{icon "help"}} Help</a>
@@ -86,6 +87,7 @@
 <a class="btn small" href="{{.P.Path "/stargazers"}}">{{icon "star"}} Stars<span class="n">{{num $r.Stars}}</span></a>
 {{end}}
 </div></div>
+{{with .P.FarSource}}<p class="fork-of">{{icon "globe"}} copied from <a href="{{index . 1}}">{{index . 0}}</a>{{if $.P.Can "write"}}. <a href="{{$.P.Path "/offer"}}">Offer changes to them</a>{{end}}</p>{{end}}
 {{with .P.ForkSource}}<p class="fork-of">{{icon "fork"}} forked from <a href="/{{.Full}}">{{.Full}}</a></p>{{end}}
 {{if $r.Template}}{{if .P.User}}<p class="fork-of">{{icon "copy"}} <a href="{{.P.Path "/generate"}}">Use this template</a> for a new repository</p>{{end}}{{end}}
 {{if $r.Archived}}<p class="note warn">{{icon "archive"}} This repository was archived. It can be read but not changed.</p>{{end}}

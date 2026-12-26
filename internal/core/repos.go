@@ -879,6 +879,9 @@ func (a *Service) SetCollaborator(ctx context.Context, r *Repo, u *User, l Level
 	if err := a.Need(ctx, r, Admin, "administration"); err != nil {
 		return nil, err
 	}
+	if u.Remote() {
+		return nil, errFar
+	}
 	if u.ID == r.OwnerID || u.Kind == KindOrg {
 		return nil, Invalid("Repository", "user", "invalid", "Repository owner cannot be a collaborator")
 	}

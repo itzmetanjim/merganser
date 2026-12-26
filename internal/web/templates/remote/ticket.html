@@ -1,0 +1,5 @@
+{{define "main"}}{{$x := .}}{{$p := .P}}{{template "far-head" .}}
+<h1 class="mb">{{.Head}} <span class="muted">{{with .Number}}#{{.}}{{end}}</span></h1>
+<div class="issue-sub">{{if .Open}}<span class="state">{{icon (or (and .Pull "pull") "circle-dot")}} Open</span>{{else}}<span class="state done">{{icon "circle-check"}} Closed</span>{{end}}<span>{{if .Pull}}Pull request{{else}}Issue{{end}} in <a href="{{call .At .HomeURI}}">{{.Home}}</a></span></div>
+<div class="talk">{{template "far-said" (dict "S" .First "At" .At "URI" .URI)}}{{range .Talk}}{{template "far-said" (dict "S" . "At" $x.At "URI" $x.URI)}}{{end}}{{range .Wait}}{{template "far-said" (dict "S" . "At" $x.At "URI" $x.URI "Wait" true)}}{{end}}
+<div class="said">{{avatar $p.User 40}}<form class="form" method="post" action="/remote/do"><input type="hidden" name="uri" value="{{.URI}}">{{template "composer" (dict "Rows" 6 "Need" true)}}<div class="row apart"><small class="muted">It is sent to {{.Host}}, where everybody can read it.</small><button class="btn main" name="do" value="say">Comment</button></div></form></div></div>{{end}}

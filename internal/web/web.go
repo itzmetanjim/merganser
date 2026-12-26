@@ -46,6 +46,12 @@ type Web struct {
 	tabs   []Tab
 	hooks  hooks
 
+	// FarNews counts what is new for somebody on other servers, and FarRepo
+	// names the repository there that one here was copied from. Federation sets
+	// them.
+	FarNews func(p *Page) int64
+	FarRepo func(p *Page) (name, to string)
+
 	// profileTab holds the tabs of accounts that components add.
 	profileTab map[string]func(p *Page, u *core.User) (template.HTML, error)
 }
@@ -572,7 +578,26 @@ func (p *Page) Now() int64 { return time.Now().Unix() }
 func (p *Page) Took() string { return time.Since(p.Begin).Round(time.Millisecond).String() }
 
 // Unread counts the notifications.
-func (p *Page) Unread() int64 { return p.S.Unread(p.Ctx) }
+func (p *Page) Unread() int64 { return p.S.Unread(p.Ctx) + p.Elsewhere() }
+
+// Elsewhere counts the news from other servers.
+func (p *Page) Elsewhere() int64 {
+	if p.FarNews == nil || p.User == nil {
+		return 0
+	}
+	return memo(p, "elsewhere", func() int64 { return p.FarNews(p) })
+}
+
+// FarSource names the repository on another server that this is a copy of.
+func (p *Page) FarSource() []string {
+	if p.FarRepo == nil {
+		return nil
+	}
+	if n, to := p.FarRepo(p); n != "" {
+		return []string{n, to}
+	}
+	return nil
+}
 
 // Here reports whether the address starts with a path.
 func (p *Page) Here(path string) bool {

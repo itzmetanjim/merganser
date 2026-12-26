@@ -88,6 +88,9 @@ func (a *Service) Orgs(ctx context.Context, userID int64) ([]*User, error) {
 // SetMember adds a person or changes their role. New people get an invitation
 // unless direct is set.
 func (a *Service) SetMember(ctx context.Context, org, u *User, role string, direct bool) (*OrgMember, error) {
+	if u.Remote() {
+		return nil, errFar
+	}
 	if err := a.NeedOrg(ctx, org, "admin", true); err != nil {
 		return nil, err
 	}
@@ -347,6 +350,9 @@ func (a *Service) needTeam(ctx context.Context, org *User, t *Team) error {
 
 // SetTeamMember adds a person to a team or changes their role in it.
 func (a *Service) SetTeamMember(ctx context.Context, org *User, t *Team, u *User, role string) error {
+	if u.Remote() {
+		return errFar
+	}
 	if err := a.needTeam(ctx, org, t); err != nil {
 		return err
 	}

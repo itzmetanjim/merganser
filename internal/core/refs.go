@@ -49,6 +49,19 @@ func FindRefs(s string) []IssueRef {
 	return out
 }
 
+var reFar = regexp.MustCompile(`(?:^|[^A-Za-z0-9_/@.` + "`" + `-])@([A-Za-z0-9_][A-Za-z0-9_.-]*@[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::[0-9]+)?)`)
+
+// FindFar lists the accounts on other servers that a text calls.
+func FindFar(s string) []string {
+	var out []string
+	for _, m := range reFar.FindAllStringSubmatch(reCode.ReplaceAllString(s, "\x01"), -1) {
+		if n := lower(m[1]); !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 // FindMentions finds the people and teams that text calls.
 func FindMentions(s string) []string {
 	s = reCode.ReplaceAllString(s, "\x01")
@@ -59,8 +72,12 @@ func FindMentions(s string) []string {
 		}
 	}
 	var out []string
-	for _, m := range reMention.FindAllStringSubmatch(strings.Join(lines, "\n"), -1) {
-		if n := lower(m[1]); !slices.Contains(out, n) {
+	s = strings.Join(lines, "\n")
+	for _, m := range reMention.FindAllStringSubmatchIndex(s, -1) {
+		if strings.HasPrefix(s[m[1]:], "@") {
+			continue // somebody on another server
+		}
+		if n := lower(s[m[2]:m[3]]); !slices.Contains(out, n) {
 			out = append(out, n)
 		}
 	}

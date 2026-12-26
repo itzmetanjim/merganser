@@ -123,18 +123,6 @@ func (a *Service) SetMirror(ctx context.Context, r *Repo, m *Mirror, user, passw
 	return a.Later(ctx, "mirror", fmt.Sprint(r.ID), r.ID, 0)
 }
 
-// RemoteAuth gives git the credentials for another host without showing them
-// to other processes.
-func RemoteAuth(user, password string) []string {
-	if password == "" {
-		return nil
-	}
-	if user == "" {
-		user = "x-access-token"
-	}
-	return []string{"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.extraHeader", "GIT_CONFIG_VALUE_0=Authorization: Basic " + b64(user+":"+password)}
-}
-
 func (a *Service) mirrorTask(ctx context.Context, t *Task) error {
 	var id int64
 	json.Unmarshal([]byte(t.Payload), &id)
@@ -155,32 +143,43 @@ func (a *Service) mirrorTask(ctx context.Context, t *Task) error {
 }
 
 func (a *Service) runMirror(ctx context.Context, r *Repo, m *Mirror) error {
-	u, err := url.Parse(m.URL)
-	if err != nil {
-		return err
-	}
-	if err := a.CheckAddress(ctx, u); err != nil {
-		return err
-	}
-	var env []string
+	user, pass := "", ""
 	if m.Secret != "" {
 		s, err := a.Unseal(m.Secret)
 		if err != nil {
 			return err
 		}
-		user, pass := cut(s, ":")
-		env = RemoteAuth(user, pass)
+		user, pass = cut(s, ":")
 	}
-	g := a.Git(r)
 	if m.Push {
-		_, err := g.RunIn(ctx, nil, env, "push", "--prune", m.URL, "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*")
+		to, err := a.Reach(ctx, m.URL, user, pass, false)
+		if err != nil {
+			return err
+		}
+		_, err = a.Git(r).RunIn(ctx, nil, to.Env, "push", "--prune", "--", to.URL, "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*")
 		return err
 	}
+	return a.CopyFrom(ctx, r, m.URL, user, pass)
+}
+
+// CopyFrom makes the branches and tags of a repository the same as those of
+// one on another server.
+func (a *Service) CopyFrom(ctx context.Context, r *Repo, address, user, pass string) error {
+	from, err := a.Reach(ctx, address, user, pass, false)
+	if err != nil {
+		return err
+	}
+	return a.CopyRemote(ctx, r, from)
+}
+
+// CopyRemote is CopyFrom for an address that was checked already.
+func (a *Service) CopyRemote(ctx context.Context, r *Repo, from *Remote) error {
+	g := a.Git(r)
 	before, err := g.RefMap(ctx, "refs/heads/", "refs/tags/")
 	if err != nil {
 		return err
 	}
-	if _, err := g.RunIn(ctx, nil, env, "fetch", "--quiet", "--prune", "--no-tags", "--no-write-fetch-head", "--update-head-ok", "--", m.URL, "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"); err != nil {
+	if _, err := g.RunIn(ctx, nil, from.Env, "fetch", "--quiet", "--prune", "--no-tags", "--no-write-fetch-head", "--update-head-ok", "--", from.URL, "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"); err != nil {
 		return err
 	}
 	after, err := g.RefMap(ctx, "refs/heads/", "refs/tags/")

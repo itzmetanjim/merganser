@@ -28,7 +28,7 @@ import (
 var reserved = strings.Fields(`about account admin api apps archive assets avatars blog code collections contact copilot customer-stories dashboard
 developer discover discussions docs events explore features federation files followers following forks gist gists graphql healthz help home hooks
 inbox integrations invitations issues join journal labels login logout marketplace me members merge-queue milestones mirrors network new nodeinfo
-notifications oauth open-source org organizations orgs packages pages passkeys password privacy projects pulls raw recover register repositories
+notifications oauth open-source org organizations orgs packages pages passkeys password privacy projects pulls raw recover register remote repositories
 readme releases search security session sessions settings setup signup snippets sponsors stars static status support team teams terms topics
 trending uploads user users v2 watching well-known wiki workflows`)
 
@@ -647,6 +647,7 @@ func (a *Service) Follow(ctx context.Context, target *User, on bool) error {
 	}
 	if !on {
 		_, err := a.DB.Exec(ctx, "DELETE FROM follows WHERE user_id=? AND target_id=?", u.ID, target.ID)
+		a.Emit(ctx, &Event{Name: "follow", Action: "deleted", User: target, Sender: u, Quiet: true})
 		return err
 	}
 	if u.ID == target.ID || a.Blocked(ctx, target.ID, u.ID) {

@@ -1,0 +1,7 @@
+{{define "main"}}{{$x := .}}{{$p := .P}}<div class="cols"><div class="stack"><h1>Offer changes to another server</h1>
+<form class="card pad form" method="post" action="{{$p.Path "/offer"}}">
+<div class="many"><label class="field"><span>Branch here</span><select name="branch">{{range .Branches}}<option{{if eq .Short $x.Branch}} selected{{end}}>{{.Short}}</option>{{end}}</select></label>{{template "field" (dict "Name" "base" "Label" "Branch there" "Value" .Base "Hint" "Their default branch")}}</div>
+{{template "field" (dict "Name" "to" "Label" "Repository there" "Value" .To "Hint" "https://git.example.org/mira/tidepool" "Need" true "Help" .ToName)}}
+{{template "field" (dict "Name" "title" "Label" "Title" "Value" .Head "Need" true "Max" 250)}}{{template "composer" (dict "Rows" 8)}}
+<div class="row apart"><small class="muted">That server fetches the branch from here. New commits on it get there by themselves.</small><button class="btn main">{{icon "send"}} Send</button></div></form></div>
+<aside class="side"><section><h2>Offered already</h2>{{if .Offers}}<ul>{{range .Offers}}<li>{{icon "pull"}} {{if .Ticket}}<a href="{{call $x.At .Ticket}}">{{.Title}}</a>{{else}}{{.Title}} <span class="tag wait">Waiting</span>{{end}}<br><small class="muted">from {{.Branch}}</small></li>{{end}}</ul>{{else}}<p class="muted">Nothing yet.</p>{{end}}</section></aside></div>{{end}}

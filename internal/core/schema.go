@@ -339,8 +339,16 @@ CREATE TABLE manifests (id {id}, repo_id BIGINT NOT NULL, path TEXT NOT NULL, ec
 CREATE UNIQUE INDEX manifests_path ON manifests (repo_id, path);
 CREATE TABLE advisories (id {id}, repo_id BIGINT NOT NULL, uid TEXT NOT NULL UNIQUE, cve TEXT, summary TEXT NOT NULL, description TEXT, severity TEXT, cvss TEXT, cwes TEXT, packages TEXT, state TEXT NOT NULL, author_id BIGINT NOT NULL, credits TEXT, reported BIGINT NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, published_at BIGINT NOT NULL DEFAULT 0, closed_at BIGINT NOT NULL DEFAULT 0);
 
-CREATE TABLE fed_follows (id {id}, kind TEXT NOT NULL, local_id BIGINT NOT NULL, actor_url TEXT NOT NULL, inbox TEXT NOT NULL, created_at BIGINT NOT NULL);
+CREATE TABLE fed_follows (id {id}, kind TEXT NOT NULL, local_id BIGINT NOT NULL, actor_url TEXT NOT NULL, inbox TEXT NOT NULL, name TEXT, state TEXT NOT NULL DEFAULT '', activity TEXT, created_at BIGINT NOT NULL);
 CREATE UNIQUE INDEX fed_follows_one ON fed_follows (kind, local_id, actor_url);
+CREATE INDEX fed_follows_actor ON fed_follows (actor_url);
+CREATE TABLE fed_notes (id {id}, uid TEXT NOT NULL UNIQUE, user_id BIGINT NOT NULL, context TEXT NOT NULL, inbox TEXT NOT NULL, body TEXT NOT NULL, title TEXT, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL);
+CREATE INDEX fed_notes_context ON fed_notes (context);
+CREATE TABLE fed_news (id {id}, user_id BIGINT NOT NULL, kind TEXT NOT NULL, actor TEXT NOT NULL, actor_url TEXT NOT NULL, url TEXT NOT NULL, context TEXT, title TEXT NOT NULL, body TEXT, unread BIGINT NOT NULL DEFAULT 1, created_at BIGINT NOT NULL);
+CREATE INDEX fed_news_user ON fed_news (user_id, id);
+CREATE TABLE fed_pulls (id {id}, repo_id BIGINT NOT NULL, branch TEXT NOT NULL, user_id BIGINT NOT NULL, target TEXT NOT NULL, inbox TEXT NOT NULL, uid TEXT NOT NULL UNIQUE, ticket TEXT, title TEXT NOT NULL, created_at BIGINT NOT NULL);
+CREATE INDEX fed_pulls_from ON fed_pulls (repo_id, branch);
+CREATE TABLE fed_forks (repo_id BIGINT PRIMARY KEY, actor_url TEXT NOT NULL, clone_url TEXT NOT NULL, name TEXT NOT NULL);
 CREATE TABLE fed_seen (url TEXT PRIMARY KEY, created_at BIGINT NOT NULL);
 CREATE TABLE fed_hosts (host TEXT PRIMARY KEY, name TEXT, software TEXT, state TEXT, last_error TEXT, seen_at BIGINT NOT NULL);
 CREATE TABLE traffic (repo_id BIGINT NOT NULL, day BIGINT NOT NULL, kind TEXT NOT NULL, page TEXT NOT NULL, referrer TEXT NOT NULL, who TEXT NOT NULL, n BIGINT NOT NULL, PRIMARY KEY (repo_id, day, kind, page, referrer, who));

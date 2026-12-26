@@ -84,6 +84,9 @@ func sanitizer() *bluemonday.Policy {
 	return p
 }
 
+// Clean makes HTML from another server safe to show. Its links stay as they are.
+func Clean(s string) template.HTML { return template.HTML(policy.Sanitize(s)) }
+
 // Markdown renders a document or a comment.
 func (m *Renderer) Markdown(ctx context.Context, src string, o Options) template.HTML {
 	if strings.TrimSpace(src) == "" {

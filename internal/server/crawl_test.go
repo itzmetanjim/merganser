@@ -35,7 +35,7 @@ func start(t testing.TB, change ...func(*config.Config)) (*Server, *httptest.Ser
 	h := httptest.NewUnstartedServer(nil)
 	c.Instance.URL = "http://" + h.Listener.Addr().String()
 	c.Instance.Data = t.TempDir()
-	c.Limits.WebhookPrivate = true
+	c.Limits.WebhookPrivate, c.Dependencies.Database = true, ""
 	for _, f := range change {
 		f(c)
 	}
@@ -89,7 +89,7 @@ var (
 // TestCrawl follows every link that the pages have, for three people who may
 // see different things. Nothing may break and no link may lead nowhere.
 func TestCrawl(t *testing.T) {
-	_, h, _ := start(t)
+	_, h, _ := start(t, open)
 	for _, who := range []string{"mira", "oyelaran", ""} {
 		t.Run("as "+who, func(t *testing.T) {
 			t.Parallel()
