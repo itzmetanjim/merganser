@@ -128,8 +128,20 @@ SQLite is fine for a team. For more, make an empty database and name it:
 url = "postgres://merganser:secret@127.0.0.1/merganser"
 ```
 
-There is no command that moves an instance from SQLite to PostgreSQL yet, so
-decide before it fills up.
+You can move the records between the two at any time. Stop the server, then
+ask it to copy the records into another, empty database:
+
+```sh
+merganser db copy "postgres://merganser:secret@127.0.0.1/merganser"
+```
+
+It names the target in the configuration, makes the schema there, copies every
+table over and says what it did. Then point `[database] url` at the target,
+start the server again, and keep a copy of the old database for a while. The
+command works the other way too: `merganser db copy sqlite:/data/forge.db`
+moves a PostgreSQL instance back to SQLite. The repositories, files and
+`secret.key` in the data directory stay where they are: only the database
+moves, and nothing changes on disk.
 
 ## Mail
 

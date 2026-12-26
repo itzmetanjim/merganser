@@ -70,6 +70,8 @@ func (d *DB) Close() error { return d.sql.Close() }
 type runner interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+	PrepareContext(context.Context, string) (*sql.Stmt, error)
 }
 
 func (d *DB) on(ctx context.Context) runner {

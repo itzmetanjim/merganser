@@ -18,6 +18,7 @@ import (
 	"github.com/itzmetanjim/merganser/internal/brand"
 	"github.com/itzmetanjim/merganser/internal/config"
 	"github.com/itzmetanjim/merganser/internal/core"
+	"github.com/itzmetanjim/merganser/internal/db"
 	"github.com/itzmetanjim/merganser/internal/demo"
 	"github.com/itzmetanjim/merganser/internal/server"
 )
@@ -27,7 +28,7 @@ func main() {
 	if len(os.Args) > 2 && os.Args[1] == "hook" {
 		os.Exit(core.HookClient(os.Args[2], os.Stdin, os.Stderr))
 	}
-	if err := root().Execute(); err != nil {
+	if err := root().ExecuteContext(context.Background()); err != nil {
 		fmt.Fprintln(os.Stderr, "merganser:", err)
 		os.Exit(1)
 	}
@@ -82,7 +83,7 @@ func root() *cobra.Command {
 	c.PersistentFlags().StringVarP(&o.config, "config", "c", "", "configuration `file`")
 	c.PersistentFlags().BoolVar(&o.debug, "debug", false, "log more")
 	c.PersistentFlags().BoolVar(&o.json, "json-log", false, "log as JSON")
-	c.AddCommand(serveCmd(o), demoCmd(o), configCmd(o), userCmd(o), tokenCmd(o), runnerCmd(o))
+	c.AddCommand(serveCmd(o), demoCmd(o), configCmd(o), userCmd(o), tokenCmd(o), runnerCmd(o), dbCmd(o))
 	return c
 }
 
@@ -207,5 +208,44 @@ func configCmd(o *options) *cobra.Command {
 			return nil
 		}},
 	)
+	return c
+}
+
+// dbCmd gives the commands that work with the database itself, as opposed
+// to what the database holds.
+func dbCmd(o *options) *cobra.Command {
+	c := &cobra.Command{Use: "db", Short: "Work with the database"}
+	c.AddCommand(&cobra.Command{
+		Use:   "copy <target-database-url>",
+		Short: "Copy the records of this instance into another, empty database",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, a []string) error {
+			ctx := cmd.Context()
+			c, err := o.load()
+			if err != nil {
+				return err
+			}
+			src, err := db.Open(c.Database.URL)
+			if err != nil {
+				return fmt.Errorf("source: %w", err)
+			}
+			defer src.Close()
+			dst, err := db.Open(a[0])
+			if err != nil {
+				return fmt.Errorf("target: %w", err)
+			}
+			defer dst.Close()
+			if err := core.Migrate(ctx, dst); err != nil {
+				return fmt.Errorf("target: %w", err)
+			}
+			if err := db.Copy(ctx, src, dst, func(t string, n int64) {
+				fmt.Printf("%s: %d\n", t, n)
+			}); err != nil {
+				return err
+			}
+			fmt.Printf("\nThe copy is done. Point database.url in the configuration at\n%s and start the server again.\nThe repositories, files and secret.key in the data directory stay where\nthey are: only the database moves.\n", a[0])
+			return nil
+		},
+	})
 	return c
 }
