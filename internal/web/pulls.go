@@ -253,6 +253,27 @@ func (w *Web) pullView(p *Page) error {
 	if err != nil {
 		return err
 	}
+	w.mergeBox(p, x, d)
+	return p.Render("pulls/view", d)
+}
+
+// pullLive answers with the box about merging as it is now, for a page that is
+// open while checks run.
+func (w *Web) pullLive(p *Page) error {
+	x, err := w.thePull(p)
+	if err != nil {
+		return err
+	}
+	d, err := w.pullData(p, x, "talk")
+	if err != nil {
+		return err
+	}
+	w.mergeBox(p, x, d)
+	d["Done"] = !x.Issue.Open()
+	return p.Partial("pulls/view", "merge-live", d)
+}
+
+func (w *Web) mergeBox(p *Page, x *core.Pull, d M) {
 	if x.Issue.Open() && p.Can("write") {
 		w.mergeForm(p, x, d)
 	}
@@ -264,7 +285,8 @@ func (w *Web) pullView(p *Page) error {
 			}
 		}
 	}
-	return p.Render("pulls/view", d)
+	// Checks take a moment to turn up after a push.
+	d["Live"] = x.Issue.Open() && (d["CheckWait"].(int) > 0 || x.QueuedAt != 0 || x.AutoMerge.V != nil || db.Now()-x.Issue.UpdatedAt < 120)
 }
 
 // mergeForm prepares the box that merges.

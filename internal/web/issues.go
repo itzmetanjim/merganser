@@ -365,6 +365,7 @@ type Entry struct {
 	Tone    string
 	User    *core.User // whom the event is about
 	Team    *core.Team
+	Project *core.Project
 	Labels  []M // added and removed together
 	Issue   *IssueRow
 	Version *core.PullVersion
@@ -381,7 +382,7 @@ var eventIcons = map[string][2]string{
 	"review_requested": {"eye", ""}, "review_request_removed": {"eye-off", ""}, "review_dismissed": {"circle-x", "bad"}, "ready_for_review": {"pull", "good"}, "convert_to_draft": {"pull-draft", ""},
 	"added_to_merge_queue": {"queue", "wait"}, "removed_from_merge_queue": {"queue", ""}, "auto_merge_enabled": {"merge", "good"}, "auto_merge_disabled": {"merge", ""}, "transferred": {"arrow-right", ""},
 	"sub_issue_added": {"sub", ""}, "sub_issue_removed": {"sub", ""}, "parent_issue_added": {"layers", ""}, "parent_issue_removed": {"layers", ""}, "blocked_by_added": {"ban", "bad"}, "blocked_by_removed": {"ban", ""}, "blocking_added": {"ban", ""}, "blocking_removed": {"ban", ""},
-	"issue_type_added": {"box", ""}, "issue_type_removed": {"box", ""}, "issue_type_changed": {"box", ""}, "added_to_project": {"table", ""}, "removed_from_project": {"table", ""}, "connected": {"branch", ""}, "deployed": {"rocket", "good"}, "marked_as_duplicate": {"copy", ""}, "converted_to_discussion": {"discussion", ""}, "converted_from_draft": {"circle-dot", ""},
+	"issue_type_added": {"box", ""}, "issue_type_removed": {"box", ""}, "issue_type_changed": {"box", ""}, "added_to_project_v2": {"table", ""}, "removed_from_project_v2": {"table", ""}, "connected": {"branch", ""}, "deployed": {"rocket", "good"}, "marked_as_duplicate": {"copy", ""}, "converted_to_discussion": {"discussion", ""}, "converted_from_draft": {"circle-dot", ""},
 }
 
 // talk puts comments and events into one line of time.
@@ -456,6 +457,12 @@ func (p *Page) event(i *core.Issue, e *core.IssueEvent) *Entry {
 	}
 	if n := e.Num("team"); n != 0 {
 		x.Team, _ = db.One[core.Team](p.Ctx, p.S.DB, "WHERE t.id=?", n)
+	}
+	if n := e.Num("project"); n != 0 {
+		var err error
+		if x.Project, err = p.S.ProjectByID(p.Ctx, n); err != nil {
+			return nil // gone, or not for the person who looks
+		}
 	}
 	if m, ok := e.Data.V["label"].(map[string]any); ok {
 		n, _ := m["name"].(string)

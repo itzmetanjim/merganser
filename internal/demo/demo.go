@@ -94,6 +94,7 @@ func (d *Demo) play(r *core.Repo, s string) {
 		}
 	}
 	d.S.Drain(context.Background())
+	d.tests() // before the clock moves on, since nothing waits forever
 }
 
 func (d *Demo) commit(who string, r *core.Repo, branch, from, msg string, files ...string) string {

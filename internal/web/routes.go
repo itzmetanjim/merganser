@@ -267,6 +267,7 @@ func (w *Web) register() {
 		}
 		return w.pullView(p)
 	})
+	w.rget("/pull/{n}/live", w.pullLive)
 	w.rget("/pull/{n}/commits", w.pullCommits)
 	w.rget("/pull/{n}/checks", w.pullChecks)
 	w.rget("/pull/{n}/files", w.pullFiles)

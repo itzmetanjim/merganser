@@ -20,6 +20,7 @@ import (
 	"path"
 	"reflect"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/itzmetanjim/merganser/internal/core"
@@ -39,10 +40,9 @@ type asset struct {
 	hash        string
 }
 
-var (
-	files = loadAssets()
-	pages = loadPages()
-)
+// files are read when the first page needs one. The program also runs as a
+// hook of git, for every push, where nothing of this is of use.
+var files = sync.OnceValue(loadAssets)
 
 func loadAssets() map[string]*asset {
 	out := map[string]*asset{}
@@ -70,7 +70,7 @@ func loadAssets() map[string]*asset {
 
 // Asset is the address of a bundled file. It changes when the file does.
 func Asset(name string) string {
-	a := files[name]
+	a := files()[name]
 	if a == nil {
 		panic("no asset " + name)
 	}
@@ -78,7 +78,7 @@ func Asset(name string) string {
 }
 
 func (w *Web) asset(p *Page) error {
-	a := files[p.V("name")]
+	a := files()[p.V("name")]
 	if a == nil {
 		return core.ErrNotFound
 	}
@@ -110,31 +110,6 @@ func (w *Web) asset(p *Page) error {
 	return nil
 }
 
-func loadPages() map[string]*template.Template {
-	base := template.New("base").Funcs(funcs)
-	var names []string
-	fs.WalkDir(templates, "templates", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		if strings.HasPrefix(path.Base(p), "_") {
-			b, _ := templates.ReadFile(p)
-			template.Must(base.New(p).Parse(string(b)))
-		} else {
-			names = append(names, p)
-		}
-		return nil
-	})
-	out := map[string]*template.Template{"": base}
-	for _, p := range names {
-		b, _ := templates.ReadFile(p)
-		t := template.Must(base.Clone())
-		template.Must(t.New(p).Parse(string(b)))
-		out[strings.TrimSuffix(strings.TrimPrefix(p, "templates/"), ".html")] = t
-	}
-	return out
-}
-
 var funcs = template.FuncMap{
 	"asset": Asset,
 	"icon": func(name string, class ...string) template.HTML {
@@ -162,9 +137,15 @@ var funcs = template.FuncMap{
 		x := time.Unix(n, 0).UTC()
 		return template.HTML(`<time datetime="` + x.Format(time.RFC3339) + `" data-date>` + x.Format("2 Jan 2006") + `</time>`)
 	},
-	"iso":    func(t any) string { return time.Unix(unix(t), 0).UTC().Format(time.RFC3339) },
-	"day":    func(t any) string { return dayOf(unix(t)) },
-	"took":   took,
+	"iso":  func(t any) string { return time.Unix(unix(t), 0).UTC().Format(time.RFC3339) },
+	"day":  func(t any) string { return dayOf(unix(t)) },
+	"took": took,
+	"licence": func(k string) string {
+		if l := core.LicenseByKey(k); l != nil {
+			return l.SPDX
+		}
+		return k
+	},
 	"bytes":  Bytes,
 	"num":    Num,
 	"plural": Plural,
@@ -528,7 +509,7 @@ func (w *Web) logo(p *Page) error {
 			return p.file(path.Base(f), ct, int64(len(b)), strings.NewReader(string(b)), false)
 		}
 	}
-	return p.file("logo.svg", "image/svg+xml", -1, strings.NewReader(string(files["mark.svg"].raw)), false)
+	return p.file("logo.svg", "image/svg+xml", -1, strings.NewReader(string(files()["mark.svg"].raw)), false)
 }
 
 func (w *Web) emojiImage(p *Page) error {

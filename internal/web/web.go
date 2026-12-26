@@ -499,9 +499,9 @@ func (p *Page) Message(s string) template.HTML { return p.Mark.Commit(p.Ctx, s, 
 func (p *Page) Render(name string, data M) error { return p.render(200, name, data) }
 
 func (p *Page) render(code int, name string, data M) error {
-	t := pages[name]
-	if t == nil {
-		return fmt.Errorf("no template %s", name)
+	t, err := view(name, "layout")
+	if err != nil {
+		return err
 	}
 	if data == nil {
 		data = M{}
@@ -513,7 +513,7 @@ func (p *Page) render(code int, name string, data M) error {
 		}
 	}
 	var b bytes.Buffer
-	if err := t.ExecuteTemplate(&b, "layout", data); err != nil {
+	if err := t.Execute(&b, data); err != nil {
 		return err
 	}
 	h := p.W.Header()
@@ -530,22 +530,30 @@ func (p *Page) render(code int, name string, data M) error {
 
 // Partial writes a named piece of a page.
 func (p *Page) Partial(page, name string, data M) error {
+	t, err := view(page, name)
+	if err != nil {
+		return err
+	}
 	data["P"] = p
 	var b bytes.Buffer
-	if err := pages[page].ExecuteTemplate(&b, name, data); err != nil {
+	if err := t.Execute(&b, data); err != nil {
 		return err
 	}
 	p.W.Header().Set("Content-Type", "text/html; charset=utf-8")
 	p.W.Header().Set("Cache-Control", "no-store")
-	_, err := b.WriteTo(p.W)
+	_, err = b.WriteTo(p.W)
 	return err
 }
 
 // HTML draws part of a page for use inside another.
 func (p *Page) HTML(page, name string, data M) (template.HTML, error) {
+	t, err := view(page, name)
+	if err != nil {
+		return "", err
+	}
 	data["P"] = p
 	var b strings.Builder
-	err := pages[page].ExecuteTemplate(&b, name, data)
+	err = t.Execute(&b, data)
 	return template.HTML(b.String()), err
 }
 

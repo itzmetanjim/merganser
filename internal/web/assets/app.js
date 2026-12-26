@@ -49,7 +49,7 @@ function question(text) {
 let leaving = false;
 document.addEventListener("submit", async e => {
   const f = e.target, by = e.submitter;
-  const method = (by?.formMethod && by.hasAttribute("formmethod") ? by.formMethod : f.method).toLowerCase();
+  const method = (by?.formMethod && by.hasAttribute("formmethod") ? by.formMethod : f.getAttribute("method") || "get").toLowerCase() /* a field called "method" hides the form's own */;
   if (method !== "post" || f.closest("[data-plain]")) return;
   e.preventDefault();
   if (f.dataset.busy) return;
@@ -61,7 +61,7 @@ document.addEventListener("submit", async e => {
   f.dataset.busy = "1";
   by?.setAttribute("aria-busy", "true");
   try {
-    const v = await ask(by?.getAttribute("formaction") || f.action, files || f.enctype === "multipart/form-data" ? d : new URLSearchParams([...d].filter(([, x]) => typeof x === "string")));
+    const v = await ask(by?.getAttribute("formaction") || f.getAttribute("action") || location.href, files || f.enctype === "multipart/form-data" ? d : new URLSearchParams([...d].filter(([, x]) => typeof x === "string")));
     if (f.matches("[data-react]")) { reacted(f, v); return; }
     leaving = true;
     $$("textarea", f).forEach(t => sessionStorage.removeItem(draftKey(t)));
@@ -298,7 +298,7 @@ on("keydown", "[data-filter-part]", (e, t) => { if (e.key === "Enter") { e.preve
 
 // Merging.
 on("change", "[data-merge] [name=method]", (e, t) => $$("[data-for]", t.form).forEach(x => x.hidden = x.dataset.for !== t.value));
-function optional(f) { const c = $("[data-optional]", f); if (c) $$("button.main", f).forEach(b => b.disabled = !c.checked && c.required); }
+function optional(f) { const c = $("[data-optional]", f); if (c) $$("button.danger", f).forEach(b => b.disabled = !c.checked); }
 on("change", "[data-optional]", (e, t) => optional(t.form));
 
 // Diffs.
@@ -318,7 +318,7 @@ on("click", "[data-spot]", (e, t) => {
   if (e.shiftKey && spot && spot.file === file && spot.side === side && +line > +spot.line) start = spot.line;
   const open = $("tr.inline.js", tb), kept = open ? $("textarea", open).value : "";
   open?.remove();
-  const r = el("tr", { className: "inline js" }), c = el("td", { colSpan: 4 }); r.append(c); c.append(tpl.content.cloneNode(true));
+  const r = el("tr", { className: "inline js" }), c = el("td", { colSpan: [...row.cells].reduce((n, x) => n + x.colSpan, 0) }); r.append(c); c.append(tpl.content.cloneNode(true));
   for (const [k, v] of Object.entries({ path: file.dataset.path, side, line, start })) $(`[name=${k}]`, c).value = v;
   let after = row; while (after.nextElementSibling?.matches(".inline")) after = after.nextElementSibling;
   after.after(r);
@@ -446,7 +446,7 @@ function live(x) {
       const end = x.matches(".log") && x.scrollTop + x.clientHeight > x.scrollHeight - 40, open = new Set($$("details[open][id]", x).map(d => d.id)), closed = new Set($$("details:not([open])[id]", x).map(d => d.id));
       const h = await ask(x.dataset.live), n = el("template"); n.innerHTML = h;
       const y = n.content.firstElementChild;
-      if (y.innerHTML !== x.dataset.last) { x.dataset.last = y.innerHTML; x.innerHTML = y.innerHTML; for (const d of $$("details[id]", x)) if (open.has(d.id)) d.open = true; else if (closed.has(d.id)) d.open = false; fancy(x); if (end) x.scrollTop = x.scrollHeight; }
+      if (y.innerHTML !== x.dataset.last) { const kept = $$("input:not([type=hidden]),textarea", x).filter(f => /^(radio|checkbox)$/.test(f.type) ? f.checked !== f.defaultChecked && (f.checked || f.type === "checkbox") : f.value !== f.defaultValue); x.dataset.last = y.innerHTML; x.innerHTML = y.innerHTML; for (const k of kept) { const f = $$("input,textarea", x).find(f => f.name === k.name && (k.type === "radio" || k.type === "checkbox" ? f.value === k.value : true)); if (f) { f.checked = k.checked; if (k.type !== "radio" && k.type !== "checkbox") f.value = k.value; f.dispatchEvent(new Event("change", { bubbles: true })); } } $$("[data-merge]", x).forEach(optional); for (const d of $$("details[id]", x)) if (open.has(d.id)) d.open = true; else if (closed.has(d.id)) d.open = false; fancy(x); if (end) x.scrollTop = x.scrollHeight; }
       if (!y.dataset.live) { if (y.dataset.done) location.reload(); return; }
     } catch { /* tries again */ }
     setTimeout(step, 1000 * (x.dataset.every || 3));

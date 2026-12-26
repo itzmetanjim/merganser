@@ -16,11 +16,20 @@ import (
 	"github.com/itzmetanjim/merganser/internal/oid"
 )
 
+var usual = []string{"Markdown", "C", "C++", "C#", "CSS", "F#", "Go", "HTML", "Haskell", "Java", "JavaScript", "JSON", "Kotlin", "Lua", "MATLAB", "Objective-C", "OCaml", "Perl", "PHP", "Python", "R", "Ruby", "Rust", "Scala", "Shell", "SQL", "Swift", "TeX", "TSX", "TypeScript", "XML", "YAML", "Text"}
+
 // FileType guesses language and media type from a file name.
 func FileType(name string) (lang, ctype string) {
 	lang, _ = enry.GetLanguageByFilename(name)
 	if lang == "" {
-		lang, _ = enry.GetLanguageByExtension(name)
+		sure := false
+		if lang, sure = enry.GetLanguageByExtension(name); !sure {
+			// Several languages share the ending, so the usual one wins.
+			l := enry.GetLanguagesByExtension(name, nil, nil)
+			if i := slices.IndexFunc(usual, func(x string) bool { return slices.Contains(l, x) }); i >= 0 {
+				lang = usual[i]
+			}
+		}
 	}
 	ctype, _, _ = strings.Cut(mime.TypeByExtension(path.Ext(name)), ";")
 	if ctype == "" {

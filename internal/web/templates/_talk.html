@@ -69,6 +69,12 @@
 {{- else if eq $k "blocking_added"}}noted that this holds up {{template "issue-link" $e.Issue}}
 {{- else if eq $k "blocking_removed"}}noted that this no longer holds up {{template "issue-link" $e.Issue}}
 {{- else if eq $k "issue_type_added"}}set the type to <b>{{$v.Str "name"}}</b>
+{{- else if eq $k "issue_type_changed"}}changed the type to <b>{{$v.Str "name"}}</b>
+{{- else if eq $k "added_to_project_v2"}}put this into the project <b>{{$e.Project.Title}}</b>
+{{- else if eq $k "removed_from_project_v2"}}took this out of the project <b>{{$e.Project.Title}}</b>
+{{- else if eq $k "marked_as_duplicate"}}marked this as a duplicate
+{{- else if eq $k "converted_to_discussion"}}moved this to a discussion
+{{- else if eq $k "converted_from_draft"}}made this from a draft
 {{- else if eq $k "issue_type_removed"}}removed the type
 {{- else if eq $k "connected"}}made the branch {{if $p.HasBranch ($v.Str "branch")}}<a class="refname" href="{{$p.Link "tree" ($v.Str "branch") ""}}">{{$v.Str "branch"}}</a>{{else}}<span class="refname">{{$v.Str "branch"}}</span>{{end}} for this
 {{- else}}{{lower (humanize $k)}}{{end}}{{end}}

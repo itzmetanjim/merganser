@@ -136,7 +136,7 @@
 <h3><a href="/{{$r.Full}}">{{if .Short}}{{$r.Name}}{{else}}{{$r.Owner.Login}}/<b>{{$r.Name}}</b>{{end}}</a> {{template "repo-tags" $r}}</h3>
 {{with $r.Desc}}<p>{{title .}}</p>{{end}}
 {{with $r.Topics.V}}<p class="topics">{{range .}}<a class="topic" href="/topics/{{.}}">{{.}}</a>{{end}}</p>{{end}}
-<p class="meta">{{with $r.Language}}<span class="lang"><i style="background:{{langcolor .}}"></i>{{.}}</span>{{end}}{{if $r.Stars}}<a href="/{{$r.Full}}/stargazers">{{icon "star"}} {{num $r.Stars}}</a>{{end}}{{if $r.Forks}}<a href="/{{$r.Full}}/forks">{{icon "fork"}} {{num $r.Forks}}</a>{{end}}{{with $r.License}}<span>{{icon "law"}} {{.}}</span>{{end}}<span>Updated {{when (or0 $r.PushedAt $r.UpdatedAt)}}</span></p>
+<p class="meta">{{with $r.Language}}<span class="lang"><i style="background:{{langcolor .}}"></i>{{.}}</span>{{end}}{{if $r.Stars}}<a href="/{{$r.Full}}/stargazers">{{icon "star"}} {{num $r.Stars}}</a>{{end}}{{if $r.Forks}}<a href="/{{$r.Full}}/forks">{{icon "fork"}} {{num $r.Forks}}</a>{{end}}{{with $r.License}}<span>{{icon "law"}} {{licence .}}</span>{{end}}<span>Updated {{when (or0 $r.PushedAt $r.UpdatedAt)}}</span></p>
 </div>{{if .P.User}}<form method="post" action="/{{$r.Full}}/star">{{$on := .P.S.Starred .P.Ctx .P.User.ID $r.ID}}<button class="btn small{{if $on}} starred{{end}}" name="on" value="{{if $on}}0{{else}}1{{end}}">{{icon "star"}} {{if $on}}Starred{{else}}Star{{end}}</button></form>{{end}}</article>{{end}}
 
 {{define "side-menu"}}<nav class="side-menu" aria-label="{{or .Label "Settings"}}">{{$p := .P}}{{$g := ""}}{{range .Links}}{{if ne .Group $g}}{{$g = .Group}}{{with .Group}}<h2>{{.}}</h2>{{end}}{{end}}<a href="{{.Path}}"{{if $p.At .Path}} aria-current="page"{{end}}>{{icon .Icon}} {{.Name}}</a>{{end}}</nav>{{end}}
