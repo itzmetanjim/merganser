@@ -40,8 +40,12 @@ type Service struct {
 	Blobs blob.Store
 	Log   *slog.Logger
 
-	secret    []byte // seals stored secrets and signs links
-	signer    ssh.Signer
+	secret []byte // seals stored secrets and signs links
+	signer ssh.Signer
+	// Reviewer gives the account of the agent that may be asked for a review
+	// in a repository, or 0.
+	Reviewer func(ctx context.Context, r *Repo) int64
+
 	handlers  []func(context.Context, *Event)
 	afterInfo []func(ctx context.Context, r *Repo, head string)
 	tasks     map[string]func(context.Context, *Task) error

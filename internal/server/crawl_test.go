@@ -89,7 +89,10 @@ var (
 // TestCrawl follows every link that the pages have, for three people who may
 // see different things. Nothing may break and no link may lead nowhere.
 func TestCrawl(t *testing.T) {
-	_, h, _ := start(t, open)
+	x, h, _ := start(t, open, func(c *config.Config) {
+		c.AI.Enabled, c.AI.Agents = true, []config.Agent{{ID: "duck", Name: "Rubber duck", Command: []string{"true"}, OnServer: true, SendsTo: "nobody"}}
+	})
+	t.Cleanup(x.AI.Close)
 	for _, who := range []string{"mira", "oyelaran", ""} {
 		t.Run("as "+who, func(t *testing.T) {
 			t.Parallel()

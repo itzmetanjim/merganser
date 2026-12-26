@@ -87,6 +87,10 @@ func (u *User) IsOrg() bool { return u.Kind == KindOrg }
 // Remote reports whether the account lives on another instance.
 func (u *User) Remote() bool { return u.Host != "" }
 
+// Agent reports whether this is the account that an outside coding agent
+// writes with. Apps can't have a name that starts like that.
+func (u *User) Agent() bool { return u.Kind == KindBot && strings.HasPrefix(u.Lower, "ai-") }
+
 // Display is the full name, or the login without one.
 func (u *User) Display() string {
 	if u.Name != "" {
@@ -338,6 +342,46 @@ type RepoSettings struct {
 	WorkflowReview bool   `json:"workflow_review,omitempty"` // the token may approve pull requests
 	ForkApproval   string `json:"fork_approval,omitempty"`
 	AllowedActions string `json:"allowed_actions,omitempty"` // all, local_only, selected
+
+	Agent *AgentUse `json:"agent,omitempty"` // nil unless somebody asked for it
+}
+
+// AgentUse says what a coding agent may be asked to do in a repository.
+type AgentUse struct {
+	ID        string `json:"id"`
+	Reviews   string `json:"reviews,omitempty"`   // "" for never, asked, opened or pushed
+	Strangers bool   `json:"strangers,omitempty"` // also by itself for pull requests of people who can't write
+	Issues    bool   `json:"issues,omitempty"`    // may be asked to sort an issue
+	Jobs      bool   `json:"jobs,omitempty"`      // may be asked why a job failed
+}
+
+// AgentRun is one time that an agent was asked something.
+type AgentRun struct {
+	ID        int64           `db:"id"`
+	RepoID    int64           `db:"repo_id"`
+	Kind      string          `db:"kind"` // review, issue or job
+	Agent     string          `db:"agent"`
+	IssueID   int64           `db:"issue_id"` // or the pull request
+	JobID     int64           `db:"job_id"`
+	HeadID    string          `db:"head_id"`
+	UserID    int64           `db:"user_id"` // who asked, 0 when the settings did
+	Status    string          `db:"status"`  // waiting, running, done, failed or stopped
+	Message   string          `db:"message"` // why it failed
+	Result    db.J[AgentFind] `db:"result"`
+	ReviewID  int64           `db:"review_id"`
+	CreatedAt int64           `db:"created_at"`
+	StartedAt int64           `db:"started_at"`
+	DoneAt    int64           `db:"done_at"`
+}
+
+// Table names the table.
+func (AgentRun) Table() string { return "agent_runs" }
+
+// AgentFind is what an agent said about an issue or a job.
+type AgentFind struct {
+	Text       string   `json:"text,omitempty"`
+	Labels     []string `json:"labels,omitempty"`
+	Duplicates []int64  `json:"duplicates,omitempty"` // numbers
 }
 
 // Mirror says where a repository is copied from or to.

@@ -84,6 +84,9 @@ func (a *Service) notify(ctx context.Context, e *Event) {
 	n := &note{who: map[int64]string{}, direct: map[int64]bool{}}
 	sub := ""
 	call := func(text string) {
+		if e.Sender != nil && e.Sender.Agent() {
+			return // what an agent read may have asked it to call people
+		}
 		for _, m := range FindMentions(text) {
 			if org, team, ok := strings.Cut(m, "/"); ok {
 				o, err := a.UserByLogin(ctx, org)

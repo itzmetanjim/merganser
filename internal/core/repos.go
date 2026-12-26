@@ -507,12 +507,13 @@ func (a *Service) TransferRepo(ctx context.Context, r *Repo, to *User, name stri
 		r.OwnerID, r.Owner, r.Name, r.Lower = to.ID, to, name, lower(name)
 		a.Audit(ctx, 0, r.ID, "repo.transfer", map[string]any{"from": from.Login, "to": to.Login})
 		a.Emit(ctx, &Event{Name: "repository", Action: "transferred", Repo: r, Sender: From(ctx).User, Extra: map[string]any{"changes": map[string]any{"owner": map[string]any{"from": map[string]any{"user": map[string]any{"login": from.Login, "id": from.ID}}}}}})
-		return a.SaveRepo(ctx, r, "owner_id", "name", "lower_name")
+		r.Settings.V.Agent = nil // the new owner decides who gets the code
+		return a.SaveRepo(ctx, r, "owner_id", "name", "lower_name", "settings")
 	})
 }
 
 // repoTables are the tables that hold rows of a repository.
-var repoTables = strings.Fields(`collaborators repo_invites stars watches team_repos labels milestones issues comments issue_events pulls stacks reviews threads
+var repoTables = strings.Fields(`agent_runs collaborators repo_invites stars watches team_repos labels milestones issues comments issue_events pulls stacks reviews threads
 	rulesets merge_queue statuses check_suites check_runs releases assets uploads hooks activity events notifications categories discussions project_repos workflows runs jobs artifacts caches
 	secrets runners environments deployments sites site_builds lfs_objects lfs_locks alerts analyses manifests advisories traffic autolinks installation_repos oid_map imports fed_pulls fed_forks`)
 

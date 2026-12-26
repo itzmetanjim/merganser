@@ -137,21 +137,13 @@ listed gaps, `planned` has no working code yet.
 
 There is no assistant here, and none of the pages push one. There is one switch,
 `[ai] enabled`, which is off by default and turns off everything in this section
-at once. With it off, nothing in the interface mentions AI.
+at once. With it off, nothing in the interface mentions AI. The server has no
+agent of its own: it starts the command line of an existing coding agent.
+[ai.md](ai.md) says how to set it up, where the code goes, and what text from
+strangers can't make it do.
 
 | Part | How it works here | State |
 | --- | --- | --- |
-| Reviewer for pull requests | A repository turns it on and picks an existing coding agent. It leaves comments, never an approval | planned |
-| Triage help for issues | The same agent suggests labels and likely duplicates when someone asks for it | planned |
-
-The server has no agent of its own. It runs the command line of an existing
-coding agent, or sends the diff to a model endpoint that you configure.
-
-Pull requests hold text that strangers wrote, so the reviewer runs with nothing
-to misuse: no secrets, no push rights and no token for the API. It gets the diff
-and the files, and returns text. The server turns that text into plain review
-comments, and can't be made to approve, merge or push from it.
-
-When a review runs, the changed code and the files around it go to whatever the
-configured agent talks to. That is a company's servers for a hosted model, or
-your own machine for a local one. The settings page says so next to the switch.
+| Reviewer for pull requests | A repository turns it on and picks an agent. It leaves comments, never an approval | done |
+| Help with sorting issues | The same agent suggests labels and likely duplicates when someone asks | done |
+| Why a job failed | The same agent reads the log when someone asks | done |

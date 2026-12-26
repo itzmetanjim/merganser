@@ -31,6 +31,7 @@ type Config struct {
 	Dependencies Dependencies `toml:"dependencies"`
 	Pages        Pages        `toml:"pages"`
 	Federation   Federation   `toml:"federation"`
+	AI           AI           `toml:"ai"`
 	Limits       Limits       `toml:"limits"`
 	Compat       Compat       `toml:"compat"`
 	OIDC         []OIDC       `toml:"oidc"`
@@ -277,6 +278,7 @@ func Default() *Config {
 	c.Dependencies.Database = "https://api.osv.dev"
 	c.Packages = Packages{true, true, true, true, true, true, true, true, true}
 	c.Federation.Mode = "allow"
+	c.AI = AI{Minutes: 20, AtOnce: 2, PerDay: 50, DiffKB: 600, CodeMB: 100}
 	c.Limits = Limits{APIPerHour: 15000, AnonPerHour: 600, GraphQLPoints: 15000, SearchPerMin: 60, UploadMB: 2048, FileMB: 25, PushFileMB: 0, PackageMB: 10240, DiffFiles: 300, DiffLines: 20000}
 	c.Compat = Compat{Version: "3.21.0", Headers: true}
 	return c
@@ -400,7 +402,7 @@ func (c *Config) finish() error {
 	if c.Federation.Mode != "open" && c.Federation.Mode != "allow" {
 		return fmt.Errorf("federation.mode must be open or allow, not %q", c.Federation.Mode)
 	}
-	return nil
+	return c.AI.check()
 }
 
 // Path is the file the configuration came from.
@@ -439,6 +441,14 @@ func (c *Config) Reload() error { return c.finish() }
 func (c *Config) Shown() string {
 	x := *c
 	x.OIDC = append([]OIDC(nil), c.OIDC...)
+	x.AI.Agents = append([]Agent(nil), c.AI.Agents...)
+	for i, a := range x.AI.Agents {
+		m := map[string]string{}
+		for k := range a.Env {
+			m[k] = "(hidden)"
+		}
+		x.AI.Agents[i].Env = m
+	}
 	var hide func(v reflect.Value)
 	hide = func(v reflect.Value) {
 		switch v.Kind() {

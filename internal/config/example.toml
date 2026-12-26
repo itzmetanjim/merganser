@@ -141,6 +141,25 @@ allow = []
 block = []
 allow_private_hosts = false        # plain HTTP and private addresses, for tests
 
+[ai]
+# Nothing here has to do with AI until this is on, and turning it off turns all
+# of it off. A repository then still has to ask for it. See docs/ai.md.
+enabled = false
+minutes = 20                       # how long an agent may take
+at_once = 2
+runs_per_day = 50                  # for each repository
+diff_kilobytes = 600               # bigger changes aren't sent
+code_megabytes = 100               # of bigger repositories the agent only gets the diff
+
+# An existing coding agent, in a container image that has it.
+# [[ai.agents]]
+# id = "claude"
+# name = "Claude Code"
+# uses = "claude"                  # claude, codex, gemini or opencode; for others give a command
+# image = "local/claude-code"
+# env = { ANTHROPIC_API_KEY = "" }
+# sends_to = "Anthropic, over its API"
+
 [limits]                           # 0 is no limit
 api_requests_per_hour = 15000
 anonymous_api_requests_per_hour = 600

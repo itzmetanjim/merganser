@@ -549,3 +549,18 @@ func (a *Service) CIBot(ctx context.Context) *User {
 	}
 	return u
 }
+
+// BotAccount finds or makes the account that a part of the server writes with.
+func (a *Service) BotAccount(ctx context.Context, name, display string) (*User, error) {
+	l := strings.ToLower(name) + "[bot]"
+	u, err := db.One[User](ctx, a.DB, "WHERE t.kind='bot' AND t.lower_login=?", l)
+	if err == nil {
+		if u.Name != display {
+			u.Name = display
+			err = a.SaveUser(ctx, u, "name")
+		}
+		return u, err
+	}
+	u = &User{Login: name + "[bot]", Lower: l, Kind: KindBot, Name: display, Status: "active", CreatedAt: db.Now(), UpdatedAt: db.Now()}
+	return u, db.Insert(ctx, a.DB, u)
+}

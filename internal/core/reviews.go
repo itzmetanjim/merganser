@@ -49,6 +49,14 @@ func (a *Service) requestReviews(ctx context.Context, r *Repo, p *Pull, logins, 
 			continue
 		}
 		u, err := a.UserByLogin(ctx, n)
+		if err == nil && u.Agent() && a.Reviewer != nil && a.Reviewer(ctx, r) == u.ID {
+			// Asking an agent sends the code away and may cost money.
+			if err := a.Need(ctx, r, Write, "pull_requests"); err != nil {
+				return err
+			}
+			us = append(us, u)
+			continue
+		}
 		if err != nil || a.UserRole(ctx, u, r) < Read {
 			return Bad(422, "Reviews may only be requested from collaborators. One or more of the users or teams you specified is not a collaborator of the %s repository.", r.Full())
 		}
@@ -242,7 +250,9 @@ func (a *Service) submit(ctx context.Context, r *Repo, p *Pull, v *Review, event
 	a.addEvent(ctx, p.Issue, who, "reviewed", v.CommitID, map[string]any{"review": v.ID})
 	a.touch(ctx, p.Issue)
 	a.Subscribe(ctx, who.ID, "issue", p.IssueID, "comment")
-	a.crossRefs(ctx, r, p.Issue, v.Body, who, 0)
+	if !who.Agent() {
+		a.crossRefs(ctx, r, p.Issue, v.Body, who, 0)
+	}
 	a.Emit(ctx, &Event{Name: "pull_request_review", Action: "submitted", Repo: r, Issue: p.Issue, Pull: p, Review: v, Sender: who})
 	cs, _ := db.Many[Comment](ctx, a.DB, "WHERE t.review_id=? ORDER BY t.id", v.ID)
 	for _, c := range cs {

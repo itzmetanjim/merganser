@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/itzmetanjim/merganser/internal/ai"
 	"github.com/itzmetanjim/merganser/internal/api"
 	"github.com/itzmetanjim/merganser/internal/ci"
 	"github.com/itzmetanjim/merganser/internal/config"
@@ -37,6 +38,7 @@ type Server struct {
 	Sites    *sites.Sites
 	Packages *registry.Registry
 	Supply   *supply.Supply
+	AI       *ai.AI
 	Fed      *fed.Fed
 	Import   *importer.Importer
 
@@ -92,6 +94,13 @@ func New(c *config.Config, log *slog.Logger) (*Server, error) {
 	}
 	if c.Components.Dependencies || c.Components.CodeScanning {
 		x.Supply = supply.New(s, x.API, x.Web)
+	}
+	if c.AI.Enabled {
+		if x.AI, err = ai.New(s, x.API, x.Web, x.CI); err != nil {
+			s.Close()
+			return nil, err
+		}
+		x.OnStop(x.AI.Close)
 	}
 	if c.Components.Import {
 		x.Import = importer.New(s, x.API, x.Web)

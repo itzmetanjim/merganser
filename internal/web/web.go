@@ -64,6 +64,7 @@ func (w *Web) AddProfileTab(key string, f func(p *Page, u *core.User) (template.
 // hooks are filled in by components.
 type hooks struct {
 	repoSettings, orgSettings, userSettings, adminPages, insights []Link
+	parts                                                         map[string][]Part
 }
 
 // Link is an entry of a menu.
@@ -71,6 +72,33 @@ type Link struct {
 	Name, Path, Icon string
 	Group            string
 	On               func(p *Page) bool
+}
+
+// Part draws a piece of a page about something, or nothing.
+type Part func(p *Page, about any) (template.HTML, error)
+
+// AddPart lets a component add to pages that aren't its own: "pull", "reviewer",
+// "issue" or "job".
+func (w *Web) AddPart(where string, f Part) {
+	if w.hooks.parts == nil {
+		w.hooks.parts = map[string][]Part{}
+	}
+	w.hooks.parts[where] = append(w.hooks.parts[where], f)
+}
+
+// Parts are what components add in a place.
+func (p *Page) Parts(where string, about any) ([]template.HTML, error) {
+	var l []template.HTML
+	for _, f := range p.hooks.parts[where] {
+		h, err := f(p, about)
+		if err != nil {
+			return nil, err
+		}
+		if h != "" {
+			l = append(l, h)
+		}
+	}
+	return l, nil
 }
 
 // Tab is a tab of a repository that a component adds.

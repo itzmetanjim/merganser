@@ -294,6 +294,11 @@ func (w *Web) reviewers(p *Page, x *core.Pull, d M) error {
 		U     *core.User
 		T     *core.Team
 		State string
+		Again bool // may be asked once more
+	}
+	helper := int64(0)
+	if w.S.Reviewer != nil {
+		helper = w.S.Reviewer(p.Ctx, p.Repo)
 	}
 	last := map[int64]string{}
 	var order []int64
@@ -319,7 +324,8 @@ func (w *Web) reviewers(p *Page, x *core.Pull, d M) error {
 	}
 	for _, id := range order {
 		if !asked[id] {
-			out = append(out, row{U: p.U(id), State: strings.ToLower(last[id])})
+			u := p.U(id)
+			out = append(out, row{U: u, State: strings.ToLower(last[id]), Again: !u.Agent() || u.ID == helper && p.Can("write")})
 		}
 	}
 	d["Reviewers"] = out

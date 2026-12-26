@@ -26,6 +26,9 @@ func TestExample(t *testing.T) {
 		for j := 0; j < a.Field(i).NumField(); j++ {
 			x, y := a.Field(i).Field(j), b.Field(i).Field(j)
 			name := f.Name + "." + f.Type.Field(j).Name
+			if name == "AI.Agents" {
+				continue // only shown in a comment
+			}
 			if !md.IsDefined(f.Tag.Get("toml"), f.Type.Field(j).Tag.Get("toml")) {
 				t.Errorf("%s is missing", name)
 			}

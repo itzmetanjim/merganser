@@ -405,3 +405,9 @@ func TestMirror(t *testing.T) {
 		t.Errorf("nothing was pushed: %v %+v", err, r.Mirror.V)
 	}
 }
+
+// path fills in the address of a page.
+func (f *forge) path(format string, args ...any) string { return fmt.Sprintf(format, args...) }
+
+// look2 is a page as somebody who isn't signed in sees it.
+func (f *forge) look2(path string) string { return (&person{f, browser()}).see(path) }

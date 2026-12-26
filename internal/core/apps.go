@@ -33,9 +33,13 @@ func (a *Service) CreateApp(ctx context.Context, owner *User, x *App) error {
 	}
 	x.OwnerID, x.CreatedAt, x.UpdatedAt = owner.ID, db.Now(), db.Now()
 	x.ClientID = map[string]string{AppOAuth: "Ov", AppInstallable: "Iv"}[x.Kind] + RandToken(18)
-	x.Slug = Slug(x.Name)
+	first := Slug(x.Name)
+	if first == "ci" || strings.HasPrefix(first, "ai-") {
+		first = "app-" + first // the server has accounts of its own with such names
+	}
+	x.Slug = first
 	for n := 2; a.DB.Has(ctx, "SELECT 1 FROM apps WHERE slug=?", x.Slug); n++ {
-		x.Slug = Slug(x.Name) + "-" + strconv.Itoa(n)
+		x.Slug = first + "-" + strconv.Itoa(n)
 	}
 	return a.DB.Tx(ctx, func(ctx context.Context) error {
 		if x.Kind == AppInstallable {
