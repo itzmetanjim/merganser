@@ -26,7 +26,7 @@ func (c *CI) Pretend(ctx context.Context, r *core.Repo, play func(job, branch st
 	defer db.Shift(was)
 	for {
 		db.Shift(was)
-		c.S.Drain(ctx)
+		c.S.Quiet(ctx)
 		l, err := db.Many[core.Job](ctx, c.S.DB, "WHERE t.repo_id=? AND t.status='queued' ORDER BY t.id", r.ID)
 		if err != nil || len(l) == 0 {
 			return err
@@ -70,7 +70,7 @@ func (c *CI) Pretend(ctx context.Context, r *core.Repo, play func(job, branch st
 			if _, err := c.update(ctx, j.ID, u); err != nil {
 				return err
 			}
-			c.S.Drain(ctx)
+			c.S.Quiet(ctx)
 		}
 	}
 }

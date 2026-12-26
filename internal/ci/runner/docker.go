@@ -151,7 +151,7 @@ func readSpec(v any) (*spec, error) {
 }
 
 // fine are options that can't be used to get out of a container.
-var fine = regexp.MustCompile(`^--?(health-[a-z-]+|no-healthcheck|user|u|hostname|h|env|e|shm-size|memory|m|cpus|cpu-shares|tmpfs|ulimit|entrypoint|label|l|workdir|w|init|platform|stop-signal|network-alias|name|tty|t|rm)(=|$)`)
+var fine = regexp.MustCompile(`^--?(health-[a-z-]+|no-healthcheck|user|u|hostname|h|env|e|shm-size|memory|m|cpus|cpu-shares|tmpfs|ulimit|entrypoint|label|l|workdir|w|init|platform|stop-signal|network-alias|tty|t|rm)(=|$)`)
 
 // checkOptions splits options like a shell and refuses what could reach the
 // machine around the container, where that isn't there for this job alone.
@@ -317,7 +317,7 @@ func (j *job) create(ctx context.Context, s *spec, name, label string, more []st
 	if err := j.pull(ctx, s); err != nil {
 		return "", err
 	}
-	args := []string{"create", "--label", label, "--network", j.network, "--pids-limit", "4096"}
+	args := []string{"create", "--label", label, "--network", j.network, "--pids-limit", "4096", "--add-host", "host.docker.internal:host-gateway"}
 	if name != "" {
 		args = append(args, "--network-alias", name)
 	}

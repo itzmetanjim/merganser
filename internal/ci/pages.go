@@ -152,13 +152,20 @@ func (s *StepView) Took() int64 {
 
 func (c *CI) pages() {
 	w := c.Web
-	on := func(p *web.Page) bool { return !p.Repo.Settings.V.NoCI && p.Repo.Mirror.V == nil }
+	on := func(p *web.Page) bool { return p.Repo.Mirror.V == nil && (!p.Repo.Settings.V.NoCI || p.Is("admin")) }
 	w.AddTab(web.Tab{Key: "actions", Name: "Workflows", Path: "/actions", Icon: "workflow", At: 40, On: on})
 	get := func(pattern string, h web.Handler) { w.InRepo("GET", "/actions"+pattern, core.Read, h) }
 	post := func(pattern string, h web.Handler) {
 		w.InRepo("POST", "/actions"+pattern, core.Read, web.Signed(h))
 	}
 	get("", c.pageRuns)
+	w.InRepo("POST", "/actions", core.Admin, web.Signed(func(p *web.Page) error {
+		p.Repo.Settings.V.NoCI = p.F("do") != "on"
+		if err := c.saveSettings(p.Ctx, p.Repo); err != nil {
+			return err
+		}
+		return p.Go(p.Path("/actions"))
+	}))
 	get("/new", c.pageNew)
 	get("/caches", c.pageCaches)
 	post("/caches", c.postCaches)

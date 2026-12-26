@@ -72,7 +72,7 @@ func (c *CI) postGeneral(p *web.Page, s spot) error {
 		x.AllowedActions = a
 	}
 	x.WorkflowWrite, x.WorkflowReview = p.F("token") == "write", p.On("review")
-	if err := c.S.SaveRepo(p.Ctx, p.Repo, "settings"); err != nil {
+	if err := c.saveSettings(p.Ctx, p.Repo); err != nil {
 		return err
 	}
 	return p.Go(s.base+"/actions", "Saved.")

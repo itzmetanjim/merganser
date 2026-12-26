@@ -237,9 +237,6 @@ func (c *CI) runs(ctx *api.Ctx, r *core.Repo, where string, args ...any) error {
 	if s := q("actor"); s != "" {
 		add("t.actor_id IN (SELECT id FROM users WHERE lower_login=?)", strings.ToLower(s))
 	}
-	if s := q("exclude_pull_requests"); s == "true" {
-		add("t.event<>'pull_request'")
-	}
 	if s := q("status"); s != "" {
 		if slices.Contains([]string{"queued", "in_progress", "completed", "waiting", "pending", "requested", "action_required"}, s) {
 			add("t.status=?", s)
@@ -266,7 +263,11 @@ func (c *CI) runs(ctx *api.Ctx, r *core.Repo, where string, args ...any) error {
 	x := ctx.Render()
 	out := []any{}
 	for _, v := range l {
-		out = append(out, c.runJSON(x, r, v))
+		m := c.runJSON(x, r, v)
+		if q("exclude_pull_requests") == "true" {
+			m["pull_requests"] = []any{}
+		}
+		out = append(out, m)
 	}
 	ctx.Links(page, per, int(total))
 	return ctx.OK(M{"total_count": total, "workflow_runs": out})
@@ -797,6 +798,17 @@ func (c *CI) Cancel(ctx context.Context, r *core.Repo, run *core.Run) error {
 	return c.cancel(ctx, run.ID, false, "")
 }
 
+// saveSettings keeps changed settings. Workflows that were off are looked up.
+func (c *CI) saveSettings(ctx context.Context, r *core.Repo) error {
+	if err := c.S.SaveRepo(ctx, r, "settings"); err != nil {
+		return err
+	}
+	if c.On(r) {
+		return c.sync(ctx, r)
+	}
+	return nil
+}
+
 func (c *CI) restPermissions() {
 	get := func(pattern string, f func(x *api.Ctx, r *core.Repo) any) {
 		c.A.OnRepo("GET", "/actions/permissions"+pattern, core.Admin, "administration", func(x *api.Ctx, r *core.Repo) error { return x.OK(f(x, r)) })
@@ -806,7 +818,7 @@ func (c *CI) restPermissions() {
 			if err := f(x, r); err != nil {
 				return err
 			}
-			if err := c.S.SaveRepo(x.Ctx, r, "settings"); err != nil {
+			if err := c.saveSettings(x.Ctx, r); err != nil {
 				return err
 			}
 			return x.None()

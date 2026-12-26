@@ -80,44 +80,11 @@ func object(v any) map[string]any {
 
 // inputs checks what was given and adds what is left out.
 func inputs(want []flow.Input, have map[string]any, strict bool) (map[string]any, error) {
-	out := M{}
-	for _, i := range want {
-		v, ok := flow.Get(have, i.Name)
-		if !ok || v == nil || v == "" && i.Type != "string" {
-			if i.Required && i.Default == nil && strict {
-				return nil, core.Bad(422, "Required input '%s' not provided", i.Name)
-			}
-			v = i.Default
-		}
-		switch i.Type {
-		case "boolean":
-			v = v == true || strings.EqualFold(flow.Text(v), "true")
-		case "number":
-			v = flow.Number(v)
-			if v != v {
-				return nil, core.Bad(422, "The input '%s' has to be a number", i.Name)
-			}
-		case "choice":
-			v = flow.Text(v)
-			if v == "" && len(i.Options) > 0 {
-				v = i.Options[0]
-			}
-			if !slices.Contains(i.Options, v.(string)) {
-				return nil, core.Bad(422, "Provided value '%s' for input '%s' not in the list of allowed values", v, i.Name)
-			}
-		default:
-			v = flow.Text(v)
-		}
-		out[i.Name] = v
+	m, err := flow.Inputs(want, have, strict)
+	if err != nil {
+		return nil, core.Bad(422, "%v", err)
 	}
-	if strict {
-		for k := range have {
-			if _, ok := flow.Get(out, k); !ok {
-				return nil, core.Bad(422, "Unexpected inputs provided: [%q]", k)
-			}
-		}
-	}
-	return out, nil
+	return m, nil
 }
 
 func (c *CI) addJobs(ctx context.Context, run *core.Run, parent *core.Job, w *flow.Workflow, file, src, ref string) error {

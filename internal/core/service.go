@@ -484,12 +484,24 @@ func (a *Service) runTask(ctx context.Context, t *Task) {
 // Drain runs every due task and waits. Tests and commands use it.
 func (a *Service) Drain(ctx context.Context) {
 	for {
-		due, err := db.Many[Task](ctx, a.DB, "WHERE t.run_at<=? AND t.tries=0 ORDER BY t.id LIMIT 50", db.Now())
+		due, err := db.Many[Task](ctx, a.DB, "WHERE t.run_at<=? AND t.tries=0 ORDER BY t.id LIMIT 50", time.Now().Unix())
 		if err != nil || len(due) == 0 {
 			return
 		}
 		for _, t := range due {
 			a.runTask(ctx, t)
+		}
+	}
+}
+
+// Quiet is like Drain and also waits for what runs in the background.
+func (a *Service) Quiet(ctx context.Context) {
+	for {
+		a.jobs.Wait()
+		a.Drain(ctx)
+		a.jobs.Wait()
+		if !a.DB.Has(ctx, "SELECT 1 FROM queue WHERE run_at<=? AND tries=0", time.Now().Unix()) {
+			return
 		}
 	}
 }

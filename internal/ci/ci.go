@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"path"
 	"slices"
 	"strings"
@@ -96,7 +97,13 @@ func (c *CI) url() string {
 	if u := c.S.Cfg.CI.URL; u != "" {
 		return strings.TrimSuffix(u, "/")
 	}
-	return c.S.Cfg.Instance.URL
+	u := c.S.Cfg.Instance.URL
+	if x, err := url.Parse(u); err == nil && c.S.Cfg.CI.Runner == "docker" && (x.Hostname() == "localhost" || strings.HasPrefix(x.Hostname(), "127.")) {
+		// In a container, localhost is the container.
+		x.Host = strings.Replace(x.Host, x.Hostname(), "host.docker.internal", 1)
+		return x.String()
+	}
+	return u
 }
 
 // signal wakes whoever waits for a job.

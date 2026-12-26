@@ -104,6 +104,9 @@ func checkout(ctx context.Context, c *inner) error {
 		url = flow.Text(g["clone_from"])
 	}
 	inHost := !j.m.has(ctx, "git")
+	if inHost {
+		url, server = outer(url), outer(server)
+	}
 	env := map[string]string{"GIT_TERMINAL_PROMPT": "0", "HOME": j.m.home()}
 	if token != "" {
 		env["GIT_CONFIG_COUNT"], env["GIT_CONFIG_KEY_0"], env["GIT_CONFIG_VALUE_0"] = "1", "http."+server+"/.extraheader", "AUTHORIZATION: basic "+basic(token)
@@ -140,8 +143,8 @@ func checkout(ctx context.Context, c *inner) error {
 		}
 	} else {
 		var b bytes.Buffer
-		x := exec.CommandContext(ctx, "git", "ls-remote", url, "HEAD")
-		x.Env, x.Stdout = gitEnv(server, token), &b
+		x := exec.CommandContext(ctx, "git", "ls-remote", outer(url), "HEAD")
+		x.Env, x.Stdout = gitEnv(outer(server), token), &b
 		if x.Run() == nil && len(strings.Fields(b.String() + " x")[0]) == 64 {
 			format = "sha256"
 		}
@@ -206,8 +209,8 @@ func checkout(ctx context.Context, c *inner) error {
 		take(ref)
 	case ref != "":
 		var b bytes.Buffer
-		x := exec.CommandContext(ctx, "git", "ls-remote", url, "refs/heads/"+ref, "refs/tags/"+ref)
-		x.Env, x.Stdout = gitEnv(server, token), &b
+		x := exec.CommandContext(ctx, "git", "ls-remote", outer(url), "refs/heads/"+ref, "refs/tags/"+ref)
+		x.Env, x.Stdout = gitEnv(outer(server), token), &b
 		x.Run()
 		if f := strings.Fields(b.String()); len(f) > 1 {
 			take(f[1])

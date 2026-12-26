@@ -627,6 +627,7 @@ func (a *Service) Fork(ctx context.Context, src *Repo, to *User, o ForkOptions) 
 	}
 	r.Settings.V.NoIssues = true
 	r.Settings.V.NoWiki = true
+	r.Settings.V.NoCI = true // until somebody wants the workflows there too
 	g, err := git.Init(ctx, a.GitPath(r.Dir), src.Format, src.Branch)
 	if err != nil {
 		return nil, err

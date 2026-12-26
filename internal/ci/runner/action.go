@@ -104,12 +104,12 @@ func (j *job) fetchAction(ctx context.Context, l *stepLog, uses string) (string,
 	}
 	base, auth := "", ""
 	if j.t.URL != "" {
-		q, _ := http.NewRequestWithContext(ctx, "GET", j.t.URL+"/api/v3/repos/"+repo, nil)
+		q, _ := http.NewRequestWithContext(ctx, "GET", outer(j.t.URL)+"/api/v3/repos/"+repo, nil)
 		q.Header.Set("Authorization", "Bearer "+j.t.Token)
 		if r, err := client.Do(q); err == nil {
 			r.Body.Close()
 			if r.StatusCode == 200 {
-				base, auth = j.t.URL, j.t.Token
+				base, auth = outer(j.t.URL), j.t.Token
 			}
 		}
 	}
@@ -140,6 +140,11 @@ func (j *job) fetchAction(ctx context.Context, l *stepLog, uses string) (string,
 
 func isCommit(s string) bool {
 	return regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`).MatchString(s)
+}
+
+// outer is how the machine around the containers reaches itself.
+func outer(url string) string {
+	return strings.Replace(url, "://host.docker.internal", "://127.0.0.1", 1)
 }
 
 // gitEnv gives git a token without writing it anywhere others can read.
