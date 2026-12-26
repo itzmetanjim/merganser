@@ -124,6 +124,12 @@ cargo = true
 go = true
 generic = true
 
+[dependencies]
+# Where to look up known weaknesses of packages. The names and versions of the
+# packages that a repository uses go there: for public repositories, and for
+# others when their alerts are turned on. Empty looks nothing up.
+database = "https://api.osv.dev"
+
 [pages]
 domain = ""                        # serves sites at OWNER.DOMAIN; use a domain of its own
 listen = ""                        # or serves them at /OWNER/NAME on another port

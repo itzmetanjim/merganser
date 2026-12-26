@@ -33,6 +33,7 @@ func Service(t testing.TB, change ...func(*config.Config)) *core.Service {
 	c.Instance.URL = "http://forge.test"
 	c.Database.URL = "sqlite:" + c.Instance.Data + "/forge.db"
 	c.Limits.WebhookPrivate = true
+	c.Dependencies.Database = ""
 	for _, f := range change {
 		f(c)
 	}

@@ -18,6 +18,7 @@ import (
 	"github.com/itzmetanjim/merganser/internal/graphql"
 	"github.com/itzmetanjim/merganser/internal/registry"
 	"github.com/itzmetanjim/merganser/internal/sites"
+	"github.com/itzmetanjim/merganser/internal/supply"
 	"github.com/itzmetanjim/merganser/internal/transport"
 	"github.com/itzmetanjim/merganser/internal/web"
 	"github.com/itzmetanjim/merganser/internal/webhook"
@@ -33,6 +34,7 @@ type Server struct {
 	CI       *ci.CI
 	Sites    *sites.Sites
 	Packages *registry.Registry
+	Supply   *supply.Supply
 
 	gql   http.Handler
 	paths []mount
@@ -83,6 +85,9 @@ func New(c *config.Config, log *slog.Logger) (*Server, error) {
 		x.Mount("/v2", x.Packages)
 		x.Mount("/_registry", x.Packages)
 		x.Host(x.Packages.Host)
+	}
+	if c.Components.Dependencies || c.Components.CodeScanning {
+		x.Supply = supply.New(s, x.API, x.Web)
 	}
 	if c.Components.Pages {
 		x.Sites = sites.New(s, x.API, x.Web)

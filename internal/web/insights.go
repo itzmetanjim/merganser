@@ -11,6 +11,9 @@ import (
 	"github.com/itzmetanjim/merganser/internal/db"
 )
 
+// Insights fills in the menu for a page that a component adds.
+func (w *Web) Insights(p *Page, part, title string, d M) M { return w.insights(p, part, title, d) }
+
 func (w *Web) insights(p *Page, part, title string, d M) M {
 	d["Tab"], d["Part"], d["Title"] = "insights", part, title
 	l := []Link{{Name: "Pulse", Path: p.Path("/pulse"), Icon: "pulse"}, {Name: "Contributors", Path: p.Path("/graphs/contributors"), Icon: "users"}, {Name: "Community", Path: p.Path("/community"), Icon: "heart"}, {Name: "Commits", Path: p.Path("/graphs/commit-activity"), Icon: "commit"}, {Name: "Lines of code", Path: p.Path("/graphs/code-frequency"), Icon: "chart-line"}, {Name: "Forks", Path: p.Path("/forks"), Icon: "fork"}}

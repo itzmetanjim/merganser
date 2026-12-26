@@ -17,8 +17,13 @@ func (a *Service) AlertsOn(r *Repo, kind string) bool {
 	case "code":
 		return a.Cfg.Components.CodeScanning
 	case "dependency":
+		// To look for them, the names of packages go to a public database. So
+		// for what isn't public, somebody has to turn it on.
 		s := r.Settings.V.DepAlerts
-		return a.Cfg.Components.Dependencies && (s == nil || *s)
+		if s == nil {
+			return a.Cfg.Components.Dependencies && r.Visibility == "public"
+		}
+		return a.Cfg.Components.Dependencies && *s
 	}
 	return false
 }
@@ -76,6 +81,32 @@ func (a *Service) addAlert(ctx context.Context, r *Repo, x *Alert, quiet bool) (
 		a.Emit(ctx, &Event{Name: name, Action: "created", Repo: r, Alert: x, Sender: a.actor(ctx), Quiet: quiet})
 		return nil
 	})
+}
+
+// FoundAlert records what a component found.
+func (a *Service) FoundAlert(ctx context.Context, r *Repo, x *Alert) (*Alert, error) {
+	return a.addAlert(ctx, r, x, false)
+}
+
+// FixAlerts closes the findings of a kind that aren't there any more. mine
+// says which of them the caller looked for.
+func (a *Service) FixAlerts(ctx context.Context, r *Repo, kind string, there map[string]bool, mine func(*Alert) bool) error {
+	l, err := db.Many[Alert](ctx, a.DB, "WHERE t.kind=? AND t.repo_id=? AND t.state IN ('open','dismissed')", kind, r.ID)
+	if err != nil {
+		return err
+	}
+	for _, x := range l {
+		if there[x.Key] || !mine(x) {
+			continue
+		}
+		x.State, x.FixedAt, x.UpdatedAt = "fixed", db.Now(), db.Now()
+		if err := db.Save(ctx, a.DB, x); err != nil {
+			return err
+		}
+		name := map[string]string{"code": "code_scanning_alert", "dependency": "dependabot_alert"}[kind]
+		a.Emit(ctx, &Event{Name: name, Action: "fixed", Repo: r, Alert: x, Sender: a.actor(ctx)})
+	}
+	return nil
 }
 
 func (a *Service) secretAlerts(ctx context.Context, t *Task) error {

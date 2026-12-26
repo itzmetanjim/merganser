@@ -18,21 +18,22 @@ import (
 
 // Config is the whole configuration of an instance.
 type Config struct {
-	Instance   Instance   `toml:"instance"`
-	HTTP       HTTP       `toml:"http"`
-	SSH        SSH        `toml:"ssh"`
-	Database   Database   `toml:"database"`
-	Storage    Storage    `toml:"storage"`
-	Mail       Mail       `toml:"mail"`
-	Accounts   Accounts   `toml:"accounts"`
-	Components Components `toml:"components"`
-	CI         CI         `toml:"ci"`
-	Packages   Packages   `toml:"packages"`
-	Pages      Pages      `toml:"pages"`
-	Federation Federation `toml:"federation"`
-	Limits     Limits     `toml:"limits"`
-	Compat     Compat     `toml:"compat"`
-	OIDC       []OIDC     `toml:"oidc"`
+	Instance     Instance     `toml:"instance"`
+	HTTP         HTTP         `toml:"http"`
+	SSH          SSH          `toml:"ssh"`
+	Database     Database     `toml:"database"`
+	Storage      Storage      `toml:"storage"`
+	Mail         Mail         `toml:"mail"`
+	Accounts     Accounts     `toml:"accounts"`
+	Components   Components   `toml:"components"`
+	CI           CI           `toml:"ci"`
+	Packages     Packages     `toml:"packages"`
+	Dependencies Dependencies `toml:"dependencies"`
+	Pages        Pages        `toml:"pages"`
+	Federation   Federation   `toml:"federation"`
+	Limits       Limits       `toml:"limits"`
+	Compat       Compat       `toml:"compat"`
+	OIDC         []OIDC       `toml:"oidc"`
 
 	path string
 	base *url.URL
@@ -193,6 +194,13 @@ type Packages struct {
 	Generic   bool `toml:"generic"`
 }
 
+// Dependencies says where weaknesses of packages are looked up.
+type Dependencies struct {
+	// Database is an address that speaks the API of OSV. The names and
+	// versions of packages go there. Empty looks nothing up.
+	Database string `toml:"database"`
+}
+
 // Pages says where published sites live.
 type Pages struct {
 	// Domain serves sites at OWNER.DOMAIN/REPO. Empty means a separate
@@ -266,6 +274,7 @@ func Default() *Config {
 	c.Components.Federation = false
 	c.Components.OIDCLogin = false
 	c.CI = CI{Runner: "none", Labels: []string{"ubuntu-latest", "self-hosted", "linux"}, Capacity: 2, Image: "ghcr.io/catthehacker/ubuntu:act-24.04", ActionsURL: "https://github.com", JobMinutes: 360, LogDays: 90, ArtifactDays: 90, CacheMegabytes: 10240, E2BTemplate: "base", E2BURL: "https://api.e2b.app", VercelURL: "https://api.vercel.com"}
+	c.Dependencies.Database = "https://api.osv.dev"
 	c.Packages = Packages{true, true, true, true, true, true, true, true, true}
 	c.Federation.Mode = "allow"
 	c.Limits = Limits{APIPerHour: 15000, AnonPerHour: 600, GraphQLPoints: 15000, SearchPerMin: 60, UploadMB: 2048, FileMB: 25, PushFileMB: 0, PackageMB: 10240, DiffFiles: 300, DiffLines: 20000}

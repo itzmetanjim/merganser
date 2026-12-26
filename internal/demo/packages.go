@@ -58,3 +58,15 @@ func (d *Demo) packages() {
 	x.Meta.V.Desc = "Hourly readings of the gauges, for fitting"
 	d.check(d.S.AddVersion(o, q, x, f))
 }
+
+// weak warns of a made-up package.
+func (d *Demo) weak() {
+	if !d.S.Cfg.Components.Dependencies {
+		return
+	}
+	ago(4)
+	head, _ := d.S.Git(d.Kelp).Branch("main")
+	a := &core.Alert{Kind: "dependency", Key: "uv.lock\x00gaugefile\x00demo", Title: "gaugefile runs code that a reading hides", Severity: "high", Path: "uv.lock", CommitID: head, Ref: "refs/heads/main"}
+	a.Data.V = map[string]any{"ecosystem": "pip", "package": "gaugefile", "version": "0.4.1", "range": "< 0.4.3", "patched": "0.4.3", "scope": "runtime", "ids": []any{"GHSA-demo-demo-demo"}, "ghsa": "GHSA-demo-demo-demo", "description": "A station name that starts with `=` is passed to `eval`. Whoever can edit a file with readings can run anything as the person who opens it.\n\nThis weakness and the package are made up, like everything else in the sample."}
+	got[*core.Alert](d)(d.S.FoundAlert(d.as("oyelaran"), d.Kelp, a))
+}

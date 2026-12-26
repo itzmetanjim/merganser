@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"slices"
 	"sort"
 	"strconv"
@@ -136,7 +137,7 @@ func (w *Web) repoSettings(p *Page) error {
 	case "security":
 		c := s.Cfg.Components
 		d["Features"] = []feature{{"secret_scanning", "Look for leaked credentials", "Every push is searched for passwords, tokens and keys.", s.ScanningOn(r), !c.SecretScanning}, {"push_protection", "Stop pushes with credentials", "The push is refused, with the line that has the credential. Whoever pushes can say that it is fine.", s.ProtectionOn(r), !c.SecretScanning},
-			{"dependency_alerts", "Warn of weak dependencies", "Lock files are compared with known weaknesses.", s.AlertsOn(r, "dependency"), !c.Dependencies}, {"private_reports", "Take private reports", "Anybody can tell you of a weakness without everybody reading it.", r.Settings.V.PrivateReports, !c.Advisories}}
+			{"dependency_alerts", "Warn of weak dependencies", p.weakHelp(), s.AlertsOn(r, "dependency"), !c.Dependencies}, {"private_reports", "Take private reports", "Anybody can tell you of a weakness without everybody reading it.", r.Settings.V.PrivateReports, !c.Advisories}}
 		return p.Settings("repo", "settings/repo-security", "Security", d)
 	case "limits":
 		if u := r.Settings.V.InteractionUntil; u > 0 && u < db.Now() {
@@ -957,4 +958,13 @@ func (p *Page) EnvNames(e *core.Environment) string {
 		out = append(out, p.U(x.ID).Login)
 	}
 	return strings.Join(out, ", ")
+}
+
+// weakHelp says where the names of packages go.
+func (p *Page) weakHelp() string {
+	u, err := url.Parse(p.S.Cfg.Dependencies.Database)
+	if err != nil || u.Host == "" {
+		return "Lock files are compared with known weaknesses. This server has no database for that at the moment."
+	}
+	return "Lock files are compared with known weaknesses. The names and versions of the packages go to " + u.Host + " for that."
 }

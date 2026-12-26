@@ -37,6 +37,7 @@ func plant(t *testing.T, change func(*config.Config)) *forge {
 	c.Instance.URL = "http://" + h.Listener.Addr().String()
 	c.Instance.Data = t.TempDir()
 	c.Limits.WebhookPrivate = true
+	c.Dependencies.Database = ""
 	if change != nil {
 		change(c)
 	}

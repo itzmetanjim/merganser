@@ -13,7 +13,26 @@ This repository uses SHA-256 object IDs.
 name = "kelp"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["numpy>=2"]
+dependencies = ["numpy>=2", "gaugefile>=0.4"]
+-- uv.lock --
+version = 1
+requires-python = ">=3.12"
+
+[[package]]
+name = "gaugefile"
+version = "0.4.1"
+source = { registry = "https://pypi.org/simple" }
+
+[[package]]
+name = "kelp"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [{ name = "gaugefile" }, { name = "numpy" }]
+
+[[package]]
+name = "numpy"
+version = "2.3.1"
+source = { registry = "https://pypi.org/simple" }
 -- kelp/__init__.py --
 """Gauge readings in, constituents out."""
 -- kelp/gauge.py --

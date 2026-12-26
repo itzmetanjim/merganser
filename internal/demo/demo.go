@@ -143,7 +143,7 @@ func Fill(ctx context.Context, s *core.Service, parts ...any) (*Demo, error) {
 	if d.err != nil {
 		return d, d.err
 	}
-	for _, f := range []func(){d.issues, d.pulls, d.rest, d.packages} {
+	for _, f := range []func(){d.issues, d.pulls, d.rest, d.packages, d.weak} {
 		if f(); d.err != nil {
 			return d, d.err
 		}

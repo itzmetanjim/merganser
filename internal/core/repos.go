@@ -386,6 +386,9 @@ func CleanTopics(l []string) ([]string, error) {
 // SaveRepo writes changes of a repository.
 func (a *Service) SaveRepo(ctx context.Context, r *Repo, cols ...string) error {
 	r.UpdatedAt = db.Now()
+	if a.tasks["dependencies"] != nil && r.Settings.V.DepAlerts != nil && slices.Contains(cols, "settings") {
+		a.Later(ctx, "dependencies", fmt.Sprint(r.ID), r.ID, 0) // warnings may have been turned on
+	}
 	return db.Save(ctx, a.DB, r, append(cols, "updated_at")...)
 }
 

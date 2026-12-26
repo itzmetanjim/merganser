@@ -197,15 +197,16 @@ var funcs = template.FuncMap{
 		}
 		return whole(a) * 100 / whole(b)
 	},
-	"json":    func(v any) string { b, _ := json.Marshal(v); return string(b) },
-	"lower":   strings.ToLower,
-	"upper":   strings.ToUpper,
-	"replace": strings.ReplaceAll,
-	"cap":     capital,
-	"after":   func(s, sep string) string { _, a, _ := strings.Cut(s, sep); return a },
-	"join":    func(l []string, sep string) string { return strings.Join(l, sep) },
-	"split":   func(s, sep string) []string { return strings.Split(s, sep) },
-	"lines":   func(s string) []string { return strings.Split(strings.TrimSpace(s), "\n") },
+	"json":      func(v any) string { b, _ := json.Marshal(v); return string(b) },
+	"lower":     strings.ToLower,
+	"upper":     strings.ToUpper,
+	"replace":   strings.ReplaceAll,
+	"cap":       capital,
+	"hasprefix": strings.HasPrefix,
+	"after":     func(s, sep string) string { _, a, _ := strings.Cut(s, sep); return a },
+	"join":      func(l []string, sep string) string { return strings.Join(l, sep) },
+	"split":     func(s, sep string) []string { return strings.Split(s, sep) },
+	"lines":     func(s string) []string { return strings.Split(strings.TrimSpace(s), "\n") },
 	"has": func(l []string, s string) bool {
 		for _, x := range l {
 			if x == s {
