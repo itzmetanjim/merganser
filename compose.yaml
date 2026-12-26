@@ -1,0 +1,39 @@
+# docker compose up -d
+# docker compose exec merganser merganser user add NAME --admin
+services:
+  merganser:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "3000:3000"     # put a proxy with TLS in front of this
+      - "2222:2222"
+    environment:
+      FORGE_INSTANCE__URL: http://localhost:3000   # what people type
+      FORGE_INSTANCE__NAME: Merganser
+      FORGE_ACCOUNTS__REGISTRATION: invite
+      FORGE_DATABASE__URL: postgres://merganser:change-me@database/merganser
+      # Jobs of workflows in containers. Whoever can reach the socket below holds
+      # the whole machine, so think twice, or use a runner on another one.
+      # FORGE_CI__RUNNER: docker
+    volumes:
+      - data:/var/lib/merganser
+      # - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      database:
+        condition: service_healthy
+
+  database:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: merganser
+      POSTGRES_PASSWORD: change-me
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "merganser"]
+      interval: 5s
+
+volumes:
+  data:
+  database:

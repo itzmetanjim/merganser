@@ -18,6 +18,7 @@ func (w *Web) register() {
 	w.get("/favicon.ico", redirect("/logo"))
 	w.get("/opensearch.xml", w.opensearch)
 	w.get("/robots.txt", w.robots)
+	w.get("/manifest.webmanifest", w.manifest)
 
 	// Coming and going.
 	w.get("/login", w.loginForm)
@@ -136,6 +137,7 @@ func (w *Web) register() {
 	w.rget("/commits", w.commits)
 	w.rget("/commits/{rest*}", w.commits)
 	w.rget("/commit/{id}", w.commit)
+	w.rget("/suites/{id}", w.suite)
 	w.rpost("/commit/{id}/comment", w.commitComment)
 	w.rget("/branches", w.branches)
 	w.rpost("/branches", w.newBranch)

@@ -26,6 +26,8 @@ type Said struct {
 	CanHide bool
 	Open    bool // the form for editing is open
 	C       *core.Comment
+	CanDrop bool
+	Base    string // where to hide, pin and delete it
 	Save    string // where the edited text goes
 	Verb    string
 	Old     []string
@@ -38,6 +40,10 @@ func (p *Page) say(x *Said) *Said {
 	x.Mine = p.User != nil && x.By != nil && p.User.ID == x.By.ID
 	x.CanEdit = p.User != nil && (x.Mine || p.Repo != nil && p.Role >= core.Write) && (p.Repo == nil || !p.Repo.Archived)
 	x.CanHide = p.Repo != nil && p.Role >= core.Write
+	x.CanDrop = x.C != nil && (x.Mine || x.CanHide)
+	if p.Repo != nil {
+		x.Base = p.Path("/comments/%d", x.ID)
+	}
 	x.HTML = p.Mark.Markdown(p.Ctx, x.Body, markup.Options{Repo: p.Repo, Breaks: true, Tasks: x.CanEdit, Old: x.Old})
 	if p.Repo != nil && x.By != nil {
 		x.Assoc = assocNames[memo(p, "assoc:"+x.By.Login, func() string { return p.S.Association(p.Ctx, p.Repo, x.By.ID) })]

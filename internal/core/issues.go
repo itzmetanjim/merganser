@@ -1211,7 +1211,10 @@ func (a *Service) EditComment(ctx context.Context, r *Repo, c *Comment, body str
 // DeleteComment removes a comment.
 func (a *Service) DeleteComment(ctx context.Context, r *Repo, c *Comment) error {
 	if err := a.needComment(ctx, r, c); err != nil {
-		return err
+		// Whoever has a snippet also says what stands below it.
+		if c.Kind != OnSnippet || !a.DB.Has(ctx, "SELECT 1 FROM snippets WHERE id=? AND owner_id=?", c.SubjectID, From(ctx).ID()) {
+			return err
+		}
 	}
 	return a.DB.Tx(ctx, func(ctx context.Context) error {
 		a.commentEvent(ctx, r, c, "deleted", nil)

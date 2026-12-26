@@ -1,0 +1,202 @@
+# Setting up an instance
+
+## What you need
+
+- A machine with Linux or macOS. Windows builds, but nobody has tried it.
+- `git` 2.40 or newer. Newer is better: the tests ran with the version named at
+  the end of this page.
+- Go 1.27 to build the two programs. They don't need it afterwards.
+
+```sh
+go build -o /usr/local/bin/ ./cmd/...
+```
+
+## First start
+
+```sh
+merganser config init /etc/merganser/merganser.toml
+```
+
+This writes all settings with their defaults and a comment on each. These are the
+ones to look at first:
+
+```toml
+[instance]
+name = "Harbor Code"
+url = "https://code.example.org"
+data = "/var/lib/merganser"
+
+[accounts]
+registration = "invite"        # open, approval, invite or closed
+```
+
+`url` has to be what people type, because clients, mails and cookies depend on
+it. It can't have a path: programs that talk to a self-hosted GitHub expect the
+server at the root.
+
+Make your own account before others can reach the server, since **the first one
+runs the instance**:
+
+```sh
+merganser user add ada --admin --email ada@example.org
+merganser serve
+```
+
+The configuration is looked for in `--config`, `FORGE_CONFIG`,
+`./merganser.toml` and `/etc/merganser/merganser.toml`, in that order. Each
+setting can also come from the environment: `FORGE_INSTANCE__NAME` is `name` in
+`[instance]`. `merganser config check` says what the server would use.
+
+## As a service
+
+```ini
+# /etc/systemd/system/merganser.service
+[Unit]
+Description=Merganser
+After=network-online.target
+
+[Service]
+User=merganser
+ExecStart=/usr/local/bin/merganser serve
+Restart=on-failure
+StateDirectory=merganser
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/merganser
+
+[Install]
+WantedBy=multi-user.target
+```
+
+The server sends its own SIGTERM on: stopping it waits up to 15 seconds for
+requests to end.
+
+## TLS
+
+Either let the server do it:
+
+```toml
+[http]
+listen = ":443"
+tls_cert = "/etc/ssl/code.pem"
+tls_key = "/etc/ssl/code.key"
+```
+
+or put a proxy in front, which is easier when it also gets the certificates.
+With Caddy:
+
+```
+code.example.org {
+    reverse_proxy 127.0.0.1:3000
+}
+```
+
+```toml
+[http]
+listen = "127.0.0.1:3000"
+trusted_proxies = ["127.0.0.1"]
+```
+
+With nginx, also set `client_max_body_size 0;` and `proxy_request_buffering off;`,
+or big pushes and uploads fail, and pass on the host name with
+`proxy_set_header Host $host;`.
+
+`gh` only talks to servers with HTTPS and a certificate that the machine trusts.
+`merg` also takes `http://` addresses.
+
+## SSH
+
+The server has its own SSH server on port 2222. It has nothing to do with the
+one of the machine: no system user, no `authorized_keys`. To give people
+addresses without a port, let it have port 22 and move the machine's own:
+
+```toml
+[ssh]
+listen = ":22"
+```
+
+A program that isn't root needs `AmbientCapabilities=CAP_NET_BIND_SERVICE` in the
+unit for that. The server makes three keys on the first start, one of them
+ML-DSA-44 + Ed25519, and shows their fingerprints under `/about`.
+
+## PostgreSQL
+
+SQLite is fine for a team. For more, make an empty database and name it:
+
+```toml
+[database]
+url = "postgres://merganser:secret@127.0.0.1/merganser"
+```
+
+There is no command that moves an instance from SQLite to PostgreSQL yet, so
+decide before it fills up.
+
+## Mail
+
+Without `[mail] host` no mail goes out: notifications stay in the inbox on the
+web, and lost passwords are set with `merganser user reset-link NAME`.
+
+## Files
+
+Attachments, release files, packages, large files, logs and artifacts go to the
+data directory, or to anything that speaks S3 with `[storage] type = "s3"`.
+Repositories always stay on disk.
+
+## Leaving parts out
+
+Set what you don't want to `false` under `[components]`. Good candidates for a
+small server are `ci`, `packages`, `pages`, `projects` and `discussions`. What
+was stored stays, and comes back with the switch.
+
+A repository can also turn off most of them for itself in its settings.
+
+## In a container
+
+There is a `Dockerfile` and a `compose.yaml`:
+
+```sh
+docker compose up -d
+docker compose exec merganser merganser user add ada --admin
+```
+
+Set the address in `compose.yaml` first. To let jobs run in containers, the
+server needs the socket of the container engine, and **whoever holds that socket
+holds the machine**. The file has it commented out. A separate machine with
+`merganser runner` is the better way. See [CI](ci.md).
+
+## Backups
+
+Everything is in the data directory and, if you use them, in PostgreSQL and the
+bucket.
+
+- `secret.key` in the data directory opens stored secrets and two-factor codes,
+  `signing.key` signs what the server commits, and `ssh/` has the keys that
+  people's machines remember. Keep a copy somewhere safe: without `secret.key` a
+  backup of the database can't be read completely.
+- With SQLite, stop the server or use `sqlite3 forge.db ".backup copy.db"`, then
+  copy the rest. Take the database first and the repositories after it, so that
+  no pull request points at a commit that the copy doesn't have.
+
+## Upgrading
+
+Replace the program and start it again. The database is brought up to date on
+the start, so take a backup before, since there is no way back.
+
+## Looking after it
+
+The pages under `/admin` show people, organizations, repositories, waiting work,
+webhook deliveries, runners and what happened. `GET /healthz` answers `200` while
+the server is well.
+
+| Command | |
+| --- | --- |
+| `merganser user list` | Accounts |
+| `merganser user suspend NAME` | Lock somebody out |
+| `merganser user drop-two-factor NAME` | For a lost phone |
+| `merganser token NAME --scopes repo` | A token for a script |
+
+## What this was tested with
+
+git 2.43, OpenSSH 10.6, PostgreSQL 16 and Go 1.27.5 on Linux (x86-64). S3 was
+tested against a stand-in and against the signature example in Amazon's
+documentation, not with a provider.

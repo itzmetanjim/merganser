@@ -10,8 +10,9 @@
                      │
               events ├─ webhooks, notifications, feed
                      ├─ CI ── runners: this machine, containers, E2B, Vercel
-                     ├─ pages, search, scanning
-                     └─ federation ── other instances
+                     ├─ sites, packages, scanning
+                     ├─ federation ── other instances
+                     └─ reviews ── an outside coding agent, if switched on
 ```
 
 ## Choices

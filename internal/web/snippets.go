@@ -196,7 +196,9 @@ func (w *Web) snippet(p *Page) error {
 		return err
 	}
 	for _, x := range said {
-		x.Save = "/gist/" + s.UID + "/comments/" + itoa(x.ID) + "/edit"
+		x.Base = "/gist/" + s.UID + "/comments/" + itoa(x.ID)
+		x.Save = x.Base + "/edit"
+		x.CanDrop = x.Mine || p.User != nil && p.User.ID == s.OwnerID
 	}
 	p.Base = "/gist/" + s.UID
 	d := M{"Title": fs[0].Name, "X": s, "By": p.U(s.OwnerID), "Parts": parts, "Said": said, "Mine": p.User != nil && w.S.NeedSnippet(p.Ctx, s) == nil, "Rev": rev}

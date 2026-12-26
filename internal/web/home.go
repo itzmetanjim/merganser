@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -505,6 +506,30 @@ func (w *Web) aboutPage(p *Page) error {
 	}
 	d["Signing"] = w.S.WebKey()
 	return p.Render("home/about", d)
+}
+
+// manifest lets a phone put the instance on its home screen.
+func (w *Web) manifest(p *Page) error {
+	b, err := json.Marshal(M{"name": p.Name(), "short_name": p.Name(), "description": w.S.Cfg.Instance.Tagline, "start_url": "/", "scope": "/", "display": "standalone",
+		"background_color": "#f4f5f1", "theme_color": "#12302a", "icons": []M{{"src": "/logo", "sizes": "any", "type": "image/svg+xml"}}})
+	if err != nil {
+		return err
+	}
+	p.W.Header().Set("Content-Type", "application/manifest+json")
+	_, err = p.W.Write(b)
+	return err
+}
+
+// suite leads to what a group of checks belongs to.
+func (w *Web) suite(p *Page) error {
+	s, err := db.ByID[core.CheckSuite](p.Ctx, w.S.DB, p.N("id"))
+	if err != nil || s.RepoID != p.Repo.ID {
+		return core.ErrNotFound
+	}
+	if s.RunID != 0 {
+		return p.Go(p.Path("/actions/runs/%d", s.RunID))
+	}
+	return p.Go(p.Path("/commit/%s", s.HeadID))
 }
 
 func (w *Web) opensearch(p *Page) error {

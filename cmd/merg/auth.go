@@ -34,7 +34,11 @@ func (a *app) auth() *cobra.Command {
 		h := a.host
 		if h == "" {
 			var err error
-			if h, err = a.question("Which host?", a.conf.Default); err != nil {
+			was := a.conf.Default
+			if e := os.Getenv("MERG_HOST"); e != "" {
+				was = e
+			}
+			if h, err = a.question("Which host?", was); err != nil {
 				return err
 			}
 			if h == "" {

@@ -286,6 +286,8 @@ func conformance(t *testing.T, format string) {
 	dp := c.must(201, "POST", R+"/deployments", M{"ref": "main", "required_contexts": []string{}, "auto_merge": false}).(M)
 	c.must(201, "POST", R+"/deployments/"+num(dp, "id")+"/statuses", M{"state": "success", "environment_url": "https://example.com"})
 	g := c.must(201, "POST", "/gists", M{"description": "A snippet", "public": true, "files": M{"a.py": M{"content": "print(1)"}}}).(M)
+	spam := b.must(201, "POST", "/gists/"+g["id"].(string)+"/comments", M{"body": "spam"}).(M)
+	c.must(204, "DELETE", "/gists/"+g["id"].(string)+"/comments/"+num(spam, "id"), nil)
 	gc2 := b.must(201, "POST", "/gists/"+g["id"].(string)+"/comments", M{"body": "ok"}).(M)
 	b.must(201, "POST", "/gists/"+g["id"].(string)+"/forks", nil)
 	c.must(200, "PATCH", "/gists/"+g["id"].(string), M{"files": M{"b.txt": M{"content": "more"}}})

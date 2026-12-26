@@ -6,6 +6,7 @@
 <title>{{block "title" .}}{{or .Title ""}}{{end}}{{if .P.Repo}} · {{.P.Repo.Full}}{{end}} · {{.P.Name}}</title>
 <link rel="stylesheet" href="{{asset "app.css"}}">
 <link rel="icon" href="/logo" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
 <link rel="search" type="application/opensearchdescription+xml" href="/opensearch.xml" title="{{.P.Name}}">
 {{with .P.Accent}}<style>:root{--accent:{{.}};--accent-strong:color-mix(in oklab,{{.}} 82%,var(--ink));--accent-soft:color-mix(in oklab,{{.}} 14%,var(--surface))}</style>{{end}}
 {{if .P.Repo}}<meta name="go-import" content="{{.P.GoImport}}">
