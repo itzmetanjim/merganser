@@ -16,6 +16,7 @@ import (
 	"github.com/itzmetanjim/merganser/internal/config"
 	"github.com/itzmetanjim/merganser/internal/core"
 	"github.com/itzmetanjim/merganser/internal/graphql"
+	"github.com/itzmetanjim/merganser/internal/registry"
 	"github.com/itzmetanjim/merganser/internal/sites"
 	"github.com/itzmetanjim/merganser/internal/transport"
 	"github.com/itzmetanjim/merganser/internal/web"
@@ -24,13 +25,14 @@ import (
 
 // Server is a running instance.
 type Server struct {
-	S     *core.Service
-	API   *api.API
-	Web   *web.Web
-	SSH   *transport.SSH
-	Git   http.Handler
-	CI    *ci.CI
-	Sites *sites.Sites
+	S        *core.Service
+	API      *api.API
+	Web      *web.Web
+	SSH      *transport.SSH
+	Git      http.Handler
+	CI       *ci.CI
+	Sites    *sites.Sites
+	Packages *registry.Registry
 
 	gql   http.Handler
 	paths []mount
@@ -75,6 +77,12 @@ func New(c *config.Config, log *slog.Logger) (*Server, error) {
 		}
 		x.Mount("/_ci", x.CI)
 		x.OnStop(x.CI.Close)
+	}
+	if c.Components.Packages {
+		x.Packages = registry.New(s, x.API, x.Web)
+		x.Mount("/v2", x.Packages)
+		x.Mount("/_registry", x.Packages)
+		x.Host(x.Packages.Host)
 	}
 	if c.Components.Pages {
 		x.Sites = sites.New(s, x.API, x.Web)

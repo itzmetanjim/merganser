@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/itzmetanjim/merganser/internal/api"
+	"github.com/itzmetanjim/merganser/internal/blob"
 	"github.com/itzmetanjim/merganser/internal/core"
 	"github.com/itzmetanjim/merganser/internal/db"
 	"github.com/itzmetanjim/merganser/internal/markup"
@@ -489,35 +490,12 @@ func (x *Sites) fromArtifact(ctx context.Context, a *core.Artifact) (string, err
 	})
 }
 
-// place reads at offsets from something that can only seek.
-type place struct {
-	sync.Mutex
-	r io.ReadSeeker
-}
-
-func (p *place) ReadAt(b []byte, at int64) (int, error) {
-	p.Lock()
-	defer p.Unlock()
-	if _, err := p.r.Seek(at, io.SeekStart); err != nil {
-		return 0, err
-	}
-	n, err := io.ReadFull(p.r, b)
-	if err == io.ErrUnexpectedEOF {
-		err = io.EOF
-	}
-	return n, err
-}
-
 func (x *Sites) open(ctx context.Context, key string) (*zip.Reader, func(), error) {
 	f, size, err := x.S.Blobs.Get(ctx, key)
 	if err != nil {
 		return nil, nil, err
 	}
-	at, ok := f.(io.ReaderAt)
-	if !ok {
-		at = &place{r: f}
-	}
-	z, err := zip.NewReader(at, size)
+	z, err := zip.NewReader(blob.At(f), size)
 	if err != nil {
 		f.Close()
 		return nil, nil, err

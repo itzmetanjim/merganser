@@ -45,6 +45,9 @@ func (x Render) Payload(e *core.Event) M {
 			m[k] = v
 		}
 	}
+	if e.Package != nil {
+		m[e.Name] = x.packageEvent(e.Package, e.PackageVersion)
+	}
 	r := e.Repo
 	if r != nil {
 		if r.Owner == nil {

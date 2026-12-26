@@ -266,13 +266,26 @@ func langs(m map[string]int64) []Lang {
 	return out
 }
 
-func (w *Web) repoHome(p *Page) error {
-	g := w.S.Git(p.Repo)
-	if p.R.URL.Query().Get("go-get") == "1" {
-		p.W.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, err := fmt.Fprintf(p.W, "<!doctype html><meta name=\"go-import\" content=\"%s\">", template.HTMLEscapeString(p.GoImport()))
+// goGet tells the go command where a module lives. It asks below the repository
+// too, for modules in folders.
+func (w *Web) goGet(p *Page, segs []string) error {
+	if _, t, ok := p.R.BasicAuth(); ok && core.LooksLikeToken(t) {
+		if v, err := w.S.ViewerByToken(p.Ctx, t); err == nil {
+			p.Ctx = core.With(p.Ctx, v)
+		}
+	}
+	r, err := w.S.Repo(p.Ctx, segs[0], segs[1], core.Read, "metadata")
+	if err != nil {
 		return err
 	}
+	p.Repo = r
+	p.W.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, err = fmt.Fprintf(p.W, "<!doctype html><meta name=\"go-import\" content=\"%s\">", template.HTMLEscapeString(p.GoImport()))
+	return err
+}
+
+func (w *Web) repoHome(p *Page) error {
+	g := w.S.Git(p.Repo)
 	if g.IsEmpty(p.Ctx) {
 		return p.Render("repo/empty", M{"Tab": "code"})
 	}
@@ -420,6 +433,9 @@ func (w *Web) about(p *Page, d M) error {
 			}
 		}
 		d["Deployments"] = out
+	}
+	if !p.Off("packages") && !p.Repo.Settings.V.NoPackages {
+		d["Packages"], _ = w.S.Packages(p.Ctx, 0, p.Repo.ID, "")
 	}
 	return nil
 }

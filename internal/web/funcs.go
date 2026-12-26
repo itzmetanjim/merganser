@@ -162,13 +162,19 @@ var funcs = template.FuncMap{
 		x := time.Unix(n, 0).UTC()
 		return template.HTML(`<time datetime="` + x.Format(time.RFC3339) + `" data-date>` + x.Format("2 Jan 2006") + `</time>`)
 	},
-	"iso":     func(t any) string { return time.Unix(unix(t), 0).UTC().Format(time.RFC3339) },
-	"day":     func(t any) string { return dayOf(unix(t)) },
-	"took":    took,
-	"bytes":   Bytes,
-	"num":     Num,
-	"plural":  Plural,
-	"dict":    dict,
+	"iso":    func(t any) string { return time.Unix(unix(t), 0).UTC().Format(time.RFC3339) },
+	"day":    func(t any) string { return dayOf(unix(t)) },
+	"took":   took,
+	"bytes":  Bytes,
+	"num":    Num,
+	"plural": Plural,
+	"dict":   dict,
+	"pkgkind": func(k string) string {
+		if n := map[string]string{"container": "Container", "npm": "npm", "maven": "Maven", "nuget": "NuGet", "rubygems": "RubyGems", "pypi": "PyPI", "cargo": "Cargo", "go": "Go", "generic": "Files"}[k]; n != "" {
+			return n
+		}
+		return k
+	},
 	"list":    func(x ...any) []any { return x },
 	"strs":    func(x ...string) []string { return x },
 	"title":   markup.Title,
@@ -196,6 +202,7 @@ var funcs = template.FuncMap{
 	"upper":   strings.ToUpper,
 	"replace": strings.ReplaceAll,
 	"cap":     capital,
+	"after":   func(s, sep string) string { _, a, _ := strings.Cut(s, sep); return a },
 	"join":    func(l []string, sep string) string { return strings.Join(l, sep) },
 	"split":   func(s, sep string) []string { return strings.Split(s, sep) },
 	"lines":   func(s string) []string { return strings.Split(strings.TrimSpace(s), "\n") },

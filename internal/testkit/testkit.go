@@ -71,10 +71,13 @@ func Put(t testing.TB, s *core.Service, ctx context.Context, r *core.Repo, branc
 	return id
 }
 
-// Token issues a personal token with every scope.
-func Token(t testing.TB, s *core.Service, u *core.User) string {
+// Token issues a personal token, with every scope when none is named.
+func Token(t testing.TB, s *core.Service, u *core.User, scopes ...string) string {
 	t.Helper()
-	tok, err := s.IssueToken(core.As(context.Background(), u), &core.Token{UserID: u.ID, Kind: core.TokenPersonal, Name: "test", Scopes: core.Strings{V: core.AllScopes}})
+	if len(scopes) == 0 {
+		scopes = core.AllScopes
+	}
+	tok, err := s.IssueToken(core.As(context.Background(), u), &core.Token{UserID: u.ID, Kind: core.TokenPersonal, Name: "test", Scopes: core.Strings{V: scopes}})
 	if err != nil {
 		t.Fatal(err)
 	}

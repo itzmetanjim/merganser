@@ -313,13 +313,15 @@ CREATE INDEX deployments_repo ON deployments (repo_id, id);
 CREATE TABLE deployment_statuses (id {id}, deployment_id BIGINT NOT NULL, state TEXT NOT NULL, description TEXT, target_url TEXT, log_url TEXT, environment_url TEXT, environment TEXT, creator_id BIGINT NOT NULL, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL);
 CREATE INDEX deployment_statuses_dep ON deployment_statuses (deployment_id);
 
-CREATE TABLE packages (id {id}, owner_id BIGINT NOT NULL, repo_id BIGINT NOT NULL DEFAULT 0, kind TEXT NOT NULL, name TEXT NOT NULL, lower_name TEXT NOT NULL, visibility TEXT NOT NULL, meta TEXT, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL);
+CREATE TABLE packages (id {id}, owner_id BIGINT NOT NULL, repo_id BIGINT NOT NULL DEFAULT 0, kind TEXT NOT NULL, name TEXT NOT NULL, lower_name TEXT NOT NULL, visibility TEXT NOT NULL, meta TEXT, deleted_at BIGINT NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL);
 CREATE UNIQUE INDEX packages_name ON packages (owner_id, kind, lower_name);
 CREATE TABLE package_versions (id {id}, package_id BIGINT NOT NULL, version TEXT NOT NULL, meta TEXT, tags TEXT, creator_id BIGINT NOT NULL, downloads BIGINT NOT NULL DEFAULT 0, deleted_at BIGINT NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL);
 CREATE UNIQUE INDEX package_versions_v ON package_versions (package_id, version);
 CREATE TABLE package_files (id {id}, package_id BIGINT NOT NULL, version_id BIGINT NOT NULL DEFAULT 0, name TEXT NOT NULL, size BIGINT NOT NULL, sha1 TEXT, sha256 TEXT, sha512 TEXT, md5 TEXT, media_type TEXT, blob TEXT NOT NULL, created_at BIGINT NOT NULL);
 CREATE INDEX package_files_v ON package_files (version_id);
 CREATE INDEX package_files_p ON package_files (package_id, sha256);
+CREATE INDEX package_files_b ON package_files (blob);
+CREATE INDEX packages_repo ON packages (repo_id);
 
 CREATE TABLE sites (id {id}, repo_id BIGINT NOT NULL UNIQUE, source TEXT NOT NULL, branch TEXT, path TEXT, domain TEXT, https BIGINT NOT NULL DEFAULT 1, public BIGINT NOT NULL DEFAULT 1, dir TEXT, commit_id TEXT, status TEXT, error TEXT, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL);
 CREATE TABLE site_builds (id {id}, repo_id BIGINT NOT NULL, status TEXT NOT NULL, error TEXT, commit_id TEXT, pusher_id BIGINT NOT NULL, duration BIGINT NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL);

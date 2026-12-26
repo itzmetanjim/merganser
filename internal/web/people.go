@@ -99,8 +99,8 @@ func (w *Web) profileTabs(p *Page, u *core.User) []TabView {
 		l = append(l, TabView{Key: "projects", Name: "Projects", Icon: "table"})
 	}
 	if c.Packages && w.profileTab["packages"] != nil {
-		n, _ := w.S.DB.Int(p.Ctx, "SELECT COUNT(*) FROM packages WHERE owner_id=?", u.ID)
-		l = append(l, TabView{Key: "packages", Name: "Packages", Icon: "package", N: n})
+		n, _ := w.S.Packages(p.Ctx, u.ID, 0, "")
+		l = append(l, TabView{Key: "packages", Name: "Packages", Icon: "package", N: int64(len(n))})
 	}
 	if c.Social && !u.IsOrg() {
 		n, _ := w.S.DB.Int(p.Ctx, "SELECT COUNT(*) FROM stars WHERE user_id=?", u.ID)

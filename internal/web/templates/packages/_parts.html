@@ -1,0 +1,1 @@
+{{define "steps"}}{{range .}}{{with .Say}}<p>{{.}}</p>{{end}}<div class="hl"><pre><code>{{.Code}}</code></pre>{{template "copy" .Code}}</div>{{end}}{{end}}

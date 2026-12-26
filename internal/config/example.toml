@@ -143,6 +143,7 @@ search_requests_per_minute = 60
 upload_megabytes = 2048
 web_file_megabytes = 25
 push_file_megabytes = 0
+package_file_megabytes = 10240 # biggest single file of a package, 0 is no limit
 repositories_per_user = 0
 diff_files = 300
 diff_lines = 20000

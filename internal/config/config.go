@@ -222,7 +222,8 @@ type Limits struct {
 	SearchPerMin   int  `toml:"search_requests_per_minute"`
 	UploadMB       int  `toml:"upload_megabytes"`
 	FileMB         int  `toml:"web_file_megabytes"`
-	PushFileMB     int  `toml:"push_file_megabytes"` // biggest single file in a push, 0 is no limit
+	PushFileMB     int  `toml:"push_file_megabytes"`    // biggest single file in a push, 0 is no limit
+	PackageMB      int  `toml:"package_file_megabytes"` // biggest single file of a package, 0 is no limit
 	ReposPerUser   int  `toml:"repositories_per_user"`
 	DiffFiles      int  `toml:"diff_files"`
 	DiffLines      int  `toml:"diff_lines"`
@@ -267,7 +268,7 @@ func Default() *Config {
 	c.CI = CI{Runner: "none", Labels: []string{"ubuntu-latest", "self-hosted", "linux"}, Capacity: 2, Image: "ghcr.io/catthehacker/ubuntu:act-24.04", ActionsURL: "https://github.com", JobMinutes: 360, LogDays: 90, ArtifactDays: 90, CacheMegabytes: 10240, E2BTemplate: "base", E2BURL: "https://api.e2b.app", VercelURL: "https://api.vercel.com"}
 	c.Packages = Packages{true, true, true, true, true, true, true, true, true}
 	c.Federation.Mode = "allow"
-	c.Limits = Limits{APIPerHour: 15000, AnonPerHour: 600, GraphQLPoints: 15000, SearchPerMin: 60, UploadMB: 2048, FileMB: 25, PushFileMB: 0, DiffFiles: 300, DiffLines: 20000}
+	c.Limits = Limits{APIPerHour: 15000, AnonPerHour: 600, GraphQLPoints: 15000, SearchPerMin: 60, UploadMB: 2048, FileMB: 25, PushFileMB: 0, PackageMB: 10240, DiffFiles: 300, DiffLines: 20000}
 	c.Compat = Compat{Version: "3.21.0", Headers: true}
 	return c
 }

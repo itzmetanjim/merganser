@@ -30,6 +30,7 @@ func (a *Service) registerTasks() {
 	a.Handle("mail", a.mailTask)
 	a.Handle("repo-info", a.updateInfo)
 	a.Handle("mirror", a.mirrorTask)
+	a.Handle("package-purge", a.purgeTask)
 	a.Handle("merge-queue", a.runQueueFor)
 	a.Handle("secret-alerts", a.secretAlerts)
 	a.Handle("tidy", a.tidy)

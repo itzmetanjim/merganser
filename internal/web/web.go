@@ -277,6 +277,12 @@ func (w *Web) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		}
 		segs[i] = x
 	}
+	if len(segs) > 1 && r.URL.Query().Get("go-get") == "1" {
+		if err := w.goGet(p, segs); err != nil {
+			p.fail(err)
+		}
+		return
+	}
 	rt, vals := w.routes.Find(r.Method, segs)
 	if rt == nil {
 		p.fail(core.ErrNotFound)
@@ -499,6 +505,14 @@ func (p *Page) Partial(page, name string, data M) error {
 	p.W.Header().Set("Cache-Control", "no-store")
 	_, err := b.WriteTo(p.W)
 	return err
+}
+
+// HTML draws part of a page for use inside another.
+func (p *Page) HTML(page, name string, data M) (template.HTML, error) {
+	data["P"] = p
+	var b strings.Builder
+	err := pages[page].ExecuteTemplate(&b, name, data)
+	return template.HTML(b.String()), err
 }
 
 func (p *Page) fail(err error) {
