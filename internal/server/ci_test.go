@@ -400,6 +400,8 @@ type sandboxes struct {
 	t       *testing.T
 	stopped []string
 	began   int
+	fails   string   // the reason why no sandbox at Daytona comes up
+	keys    []string // of creates at Daytona
 }
 
 func (s *sandboxes) boot(env map[string]string) {
@@ -455,10 +457,25 @@ func (s *sandboxes) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer day-key" || !strings.Contains(string(b), `"lifecycle_policy"`) {
 			s.t.Errorf("a wrong daytona create: %s %v", b, r.Header)
 		}
+		var m struct {
+			Region string `json:"region_id"`
+			Key    string `json:"idempotency_key"`
+		}
+		if json.Unmarshal(b, &m); m.Region == "us" && m.Key == "" {
+			say(400, `{"error":{"code":"IDEMPOTENCY_KEY_REQUIRED"}}`)
+			return
+		}
+		s.Lock()
+		s.keys = append(s.keys, m.Key)
+		s.Unlock()
 		say(202, `{"id":"day1","status":"pending","toolbox_proxy_url":"http://`+r.Host+`/toolbox"}`)
 	case "GET /sandboxes/day1":
 		if r.Header.Get("Authorization") != "Bearer day-key" || r.URL.Query().Get("wait") != "running" {
 			s.t.Errorf("a wrong daytona wait: %s %v", r.URL.RawQuery, r.Header)
+		}
+		if s.fails != "" {
+			say(200, `{"id":"day1","status":"failed","error":"`+s.fails+`"}`)
+			return
 		}
 		say(200, `{"id":"day1","status":"running","toolbox_proxy_url":"http://`+r.Host+`/toolbox"}`)
 	case "POST /toolbox/day1/processes":
@@ -607,7 +624,7 @@ func TestSandboxes(t *testing.T) {
 			f := plant(t, func(c *config.Config) {
 				c.CI.Runner, c.CI.E2BKey, c.CI.E2BURL = kind, "e2b-key", h.URL
 				c.CI.VercelToken, c.CI.VercelTeam, c.CI.VercelProject, c.CI.VercelURL = "v-token", "team1", "prj", h.URL
-				c.CI.DaytonaKey, c.CI.DaytonaURL = "day-key", h.URL
+				c.CI.DaytonaKey, c.CI.DaytonaURL, c.CI.DaytonaRegion = "day-key", h.URL, "us"
 				c.CI.ModalTokenID, c.CI.ModalTokenSecret = "ak-1", "as-1"
 			})
 			r := f.repo("box", "", "README.md", "in a box", ".forge/workflows/a.yml", small)
@@ -626,5 +643,31 @@ func TestSandboxes(t *testing.T) {
 			}
 			t.Error("the sandbox was never stopped", fmt.Sprint(s.stopped))
 		})
+	}
+}
+
+// TestSandboxFails sees the reason of a sandbox that didn't come up on the job.
+func TestSandboxFails(t *testing.T) {
+	t.Parallel()
+	s := &sandboxes{t: t, fails: "boot_timed_out"}
+	h := httptest.NewServer(s)
+	defer h.Close()
+	f := plant(t, func(c *config.Config) {
+		c.CI.Runner, c.CI.DaytonaKey, c.CI.DaytonaURL = "daytona", "day-key", h.URL
+	})
+	r := f.repo("box", "", "README.md", "in a box", ".forge/workflows/a.yml", small)
+	j := f.job(f.run(r, 1, "failure"), "t")
+	want := "The sandbox for the job couldn't be started: daytona sandbox day1 is failed: boot_timed_out"
+	if e := fmt.Sprint(j.Data.V["error"]); e != want {
+		t.Errorf("the job says %q", e)
+	}
+	k, err := db.ByID[core.CheckRun](f.ctx, f.x.S.DB, j.ID)
+	if err != nil || k.Conclusion != "failure" || k.Summary != want {
+		t.Errorf("the check says %q %q, %v", k.Conclusion, k.Summary, err)
+	}
+	s.Lock()
+	defer s.Unlock()
+	if len(s.keys) != 3 || s.keys[0] == s.keys[1] || s.keys[1] == s.keys[2] || len(s.stopped) != 3 {
+		t.Errorf("three tries made the keys %q and stopped %q", s.keys, s.stopped)
 	}
 }

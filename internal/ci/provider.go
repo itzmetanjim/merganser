@@ -503,13 +503,22 @@ func (daytona) start(ctx context.Context, c *CI, j *core.Job, token string) (str
 	if x.DaytonaRegion != "" {
 		req["region_id"] = x.DaytonaRegion
 	}
+	// Regions like us and eu need this key. When the answer gets lost, asking
+	// again with the same one gives the same sandbox and not a second. Another
+	// try at the job makes another key, since a sandbox that failed keeps its.
+	req["idempotency_key"] = fmt.Sprintf("job-%d-%s", j.ID, core.RandToken(20))
 	var s struct {
 		ID              string `json:"id"`
 		Status          string `json:"status"`
 		Error           string `json:"error"`
+		LastError       string `json:"last_error"`
 		ToolboxProxyURL string `json:"toolbox_proxy_url"`
 	}
-	if err := ask(ctx, "POST", base+"/sandboxes", head, req, &s); err != nil {
+	err := ask(ctx, "POST", base+"/sandboxes", head, req, &s)
+	if lost := (*url.Error)(nil); errors.As(err, &lost) && ctx.Err() == nil {
+		err = ask(ctx, "POST", base+"/sandboxes", head, req, &s)
+	}
+	if err != nil {
 		return "", err
 	}
 	fail := func(err error) (string, error) {
@@ -520,18 +529,21 @@ func (daytona) start(ctx context.Context, c *CI, j *core.Job, token string) (str
 		if s.Status == "" || s.Status == "running" {
 			break
 		}
-		if s.Status == "error" || s.Status == "destroying" || s.Status == "destroyed" {
-			return fail(fmt.Errorf("daytona sandbox %s entered %s: %s", s.ID, s.Status, s.Error))
+		switch s.Status {
+		case "failed", "lost", "stopping", "stopped", "deleting", "deleted":
+			// It won't run any more, whatever one waits for.
+			return fail(fmt.Errorf("daytona sandbox %s is %s: %s", s.ID, s.Status, or(s.Error, or(s.LastError, "no reason was given"))))
 		}
 		var cur struct {
 			Status          string `json:"status"`
 			Error           string `json:"error"`
+			LastError       string `json:"last_error"`
 			ToolboxProxyURL string `json:"toolbox_proxy_url"`
 		}
 		if err := ask(ctx, "GET", base+"/sandboxes/"+url.PathEscape(s.ID)+"?wait=running&timeout_ms=60000", head, nil, &cur); err != nil {
 			return fail(err)
 		}
-		s.Status, s.Error = cur.Status, cur.Error
+		s.Status, s.Error, s.LastError = cur.Status, cur.Error, cur.LastError
 		if cur.ToolboxProxyURL != "" {
 			s.ToolboxProxyURL = cur.ToolboxProxyURL
 		}

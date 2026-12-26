@@ -40,7 +40,7 @@ More settings for two of the services, all under `[ci]`:
 | `modal_image` | An image from a registry. Empty takes the one of `[ci] image` |
 | `modal_environment` | The environment at Modal. Empty takes the one that Modal takes by default |
 | `daytona_image` | The name of an image that you registered at Daytona, not an address in a registry. Empty takes Daytona's own, whose list of tools doesn't name `git`, so jobs that check out code most likely need one of yours |
-| `daytona_region` | One exact region, like `eu-central-fra-1`. Empty takes the default one of the account. Leave out the short names `earth`, `us`, `us-east`, `eu` and `eu-central` for now: Daytona documents that it refuses them without an idempotency key, and none is sent |
+| `daytona_region` | A region, like `eu` or `eu-central-fra-1`. Empty takes the default one of the account |
 | `daytona_url` | Another address of the API |
 
 A sandbox at Modal or Daytona is there for one job, and for 24 hours at most, even
