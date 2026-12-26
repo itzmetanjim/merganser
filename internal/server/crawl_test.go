@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/itzmetanjim/merganser/internal/config"
+	"github.com/itzmetanjim/merganser/internal/db/dbtest"
 	"github.com/itzmetanjim/merganser/internal/demo"
 	"github.com/itzmetanjim/merganser/internal/testkit"
 )
@@ -35,6 +36,7 @@ func start(t testing.TB, change ...func(*config.Config)) (*Server, *httptest.Ser
 	h := httptest.NewUnstartedServer(nil)
 	c.Instance.URL = "http://" + h.Listener.Addr().String()
 	c.Instance.Data = t.TempDir()
+	c.Database.URL = dbtest.URL(t)
 	c.Limits.WebhookPrivate, c.Dependencies.Database = true, ""
 	for _, f := range change {
 		f(c)

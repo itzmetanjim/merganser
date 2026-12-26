@@ -454,7 +454,7 @@ func (x *Supply) check(ctx context.Context, r *core.Repo) (bool, error) {
 			l := bad[Dep{Eco: d.Eco, Name: d.Name, Version: d.Version}]
 			sort.SliceStable(l, func(i, j int) bool { return l[i].ID < l[j].ID })
 			for _, v := range l {
-				a := &core.Alert{Kind: "dependency", Key: m.Path + "\x00" + d.Name + "\x00" + v.ID, Title: v.title(d), Severity: v.rate(), Path: m.Path, CommitID: head, Ref: "refs/heads/" + r.Branch}
+				a := &core.Alert{Kind: "dependency", Key: m.Path + "\x1f" + d.Name + "\x1f" + v.ID, Title: v.title(d), Severity: v.rate(), Path: m.Path, CommitID: head, Ref: "refs/heads/" + r.Branch}
 				rang, fixed := v.span(d)
 				ids := []any{v.ID}
 				data := M{"ecosystem": d.Eco, "package": d.Name, "version": d.Version, "range": rang, "patched": fixed, "description": v.Details, "scope": map[bool]string{false: "runtime", true: "development"}[d.Dev]}

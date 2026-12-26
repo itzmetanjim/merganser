@@ -11,6 +11,7 @@ import (
 
 	"github.com/itzmetanjim/merganser/internal/config"
 	"github.com/itzmetanjim/merganser/internal/db"
+	"github.com/itzmetanjim/merganser/internal/db/dbtest"
 	"github.com/itzmetanjim/merganser/internal/git"
 	"github.com/itzmetanjim/merganser/internal/oid"
 )
@@ -28,21 +29,8 @@ func newService(t *testing.T) *Service {
 	c.Instance.Data = t.TempDir()
 	c.Instance.URL = "http://forge.test"
 	c.Database.URL = "sqlite:" + c.Instance.Data + "/forge.db"
-	if u := os.Getenv("FORGE_TEST_POSTGRES"); u != "" {
-		d, err := db.Open(u)
-		if err != nil {
-			t.Fatal(err)
-		}
-		name := "t" + RandHex(6)
-		if _, err := d.Exec(context.Background(), "CREATE SCHEMA "+name); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { d.Exec(context.Background(), "DROP SCHEMA "+name+" CASCADE"); d.Close() })
-		sep := "?"
-		if strings.Contains(u, "?") {
-			sep = "&"
-		}
-		c.Database.URL = u + sep + "search_path=" + name
+	if u := dbtest.URL(t); u != "" {
+		c.Database.URL = u
 	}
 	c.Reload()
 	a, err := New(c, slog.New(slog.NewTextHandler(testLog{t}, nil)))

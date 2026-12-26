@@ -222,7 +222,7 @@ func (x *Supply) run(ctx context.Context, r *core.Repo, n *sarifRun, commit, ref
 			print = hex.EncodeToString(h[:8])
 		}
 		for i := 0; ; i++ {
-			a.Key = strings.Join([]string{d.Name, category, id, a.Path, print, strconv.Itoa(i)}, "\x00")
+			a.Key = strings.Join([]string{d.Name, category, id, a.Path, print, strconv.Itoa(i)}, "\x1f")
 			if !there[a.Key] {
 				break
 			}
@@ -254,7 +254,7 @@ func (x *Supply) run(ctx context.Context, r *core.Repo, n *sarifRun, commit, ref
 			}
 		}
 		return x.S.FixAlerts(ctx, r, "code", there, func(a *core.Alert) bool {
-			return strings.HasPrefix(a.Key, d.Name+"\x00"+category+"\x00")
+			return strings.HasPrefix(a.Key, d.Name+"\x1f"+category+"\x1f")
 		})
 	}
 	if !strings.HasPrefix(ref, "refs/pull/") {

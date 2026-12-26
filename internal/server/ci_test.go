@@ -19,6 +19,7 @@ import (
 	"github.com/itzmetanjim/merganser/internal/config"
 	"github.com/itzmetanjim/merganser/internal/core"
 	"github.com/itzmetanjim/merganser/internal/db"
+	"github.com/itzmetanjim/merganser/internal/db/dbtest"
 	"github.com/itzmetanjim/merganser/internal/testkit"
 )
 
@@ -36,6 +37,7 @@ func plant(t *testing.T, change func(*config.Config)) *forge {
 	h := httptest.NewUnstartedServer(nil)
 	c.Instance.URL = "http://" + h.Listener.Addr().String()
 	c.Instance.Data = t.TempDir()
+	c.Database.URL = dbtest.URL(t)
 	c.Limits.WebhookPrivate = true
 	c.Dependencies.Database = ""
 	if change != nil {

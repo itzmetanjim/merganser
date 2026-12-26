@@ -17,6 +17,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 	_ "modernc.org/sqlite"
@@ -134,6 +135,10 @@ func (d *DB) bind(q string, args []any) (string, []any) {
 			} else {
 				v = int64(0)
 			}
+		} else if s, ok := v.(string); ok && (!utf8.ValidString(s) || strings.IndexByte(s, 0) >= 0) {
+			// PostgreSQL refuses such text, and it can come from anywhere: the
+			// name of a file, an old commit, a request.
+			v = strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\x00", "\uFFFD")
 		}
 		out = append(out, v)
 		if d.PG {

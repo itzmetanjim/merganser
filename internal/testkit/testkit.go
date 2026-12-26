@@ -10,6 +10,7 @@ import (
 
 	"github.com/itzmetanjim/merganser/internal/config"
 	"github.com/itzmetanjim/merganser/internal/core"
+	"github.com/itzmetanjim/merganser/internal/db/dbtest"
 	"github.com/itzmetanjim/merganser/internal/git"
 )
 
@@ -32,6 +33,9 @@ func Service(t testing.TB, change ...func(*config.Config)) *core.Service {
 	c.Instance.Data = t.TempDir()
 	c.Instance.URL = "http://forge.test"
 	c.Database.URL = "sqlite:" + c.Instance.Data + "/forge.db"
+	if u := dbtest.URL(t); u != "" {
+		c.Database.URL = u
+	}
 	c.Limits.WebhookPrivate = true
 	c.Dependencies.Database = ""
 	for _, f := range change {
