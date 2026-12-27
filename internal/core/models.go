@@ -1327,7 +1327,8 @@ func (Reply) Table() string { return "replies" }
 // Invite lets someone register.
 type Invite struct {
 	ID        int64  `db:"id"`
-	Code      string `db:"code"`
+	Code      string `db:"code"`   // its hash
+	Sealed    string `db:"sealed"` // encrypted, to show the address again
 	Email     string `db:"email"`
 	OrgID     int64  `db:"org_id"`
 	Role      string `db:"role"`

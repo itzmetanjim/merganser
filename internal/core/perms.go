@@ -148,6 +148,19 @@ var scopeTree = map[string][]string{
 	"workflow":              {},
 }
 
+// Included lists all that a scope includes besides itself.
+func Included(s string) []string {
+	var out []string
+	for _, x := range scopeTree[s] {
+		for _, y := range append([]string{x}, Included(x)...) {
+			if !slices.Contains(out, y) {
+				out = append(out, y)
+			}
+		}
+	}
+	return out
+}
+
 // AllScopes lists the scopes a personal token can have, in display order.
 var AllScopes = []string{"repo", "repo:status", "repo_deployment", "public_repo", "repo:invite", "security_events", "workflow",
 	"write:packages", "read:packages", "delete:packages", "admin:org", "write:org", "read:org", "manage_runners:org",

@@ -16,8 +16,26 @@ async function ask(url, data, opt = {}) {
   try { r = await fetch(url, o); } catch { throw new Error("The server can't be reached. Check your connection and try again."); }
   const json = (r.headers.get("Content-Type") || "").includes("json");
   const v = json ? await r.json() : await r.text();
-  if (!r.ok) throw new Error((json && v.error) || "That didn't work (" + r.status + ").");
+  if (!r.ok) {
+    if (json && v.sure && await sure()) return ask(url, data, opt);
+    throw Object.assign(new Error((json && v.error) || "That didn't work (" + r.status + ")."), { quiet: json && v.sure });
+  }
   return v;
+}
+// Some things need a fresh sign of who sits here. This asks for it, and says
+// whether it came.
+let asking = null;
+function sure() {
+  return asking ||= (async () => {
+    const d = el("dialog", { className: "card ask sure" });
+    const box = el("div", { className: "pad stack" }, el("h2", { textContent: "Is it you?" }));
+    box.append(document.createRange().createContextualFragment(await ask("/login/confirm?" + new URLSearchParams({ return_to: location.pathname + location.search }))));
+    $("form", box).append(el("button", { type: "button", className: "btn", textContent: "Cancel", onclick: () => d.close("") }));
+    d.append(box);
+    body().append(d);
+    d.showModal();
+    return new Promise(done => d.addEventListener("close", () => { d.remove(); done(d.returnValue === "yes"); }));
+  })().finally(() => asking = null);
 }
 function go(to) {
   const u = new URL(to, location.href);
@@ -27,9 +45,9 @@ function go(to) {
   } else location.href = u.href;
 }
 function say(text, bad = true) {
-  $(".flash.js")?.remove();
-  const x = el("div", { className: "flash js" + (bad ? " bad" : ""), role: "alert" }, el("span", { textContent: text }));
-  $("#main").before(x);
+  $$(".flash").forEach(x => x.remove());
+  const x = el("div", { className: "flash js" + (bad ? " bad" : ""), role: "alert" }, el("span", { textContent: text })), d = $("dialog[open] .pad");
+  if (d) d.prepend(x); else ($("#main") || body().firstChild).before(x);
   x.scrollIntoView({ block: "nearest" });
   if (!bad) setTimeout(() => x.remove(), 4000);
 }
@@ -55,19 +73,21 @@ document.addEventListener("submit", async e => {
   if (f.dataset.busy) return;
   const why = by?.dataset.ask || f.dataset.ask;
   if (why && !(await question(why))) return;
-  $$(".err.js", f).forEach(x => x.remove());
+  $$(".err.js, .flash").forEach(x => x.remove()); // about something earlier
   const d = new FormData(f, by);
   const files = [...d.values()].some(v => v instanceof File && v.name);
   f.dataset.busy = "1";
   by?.setAttribute("aria-busy", "true");
   try {
     const v = await ask(by?.getAttribute("formaction") || f.getAttribute("action") || location.href, files || f.enctype === "multipart/form-data" ? d : new URLSearchParams([...d].filter(([, x]) => typeof x === "string")));
+    if (f.matches("dialog [data-sure]")) { f.closest("dialog").close("yes"); return; }
     if (f.matches("[data-react]")) { reacted(f, v); return; }
     leaving = true;
     $$("textarea", f).forEach(t => sessionStorage.removeItem(draftKey(t)));
     if (f.matches("[data-stay]")) { if (f.dataset.stay !== "quiet") say("Saved.", false); leaving = false; return; }
     if (v && v.to) go(v.to); else location.reload();
   } catch (x) {
+    if (x.quiet) return;
     const m = el("p", { className: "err js note bad", role: "alert", textContent: x.message });
     const row = by?.closest(".row, footer") || by;
     if (row && f.contains(row) && f.offsetParent) row.before(m); else say(x.message);
@@ -271,7 +291,7 @@ on("click", "[data-quote]", (e, t) => {
   const from = document.getElementById(t.dataset.quote), sel = getSelection(), to = $("#reply textarea") || $(".thread textarea", from.closest(".thread") || document);
   t.closest("details").open = false;
   if (!to) return;
-  const src = sel.rangeCount && from.contains(sel.anchorNode) && sel.toString() || $(".prose", from).innerText;
+  const src = sel.rangeCount && from.contains(sel.anchorNode) && sel.toString() || $(".prose", from)?.innerText || "";
   put(to, src.trim().split("\n").map(x => "> " + x).join("\n") + "\n\n", to.value.length, to.value.length);
   to.scrollIntoView({ block: "center" });
 });
@@ -400,6 +420,17 @@ on("dragover", "[data-drop]", e => e.preventDefault());
 on("drop", "[data-drop]", (e, b) => { e.preventDefault(); $("input[type=file]", b).files = e.dataTransfer.files; showFiles(b); });
 addEventListener("beforeunload", e => { const f = $("[data-leave]"); if (!leaving && f && $$("textarea[name=text]", f).some(t => t.value !== t.defaultValue)) e.preventDefault(); });
 
+// Scopes that include others. Those are ticked with them, and can't be taken
+// out one by one; without the bigger one they are free again.
+function scopes(box, off) {
+  const all = $$("[name=scope]", box), of = x => (x.dataset.with || "").split(" ");
+  if (off) all.filter(x => of(off).includes(x.value)).forEach(x => x.checked = false);
+  const held = new Set(all.filter(x => x.checked).flatMap(of));
+  for (const x of all) { x.disabled = held.has(x.value); if (x.disabled) x.checked = true; }
+}
+on("change", "[data-scopes] [name=scope]", (e, t) => scopes(t.closest("[data-scopes]"), t.checked ? null : t));
+addEventListener("pageshow", () => $$("[data-scopes]").forEach(x => scopes(x)));
+
 // Lists of fields that can grow.
 on("click", "[data-list-add]", (e, t) => { const f = t.closest("form"), n = $("[data-list-item]", f).content.cloneNode(true); $("[data-list]", f).append(n); $("input, textarea", $("[data-list]", f).lastElementChild)?.focus(); });
 
@@ -423,19 +454,34 @@ on("drop", "[data-lane]", async (e, l) => {
 
 // Passkeys.
 const bin = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0)), text = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+// Password managers that know how are told which passkeys are good, so that
+// they don't offer the others.
+const tell = (what, x) => window.PublicKeyCredential?.[what]?.(x)?.catch(() => {});
 on("click", "[data-passkey], [data-new-passkey]", async (e, t) => {
-  if (!window.PublicKeyCredential) { say("This browser can't use passkeys here. They need HTTPS or localhost."); return; }
-  const fresh = "newPasskey" in t.dataset, base = fresh ? "/settings/passkeys" : "/login/passkey";
+  if (!window.PublicKeyCredential || !navigator.credentials) { say("This browser doesn't offer passkeys here. They need a current browser, and an address with HTTPS."); return; }
+  if (t.getAttribute("aria-busy")) return;
+  const fresh = "newPasskey" in t.dataset, base = t.dataset.at || (fresh ? "/settings/passkeys" : "/login/passkey"), d = t.closest("dialog.sure");
+  let made = null;
+  t.setAttribute("aria-busy", "true");
   try {
     const { id, options } = await ask(base + "/ask", ""), k = options.publicKey;
     k.challenge = bin(k.challenge); if (k.user) k.user.id = bin(k.user.id);
     for (const l of [k.excludeCredentials, k.allowCredentials]) l?.forEach(c => c.id = bin(c.id));
-    const c = await navigator.credentials[fresh ? "create" : "get"]({ publicKey: k }), r = c.response, out = { id: c.id, rawId: text(c.rawId), type: c.type, response: { clientDataJSON: text(r.clientDataJSON) } };
+    const c = await navigator.credentials[fresh ? "create" : "get"]({ publicKey: k }), r = c.response, out = { id: c.id, rawId: text(c.rawId), type: c.type, clientExtensionResults: {}, response: { clientDataJSON: text(r.clientDataJSON) } };
     if (fresh) { out.response.attestationObject = text(r.attestationObject); out.response.transports = r.getTransports?.() || []; }
     else Object.assign(out.response, { authenticatorData: text(r.authenticatorData), signature: text(r.signature), userHandle: r.userHandle && text(r.userHandle) });
-    const q = new URLSearchParams({ id, name: fresh ? $("[name=name]", t.closest("form"))?.value || "" : "", return_to: t.dataset.passkey || "" });
-    go((await ask(base + "/check?" + q, JSON.stringify(out), { headers: { "X-Requested-With": "fetch", "Content-Type": "application/json" } })).to);
-  } catch (x) { if (x.name !== "NotAllowedError") say(x.message); }
+    made = { rpId: k.rp?.id || k.rpId, credentialId: c.id };
+    const v = await ask(base + "/check?" + new URLSearchParams({ id, return_to: t.dataset.passkey || "" }), JSON.stringify(out), { headers: { "X-Requested-With": "fetch", "Content-Type": "application/json" } });
+    made = null;
+    if (d) d.close("yes"); else go(v.to);
+  } catch (x) {
+    if (made && fresh) tell("signalUnknownCredential", made); // the server didn't take it, so it is of no use
+    if (x.quiet) return;
+    if (x.name === "NotAllowedError") say(fresh ? "No passkey was added. It was cancelled, or took too long." : "It was cancelled, or took too long.", false);
+    else if (x.name === "InvalidStateError") say("This device has a passkey for your account already.");
+    else if (x.name === "SecurityError") say("Passkeys only work at the address that this instance is set up with.");
+    else say(x.message);
+  } finally { t.removeAttribute("aria-busy"); }
 });
 
 // Parts of a page that change while one looks at them.
@@ -531,6 +577,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $$("[data-tasks]").forEach(x => { if (!$(`[data-edit-form]`, x.parentElement)) return; $$("input[type=checkbox]", x).forEach(c => c.disabled = false); });
   $$("[data-composer] textarea").forEach(t => { if (t.form && !t.value) t.value = sessionStorage.getItem(draftKey(t)) || ""; });
   $$("[data-live]").forEach(live);
+  $$("[data-passkeys]").forEach(x => tell("signalAllAcceptedCredentials", JSON.parse(x.dataset.passkeys)));
   const f = $("[data-finder]"); if (f) finder(f).catch(x => say(x.message));
   const h = location.hash.slice(1), at = h && document.getElementById(h); if (at) { at.closest("details:not([open])")?.setAttribute("open", ""); at.scrollIntoView({ block: "start" }); }
 });

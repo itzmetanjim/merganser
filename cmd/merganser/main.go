@@ -138,6 +138,9 @@ func demoCmd(o *options) *cobra.Command {
 		if c.Dependencies.Database == config.Default().Dependencies.Database {
 			c.Dependencies.Database = "" // a try shouldn't talk to anybody else
 		}
+		if c.Accounts.LeakedPasswords == config.Default().Accounts.LeakedPasswords {
+			c.Accounts.LeakedPasswords = ""
+		}
 		if c.Pages.Domain == "" && c.Pages.Listen == "" {
 			c.Pages.Listen = "127.0.0.1:3001"
 		}

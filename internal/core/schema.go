@@ -372,4 +372,6 @@ CREATE UNIQUE INDEX properties_name ON properties (org_id, name)
 ALTER TABLE audit ADD COLUMN actor TEXT NOT NULL DEFAULT ''
 `, `
 ALTER TABLE workflows ADD COLUMN cron_by BIGINT NOT NULL DEFAULT 0
+`, `
+ALTER TABLE invites ADD COLUMN sealed TEXT NOT NULL DEFAULT ''
 `}

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -351,7 +352,7 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if t := v.Token; t != nil {
 		switch t.Kind {
 		case core.TokenPersonal, core.TokenOAuth:
-			h.Set("X-OAuth-Scopes", strings.Join(t.Scopes.V, ", "))
+			h.Set("X-OAuth-Scopes", strings.Join(slices.Sorted(slices.Values(t.Scopes.V)), ", "))
 			h.Set("X-Accepted-OAuth-Scopes", "")
 		}
 		if t.ExpiresAt > 0 {
@@ -475,7 +476,7 @@ func (a *API) count(key string, window int64, add bool) (int, int64) {
 func (c *Ctx) fail(err error) {
 	code := core.StatusOf(err)
 	out := M{"message": err.Error(), "documentation_url": c.docs(), "status": strconv.Itoa(code)}
-	if e, ok := err.(*core.Err); ok {
+	if e := (*core.Err)(nil); errors.As(err, &e) {
 		out["message"] = e.Message
 		if len(e.Fields) > 0 {
 			out["errors"] = e.Fields
@@ -550,7 +551,7 @@ func (a *API) GraphQL(run func(ctx context.Context, body []byte) any) http.Handl
 		c.Ctx = core.With(c.Ctx, v)
 		c.R = r.WithContext(c.Ctx)
 		if t := v.Token; t != nil && (t.Kind == core.TokenPersonal || t.Kind == core.TokenOAuth) {
-			h.Set("X-OAuth-Scopes", strings.Join(t.Scopes.V, ", "))
+			h.Set("X-OAuth-Scopes", strings.Join(slices.Sorted(slices.Values(t.Scopes.V)), ", "))
 			h.Set("X-Accepted-OAuth-Scopes", "repo")
 		}
 		if v.User == nil && v.Install == nil {

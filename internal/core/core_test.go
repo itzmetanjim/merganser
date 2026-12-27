@@ -32,6 +32,7 @@ func newService(t *testing.T) *Service {
 	if u := dbtest.URL(t); u != "" {
 		c.Database.URL = u
 	}
+	c.Accounts.LeakedPasswords = ""
 	c.Reload()
 	a, err := New(c, slog.New(slog.NewTextHandler(testLog{t}, nil)))
 	if err != nil {

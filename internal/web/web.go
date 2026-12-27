@@ -407,14 +407,19 @@ func (p *Page) Go(to string, msg ...string) error {
 func (p *Page) Back(msg ...string) error {
 	to := p.F("return_to")
 	if !local(to) {
-		to = "/"
-		if u, err := url.Parse(p.R.Referer()); err == nil && u.Host == p.R.Host {
-			to = u.RequestURI()
-		} else if p.Repo != nil {
+		if to = p.referer(); to == "/" && p.Repo != nil {
 			to = p.Path("")
 		}
 	}
 	return p.Go(to, msg...)
+}
+
+// referer is the page on this instance that the browser comes from.
+func (p *Page) referer() string {
+	if u, err := url.Parse(p.R.Referer()); err == nil && u.Host == p.R.Host && local(u.RequestURI()) {
+		return u.RequestURI()
+	}
+	return "/"
 }
 
 // local accepts only addresses on this instance.
@@ -571,8 +576,22 @@ func (p *Page) fail(err error) {
 		p.S.Log.LogAttrs(p.Ctx, slog.LevelError, "page failed", slog.String("path", p.R.URL.Path), slog.Any("error", err))
 		msg = "Something went wrong on the server. It was written to the log."
 	}
+	var e *core.Err
+	sure := errors.As(err, &e) && e.Sure
 	if p.wantsJSON() {
-		p.JSON(code, M{"error": msg})
+		m := M{"error": msg}
+		if sure {
+			m["sure"] = true // the script asks for it and then tries again
+		}
+		p.JSON(code, m)
+		return
+	}
+	if sure && p.User != nil {
+		to := p.R.URL.RequestURI()
+		if p.R.Method != "GET" {
+			to = p.referer()
+		}
+		http.Redirect(p.W, p.R, "/login/confirm?return_to="+url.QueryEscape(to), http.StatusSeeOther)
 		return
 	}
 	if code == 401 && p.R.Method == "GET" {

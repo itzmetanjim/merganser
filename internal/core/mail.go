@@ -41,12 +41,30 @@ func (a *Service) SendMail(ctx context.Context, m *Mail) error {
 	if a.Cfg.Mail.Host == "" || m.To == "" {
 		return nil
 	}
-	return a.Later(ctx, "mail", "", m, 0)
+	b, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	return a.Later(ctx, "mail", "", sealedMail{a.Seal(string(b))}, 0)
 }
+
+// sealedMail is how a message waits in the database: encrypted, as some hold
+// links that let whoever has them in.
+type sealedMail struct{ Sealed string }
 
 func (a *Service) mailTask(ctx context.Context, t *Task) error {
 	var m Mail
-	if err := json.Unmarshal([]byte(t.Payload), &m); err != nil {
+	var x sealedMail
+	b := []byte(t.Payload) // plain in what older versions left
+	if json.Unmarshal(b, &x) == nil && x.Sealed != "" {
+		s, err := a.Unseal(x.Sealed)
+		if err != nil {
+			a.Log.Error("a waiting mail is lost", "error", err)
+			return nil
+		}
+		b = []byte(s)
+	}
+	if err := json.Unmarshal(b, &m); err != nil {
 		return nil
 	}
 	if m.Letter != nil {

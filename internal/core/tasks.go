@@ -44,6 +44,9 @@ func (a *Service) seed(ctx context.Context) error {
 			return err
 		}
 	}
+	if err := a.hideCodes(ctx); err != nil {
+		return err
+	}
 	bot := a.CIBot(ctx)
 	for _, x := range []*App{
 		{Name: "GitHub CLI", Slug: "gh", Desc: "The gh command line program, set up for this server.", ClientID: ghClientID, SecretHash: HashToken(ghClientSecret), Website: "https://cli.github.com"},

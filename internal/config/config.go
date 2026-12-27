@@ -105,6 +105,10 @@ type Accounts struct {
 	DefaultPrivate bool     `toml:"default_private_repositories"`
 	CreateOrgs     bool     `toml:"users_can_create_organizations"`
 	ReservedNames  []string `toml:"reserved_names"`
+	// LeakedPasswords is an address that speaks the API of Pwned Passwords.
+	// It is asked when somebody chooses a password, and gets the first 5 of
+	// the 40 digits of its SHA-1. Empty asks nobody.
+	LeakedPasswords string `toml:"leaked_passwords"`
 }
 
 // Components switches whole features on or off.
@@ -274,7 +278,7 @@ func Default() *Config {
 	c.Storage.Type = "file"
 	c.Storage.PathStyle = true
 	c.Mail = Mail{Port: 587, TLS: "starttls"}
-	c.Accounts = Accounts{Registration: "open", SessionDays: 30, CreateOrgs: true}
+	c.Accounts = Accounts{Registration: "open", SessionDays: 30, CreateOrgs: true, LeakedPasswords: "https://api.pwnedpasswords.com"}
 	v := reflect.ValueOf(&c.Components).Elem()
 	for i := 0; i < v.NumField(); i++ {
 		v.Field(i).SetBool(true)

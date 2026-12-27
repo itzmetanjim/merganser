@@ -157,6 +157,36 @@ it is written as `#rrggbb`, the logo when it is a PNG, JPEG or GIF file of up to
 200 KB, because programs for mail show no SVG. Mails load nothing from anywhere
 and don't tell whether they were read. Pictures in comments become links.
 
+## Accounts and getting in
+
+`[accounts]` says who can join and how. Some of it works by itself:
+
+- **Passwords** need 8 characters. Common words with a few digits around them,
+  the name of the account and simple patterns are refused. Each new password is
+  also compared with the lists of leaked ones at
+  [Pwned Passwords](https://haveibeenpwned.com/Passwords). The password never
+  goes there, nor its hash: the server sends the first 5 of the 40 digits of the
+  SHA-1, gets back all known hashes that start like that, and compares by itself.
+  If the service doesn't answer within 4 seconds, the password is taken and the
+  log says so. `leaked_passwords = ""` asks nobody, and an address of your own can
+  stand there, if it speaks the same API. Passwords that people have now stay as
+  they are.
+- **What outlasts a session** asks for the password or a passkey again, when the
+  last time was more than 15 minutes ago: new SSH and GPG keys, passkeys, tokens,
+  email addresses, the second step and its recovery codes, letting programs in,
+  secrets of apps, and what administrators do with the rights and the sign-in of
+  others. So a stolen or forgotten session can't be turned into a way in that
+  stays. People who only sign in with an outside provider go there once more.
+  Tokens and the API aren't asked.
+- **Passkeys** need HTTPS, or `localhost`, and a name in `[instance] url` instead
+  of an IP address. They belong to that name: after a move to another one,
+  people add new ones. A passkey stands for the password and the second step, so
+  the device always asks for a finger, a face or a PIN.
+- **Wrong guesses** are limited to 20 for each name and 100 from each address in
+  15 minutes, and to 10 for codes and for confirming.
+- **Links in mails** are stored as hashes, and mails that wait to be sent are
+  encrypted with `secret.key`.
+
 ## Files
 
 Attachments, release files, packages, large files, logs and artifacts go to the
@@ -202,6 +232,17 @@ bucket.
 
 Stop the server, take a backup as above, replace the program and start it again.
 The start brings the database up to date, and there is no way back.
+
+Coming from a build from before the evening of 27 December 2026:
+
+- SSH keys that were added in the settings but didn't show there show now.
+- Adding a passkey failed at the last moment, after the device had stored it. If
+  one is left in a password manager, delete it there, and add a new one.
+- Recovery codes for the second step have 80 random bits now instead of 40. The
+  old ones go on working. *New recovery codes* in the settings replaces them.
+- The server asks Pwned Passwords about new passwords. See
+  [Accounts and getting in](#accounts-and-getting-in) for what goes there and how
+  to switch it off.
 
 Coming from a build from before 27 December 2026, the backup matters more, since
 two things change by themselves:

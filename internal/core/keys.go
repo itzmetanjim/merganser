@@ -84,7 +84,7 @@ func ParseSSHKey(s string) (ssh.PublicKey, string, error) {
 		if derr != nil {
 			return bad("The key is damaged. Copy the whole line of the .pub file.")
 		}
-		if _, err := ssh.ParsePublicKey(raw); err != nil {
+		if _, err := ssh.ParsePublicKey(raw); err != nil && strings.Contains(err.Error(), "unknown key algorithm") {
 			return bad("Keys of type %s aren't supported here.", f[0])
 		}
 		return bad("The key is damaged. Copy the whole line of the .pub file.")
@@ -103,6 +103,9 @@ func PostQuantum(keyType string) bool { return strings.Contains(keyType, "mldsa"
 // AddSSHKey adds a key to a person (use auth or signing) or to a repository
 // (use deploy).
 func (a *Service) AddSSHKey(ctx context.Context, k *SSHKey) error {
+	if err := a.Sure(ctx); err != nil {
+		return err
+	}
 	pk, comment, err := ParseSSHKey(k.PublicKey)
 	if err != nil {
 		return err
@@ -120,8 +123,13 @@ func (a *Service) AddSSHKey(ctx context.Context, k *SSHKey) error {
 	if k.Use != "signing" {
 		uses = []string{"auth", "deploy"} // one key signs in as one thing
 	}
-	if a.DB.Has(ctx, "SELECT 1 FROM ssh_keys WHERE fingerprint=? AND use IN (?)", k.Fingerprint, uses) {
-		return Invalid("PublicKey", "key", "custom", "key is already in use")
+	// What was left behind by an account or a repository that is gone doesn't
+	// hold a key back.
+	if _, err := a.DB.Exec(ctx, "DELETE FROM ssh_keys WHERE fingerprint=? AND (user_id<>0 AND user_id NOT IN (SELECT id FROM users) OR repo_id<>0 AND repo_id NOT IN (SELECT id FROM repos))", k.Fingerprint); err != nil {
+		return err
+	}
+	if h, err := db.One[SSHKey](ctx, a.DB, "WHERE t.fingerprint=? AND t.use IN (?)", k.Fingerprint, uses); err == nil {
+		return a.keyTaken(ctx, k, h)
 	}
 	k.AddedBy, k.CreatedAt = From(ctx).ID(), db.Now()
 	if err := db.Insert(ctx, a.DB, k); err != nil {
@@ -139,6 +147,34 @@ func (a *Service) AddSSHKey(ctx context.Context, k *SSHKey) error {
 	return nil
 }
 
+// KeyTaken says that a key is known here already.
+type KeyTaken struct {
+	Own  *SSHKey // the one that the person has, if it is theirs
+	Repo *Repo   // the repository that has it, if they manage it
+	By   *User   // who has it, for those who run the instance
+	err  error
+}
+
+// Error is what programs that add keys look for.
+func (k *KeyTaken) Error() string { return k.err.Error() }
+func (k *KeyTaken) Unwrap() error { return k.err }
+
+// keyTaken tells no more about the holder than the person may know.
+func (a *Service) keyTaken(ctx context.Context, k, h *SSHKey) error {
+	t := &KeyTaken{err: Invalid("PublicKey", "key", "custom", "key is already in use")}
+	switch {
+	case h.UserID != 0 && h.UserID == From(ctx).ID():
+		t.Own = h
+	case h.RepoID != 0:
+		if r, err := a.RepoByID(ctx, h.RepoID); err == nil && a.Role(ctx, From(ctx), r) >= Admin {
+			t.Repo = r
+		}
+	case From(ctx).SiteAdmin():
+		t.By = a.UserByID(ctx, h.UserID)
+	}
+	return t
+}
+
 // DeleteSSHKey removes a key.
 func (a *Service) DeleteSSHKey(ctx context.Context, k *SSHKey) error {
 	a.Audit(ctx, 0, k.RepoID, map[bool]string{true: "deploy_key.destroy", false: "public_key.delete"}[k.RepoID != 0], map[string]any{"title": k.Title, "fingerprint": k.Fingerprint})
@@ -146,8 +182,11 @@ func (a *Service) DeleteSSHKey(ctx context.Context, k *SSHKey) error {
 	return err
 }
 
-// SSHKeys lists the keys of a user for a use.
+// SSHKeys lists the keys of a user for a use, or all with an empty one.
 func (a *Service) SSHKeys(ctx context.Context, userID int64, use string) ([]*SSHKey, error) {
+	if use == "" {
+		return db.Many[SSHKey](ctx, a.DB, "WHERE t.user_id=? ORDER BY t.id", userID)
+	}
 	return db.Many[SSHKey](ctx, a.DB, "WHERE t.user_id=? AND t.use=? ORDER BY t.id", userID, use)
 }
 
@@ -176,8 +215,12 @@ func (a *Service) ViewerBySSH(ctx context.Context, pk ssh.PublicKey) (*Viewer, *
 	return &Viewer{User: u, SSH: true}, k, a.mayEnter(u)
 }
 
-// AddGPGKey adds an OpenPGP key.
+// AddGPGKey adds an OpenPGP key. With an error that is about a key that is
+// known here already, it gives that key as well.
 func (a *Service) AddGPGKey(ctx context.Context, u *User, name, armored string) (*GPGKey, error) {
+	if err := a.Sure(ctx); err != nil {
+		return nil, err
+	}
 	es, err := openpgp.ReadArmoredKeyRing(strings.NewReader(armored))
 	if err != nil || len(es) == 0 {
 		return nil, Invalid("GpgKey", "armored_public_key", "invalid", "That isn't an OpenPGP public key. It should start with -----BEGIN PGP PUBLIC KEY BLOCK-----.")
@@ -187,8 +230,11 @@ func (a *Service) AddGPGKey(ctx context.Context, u *User, name, armored string) 
 		return nil, Invalid("GpgKey", "armored_public_key", "invalid", "That is a private key. Never share it. Export the public key instead.")
 	}
 	k := &GPGKey{UserID: u.ID, Name: name, KeyID: e.PrimaryKey.KeyIdString(), CreatedAt: db.Now()}
+	if _, err := a.DB.Exec(ctx, "DELETE FROM gpg_keys WHERE key_id=? AND user_id NOT IN (SELECT id FROM users)", k.KeyID); err != nil {
+		return nil, err
+	}
 	if a.DB.Has(ctx, "SELECT 1 FROM gpg_keys WHERE key_id=?", k.KeyID) {
-		return nil, Invalid("GpgKey", "key_id", "already_exists", "key_id already exists")
+		return k, Invalid("GpgKey", "key_id", "already_exists", "key_id already exists")
 	}
 	for _, s := range e.Subkeys {
 		k.Subkeys.V = append(k.Subkeys.V, s.PublicKey.KeyIdString())

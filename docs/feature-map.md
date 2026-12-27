@@ -72,8 +72,9 @@ gaps in the notes. Notes also say what was only tried against a stand-in.
 
 | Feature | Place | State | Notes |
 | --- | --- | --- | --- |
-| Password login, two-factor codes, recovery codes | Core | done | |
-| Passkeys | Core | done | |
+| Password login, two-factor codes, recovery codes | Core | done | Weak and leaked passwords are refused |
+| Passkeys | Core | done | Tried with a virtual device in Chromium |
+| Asking again before keys, tokens and other ways in are added | Core | done | Like sudo mode |
 | Login with an outside provider (OpenID Connect) | Component `oidc_login` | done | Tried with a stand-in for a provider |
 | Open registration, invitations, approval | Core | done | Setting: open, approval, closed |
 | Organisations, teams, nested teams, five repository roles | Component `orgs` | done | |

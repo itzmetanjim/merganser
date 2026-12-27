@@ -54,6 +54,7 @@ session_days = 30
 default_private_repositories = false
 users_can_create_organizations = true
 reserved_names = []
+leaked_passwords = "https://api.pwnedpasswords.com" # gets 5 of the 40 digits of a hash; "" asks nobody
 
 # Every part can be left out. Its pages, API operations and background work
 # are then gone; what was stored stays and comes back with it.

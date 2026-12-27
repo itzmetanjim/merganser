@@ -113,6 +113,9 @@ func (a *Service) dropApp(ctx context.Context, x *App) error {
 
 // NewAppSecret makes a client secret. The old one stops working.
 func (a *Service) NewAppSecret(ctx context.Context, x *App) (string, error) {
+	if err := a.Sure(ctx); err != nil {
+		return "", err
+	}
 	if err := a.needApp(ctx, x); err != nil {
 		return "", err
 	}
@@ -124,6 +127,9 @@ func (a *Service) NewAppSecret(ctx context.Context, x *App) (string, error) {
 // NewAppKey makes a key that an app signs its requests with, and gives the
 // private half.
 func (a *Service) NewAppKey(ctx context.Context, x *App) (string, error) {
+	if err := a.Sure(ctx); err != nil {
+		return "", err
+	}
 	if err := a.needApp(ctx, x); err != nil {
 		return "", err
 	}
@@ -188,11 +194,13 @@ func (x *App) CallbackOK(to string) bool {
 	return false
 }
 
-// CleanScopes keeps the scopes that exist, without repeats.
+// CleanScopes keeps the scopes that exist, without repeats and without those
+// that another one includes: repo stands for repo:status and the others too.
 func CleanScopes(s string) []string {
+	l := strings.FieldsFunc(s, func(r rune) bool { return r == ' ' || r == ',' })
 	out := []string{}
-	for _, x := range strings.FieldsFunc(s, func(r rune) bool { return r == ' ' || r == ',' }) {
-		if slices.Contains(AllScopes, x) && !slices.Contains(out, x) {
+	for _, x := range l {
+		if slices.Contains(AllScopes, x) && !slices.Contains(out, x) && !slices.ContainsFunc(l, func(y string) bool { return slices.Contains(Included(y), x) }) {
 			out = append(out, x)
 		}
 	}

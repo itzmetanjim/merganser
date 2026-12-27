@@ -374,7 +374,7 @@ func (w *Web) repoSettingsSave(p *Page) error {
 			return p.Back()
 		}
 		if err := s.AddSSHKey(p.Ctx, &core.SSHKey{RepoID: r.ID, Use: "deploy", Title: p.F("title"), PublicKey: p.F("key"), ReadOnly: !p.On("write")}); err != nil {
-			return err
+			return sshKeyError(p, err)
 		}
 	case "autolinks":
 		if p.F("do") == "remove" {

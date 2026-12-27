@@ -43,7 +43,7 @@ func plant(t *testing.T, change func(*config.Config)) *forge {
 	c.Instance.Data = t.TempDir()
 	c.Database.URL = dbtest.URL(t)
 	c.Limits.WebhookPrivate = true
-	c.Dependencies.Database = ""
+	c.Dependencies.Database, c.Accounts.LeakedPasswords = "", ""
 	if change != nil {
 		change(c)
 	}

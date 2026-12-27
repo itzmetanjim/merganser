@@ -290,7 +290,7 @@ func (w *Web) admin(p *Page) error {
 		}
 		var out []M
 		for _, x := range l {
-			m := M{"X": x, "By": p.U(x.InviterID), "Link": s.Cfg.Instance.URL + "/invite/" + x.Code}
+			m := M{"X": x, "By": p.U(x.InviterID), "Link": s.InviteLink(x)}
 			if x.OrgID != 0 {
 				m["Org"] = p.U(x.OrgID)
 			}
@@ -383,6 +383,11 @@ func (w *Web) adminSave(p *Page) error {
 		}
 		if u.ID == p.User.ID && slices.Contains([]string{"suspend", "delete", "no-admin"}, p.F("do")) {
 			return core.Bad(422, "You can't do that to yourself.")
+		}
+		if slices.Contains([]string{"admin", "no-admin", "reset", "no-second", "delete"}, p.F("do")) {
+			if err := s.Sure(p.Ctx); err != nil {
+				return err
+			}
 		}
 		if p.F("do") == "delete" {
 			if !strings.EqualFold(p.F("confirm"), u.Login) {

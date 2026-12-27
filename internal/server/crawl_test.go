@@ -37,7 +37,7 @@ func start(t testing.TB, change ...func(*config.Config)) (*Server, *httptest.Ser
 	c.Instance.URL = "http://" + h.Listener.Addr().String()
 	c.Instance.Data = t.TempDir()
 	c.Database.URL = dbtest.URL(t)
-	c.Limits.WebhookPrivate, c.Dependencies.Database = true, ""
+	c.Limits.WebhookPrivate, c.Dependencies.Database, c.Accounts.LeakedPasswords = true, "", ""
 	for _, f := range change {
 		f(c)
 	}

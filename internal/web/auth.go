@@ -1,10 +1,10 @@
 package web
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
+	"html/template"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -99,11 +99,11 @@ func (w *Web) code(p *Page) error {
 	if u == nil {
 		return p.Go("/login")
 	}
-	if !w.S.CheckCode(p.Ctx, u, p.F("code")) {
+	if err := w.S.CheckCode(p.Ctx, u, p.F("code")); err != nil {
 		if p.wantsJSON() {
-			return core.Bad(401, "That code is wrong or was used already.")
+			return err
 		}
-		return p.render(401, "auth/code", M{"Title": "Second step", "Back": p.back(), "Bad": "That code is wrong or was used already."})
+		return p.render(core.StatusOf(err), "auth/code", M{"Title": "Second step", "Back": p.back(), "Bad": err.Error()})
 	}
 	return w.enter(p, u, p.back())
 }
@@ -194,6 +194,57 @@ func (w *Web) passkeyCheck(p *Page) error {
 	return w.enter(p, u, p.back())
 }
 
+// confirmForm asks who sits there, before something that outlasts the session.
+// The script shows the same form in a window, see core.Sure.
+func (w *Web) confirmForm(p *Page) error {
+	d := M{"Title": "Is it you?", "Back": p.back(), "HasPassword": p.User.Password != "", "HasCode": p.User.Password == "" && p.User.TOTP != ""}
+	l, err := w.S.Passkeys(p.Ctx, p.User.ID)
+	if err != nil {
+		return err
+	}
+	d["HasPasskey"] = len(l) > 0
+	if w.S.Cfg.Components.OIDCLogin && p.User.Password == "" {
+		var with []M
+		for _, o := range w.S.Cfg.OIDC {
+			if w.S.DB.Has(p.Ctx, "SELECT 1 FROM identities WHERE user_id=? AND provider=?", p.User.ID, o.ID) {
+				with = append(with, M{"ID": o.ID, "Name": o.Name})
+			}
+		}
+		d["Providers"] = with
+	}
+	if p.wantsJSON() {
+		return p.Partial("auth/confirm", "confirm", d)
+	}
+	return p.Render("auth/confirm", d)
+}
+
+func (w *Web) confirm(p *Page) error {
+	var err error
+	if p.User.Password != "" {
+		err = w.S.ConfirmPassword(p.Ctx, p.R.FormValue("password"))
+	} else {
+		err = w.S.ConfirmCode(p.Ctx, p.F("code"))
+	}
+	if err != nil {
+		return err
+	}
+	return p.Go(p.back())
+}
+
+func (w *Web) confirmPasskey(p *Page) error {
+	u, err := w.S.CheckPasskey(p.Ctx, p.Q("id"), p.R)
+	if err != nil {
+		return err
+	}
+	if u.ID != p.User.ID {
+		return core.Bad(403, "That passkey belongs to another account.")
+	}
+	if err := w.S.Confirmed(p.Ctx); err != nil {
+		return err
+	}
+	return p.Go(p.back())
+}
+
 func (w *Web) outside(p *Page) error {
 	to, state, err := w.S.StartOutside(p.Ctx, p.V("provider"), p.back())
 	if err != nil {
@@ -217,10 +268,19 @@ func (w *Web) outsideBack(p *Page) error {
 	if err != nil {
 		return err
 	}
-	if p.User != nil {
-		return p.Go("/settings/security", "Connected.")
+	if p.User == nil {
+		return w.enter(p, u, back)
 	}
-	return w.enter(p, u, back)
+	if u.ID != p.User.ID {
+		return core.Bad(422, "That account belongs to somebody else here. Sign out first to use it.")
+	}
+	if err := w.S.Confirmed(p.Ctx); err != nil {
+		return err
+	}
+	if back == "/settings/security" {
+		return p.Go(back, "Connected.")
+	}
+	return p.Go(back)
 }
 
 // Letting programs in: the web flow and the device flow of OAuth.
@@ -250,6 +310,9 @@ func (w *Web) oauthForm(p *Page) error {
 	// Those who said yes to the same before go straight on.
 	if w.S.Granted(p.Ctx, x, p.User.ID, scopes) && q.Get("prompt") != "consent" && x.Kind == core.AppOAuth && !x.PublicOnly {
 		return w.oauthCode(p, x, scopes, to, d["Challenge"].(string), q.Get("state"))
+	}
+	if err := w.S.Sure(p.Ctx); err != nil {
+		return err
 	}
 	u, _ := url.Parse(to)
 	p.W.Header().Set("Content-Security-Policy", "default-src 'self'; img-src * data:; style-src 'self' 'unsafe-inline'; script-src 'self'; form-action 'self' "+u.Scheme+"://"+u.Host+"; frame-ancestors 'none'; base-uri 'none'")
@@ -295,6 +358,9 @@ func (w *Web) oauth(p *Page) error {
 	}
 	if p.F("do") != "allow" {
 		return p.leave(to, "error", "access_denied", "error_description", "The user has denied your application access.", "state", p.F("state"))
+	}
+	if err := w.S.Sure(p.Ctx); err != nil {
+		return err
 	}
 	return w.oauthCode(p, x, core.CleanScopes(p.F("scope")), to, p.F("challenge"), p.F("state"))
 }
@@ -414,6 +480,11 @@ func (w *Web) device(p *Page) error {
 	code := p.F("code")
 	switch p.F("do") {
 	case "allow", "deny":
+		if p.F("do") == "allow" {
+			if err := w.S.Sure(p.Ctx); err != nil {
+				return err
+			}
+		}
 		if err := w.S.AnswerDevice(p.Ctx, code, p.F("do") == "allow"); err != nil {
 			return err
 		}
@@ -437,6 +508,9 @@ func (w *Web) deviceConfirm(p *Page) error {
 	if err != nil {
 		return err
 	}
+	if err := w.S.Sure(p.Ctx); err != nil {
+		return err
+	}
 	return p.Render("auth/device-confirm", M{"Title": "Let " + a.Name + " in?", "App": a, "Code": x.Code, "Scopes": scopeWords(x.Scopes)})
 }
 
@@ -446,7 +520,7 @@ func (w *Web) deviceDone(p *Page) error {
 
 var scopeText = map[string]string{
 	"repo": "Read and change all your repositories, private ones too", "public_repo": "Read and change your public repositories", "repo:status": "Read and set commit statuses", "repo_deployment": "Read and make deployments", "repo:invite": "Answer invitations to repositories", "security_events": "Read and settle security alerts",
-	"admin:org": "Manage organizations and teams", "write:org": "Change memberships and teams", "read:org": "See your organizations and teams", "admin:public_key": "Manage your SSH keys", "write:public_key": "Add SSH keys", "read:public_key": "See your SSH keys",
+	"admin:org": "Manage organizations and teams", "write:org": "Change memberships and teams", "read:org": "See your organizations and teams", "manage_runners:org": "Manage the runners of organizations", "admin:public_key": "Manage your SSH keys", "write:public_key": "Add SSH keys", "read:public_key": "See your SSH keys",
 	"admin:repo_hook": "Manage webhooks of repositories", "write:repo_hook": "Add webhooks to repositories", "read:repo_hook": "See webhooks of repositories", "admin:org_hook": "Manage webhooks of organizations", "gist": "Read and write your snippets", "notifications": "Read and change your notifications",
 	"user": "Read and change your profile", "read:user": "Read your profile", "user:email": "See your email addresses", "user:follow": "Follow and unfollow people", "delete_repo": "Delete repositories", "write:discussion": "Write in discussions", "read:discussion": "Read discussions",
 	"write:packages": "Publish packages", "read:packages": "Download packages", "delete:packages": "Delete packages", "admin:gpg_key": "Manage your GPG keys", "write:gpg_key": "Add GPG keys", "read:gpg_key": "See your GPG keys", "admin:ssh_signing_key": "Manage your signing keys", "write:ssh_signing_key": "Add signing keys", "read:ssh_signing_key": "See your signing keys",
@@ -465,12 +539,27 @@ func scopeWords(l []string) []M {
 	return out
 }
 
-// QR draws a code that a phone can read.
-func QR(s string) string {
+// QR draws a code that a phone can read, as a picture inside the page.
+func QR(s string) template.HTML {
 	c, err := qr.Encode(s, qr.M)
 	if err != nil {
 		return ""
 	}
-	c.Scale = 6
-	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(c.PNG())
+	const edge = 4 // of white around it, as phones expect
+	var b strings.Builder
+	fmt.Fprintf(&b, `<svg class="qr" role="img" aria-label="QR code" viewBox="0 0 %[1]d %[1]d" shape-rendering="crispEdges"><path fill="#fff" d="M0 0h%[1]dv%[1]dH0z"/><path fill="#000" d="`, c.Size+2*edge)
+	for y := range c.Size {
+		for x := 0; x < c.Size; x++ {
+			n := 0
+			for x+n < c.Size && c.Black(x+n, y) {
+				n++
+			}
+			if n > 0 {
+				fmt.Fprintf(&b, "M%d %dh%dv1h-%dz", x+edge, y+edge, n, n)
+				x += n
+			}
+		}
+	}
+	b.WriteString(`"/></svg>`)
+	return template.HTML(b.String())
 }

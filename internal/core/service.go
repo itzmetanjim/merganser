@@ -216,6 +216,7 @@ type Err struct {
 	Message string
 	Fields  []FieldErr
 	Doc     string
+	Sure    bool // goes away once they confirm that it's them, see Sure
 }
 
 // FieldErr says what is wrong with one input.

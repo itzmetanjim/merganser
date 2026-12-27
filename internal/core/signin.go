@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -26,14 +27,14 @@ func (a *Service) Join(ctx context.Context, n NewUser, code string) (*User, erro
 	first := !a.DB.Has(ctx, "SELECT 1 FROM users WHERE kind='user' AND host=''")
 	var inv *Invite
 	if code != "" {
-		x, err := db.One[Invite](ctx, a.DB, "WHERE t.code=? AND t.used_by=0", code)
+		x, err := a.Invitation(ctx, code)
 		if err != nil {
 			return nil, Bad(404, "This invitation isn't valid any more.")
 		}
 		inv = x
 	}
 	if a.tooMany(ctx, "join:"+From(ctx).IP, 20) {
-		return nil, Bad(429, "Too many attempts. Try again in 15 minutes.")
+		return nil, errTries
 	}
 	switch a.Cfg.Accounts.Registration {
 	case "closed", "invite":
@@ -65,8 +66,45 @@ func (a *Service) Join(ctx context.Context, n NewUser, code string) (*User, erro
 
 // Invitation reads an invitation to the instance.
 func (a *Service) Invitation(ctx context.Context, code string) (*Invite, error) {
-	x, err := db.One[Invite](ctx, a.DB, "WHERE t.code=? AND t.used_by=0", code)
+	x, err := db.One[Invite](ctx, a.DB, "WHERE t.code=? AND t.used_by=0", HashToken(code))
 	return x, notFound(err)
+}
+
+// InviteLink is the address that an invitation works at.
+func (a *Service) InviteLink(x *Invite) string {
+	code, err := a.Unseal(x.Sealed)
+	if err != nil || code == "" {
+		return ""
+	}
+	return a.Cfg.Instance.URL + "/invite/" + code
+}
+
+// hideCodes brings links that older versions kept readable into the form that
+// they have now.
+func (a *Service) hideCodes(ctx context.Context) error {
+	es, err := db.Many[Email](ctx, a.DB, "WHERE LENGTH(t.token)=32")
+	if err != nil {
+		return err
+	}
+	for _, e := range es {
+		if e.Token = HashToken(e.Token); e.Verified {
+			e.Token = ""
+		}
+		if err := db.Save(ctx, a.DB, e, "token"); err != nil {
+			return err
+		}
+	}
+	xs, err := db.Many[Invite](ctx, a.DB, "WHERE t.sealed=''")
+	if err != nil {
+		return err
+	}
+	for _, x := range xs {
+		x.Sealed, x.Code = a.Seal(x.Code), HashToken(x.Code)
+		if err := db.Save(ctx, a.DB, x, "sealed", "code"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // InviteUser makes an invitation, for the instance alone or for an
@@ -80,7 +118,8 @@ func (a *Service) InviteUser(ctx context.Context, email string, org *User, role 
 	} else if !v.SiteAdmin() {
 		return nil, ErrForbidden
 	}
-	x := &Invite{Code: RandToken(24), Email: email, Role: role, InviterID: v.ID(), CreatedAt: db.Now()}
+	code := RandToken(24)
+	x := &Invite{Code: HashToken(code), Sealed: a.Seal(code), Email: email, Role: role, InviterID: v.ID(), CreatedAt: db.Now()}
 	if org != nil {
 		x.OrgID = org.ID
 		if x.Role != "admin" {
@@ -97,7 +136,7 @@ func (a *Service) InviteUser(ctx context.Context, email string, org *User, role 
 			text = who + " invited you to join the organization " + org.Login + " on " + name + "."
 		}
 		a.SendLetter(ctx, email, "You're invited to "+name, &Letter{Title: "You're invited to " + name, Text: []string{text},
-			Button: "Make an account", URL: a.Cfg.Instance.URL + "/invite/" + x.Code,
+			Button: "Make an account", URL: a.InviteLink(x),
 			After: []string{"The invitation is for one account. If you don't know who sent it, you can ignore it."}})
 	}
 	return x, nil
@@ -110,7 +149,7 @@ func (a *Service) StartReset(ctx context.Context, email string) error {
 		return Bad(422, "This instance can't send mail. Ask an administrator for a new password.")
 	}
 	if a.tooMany(ctx, "reset:"+From(ctx).IP, 10) {
-		return Bad(429, "Too many attempts. Try again in 15 minutes.")
+		return errTries
 	}
 	u := a.UserByEmail(ctx, email)
 	if u == nil {
@@ -147,11 +186,13 @@ func (a *Service) FinishReset(ctx context.Context, code, password string) (*User
 	if u == nil {
 		return nil, Bad(404, "This link was used already or has run out.")
 	}
-	if err := a.SetPassword(As(ctx, u), u, password, 0); err != nil {
-		return nil, err
+	if err := a.CheckPassword(ctx, password, u.Login); err != nil {
+		return nil, err // the link stays good for another try
 	}
-	a.Take(ctx, "reset:"+HashToken(code))
-	return u, nil
+	if a.Take(ctx, "reset:"+HashToken(code)) == "" {
+		return nil, Bad(404, "This link was used already or has run out.")
+	}
+	return u, a.SetPassword(As(ctx, u), u, password, 0)
 }
 
 // Passkeys.
@@ -168,6 +209,13 @@ func (k keyUser) WebAuthnCredentials() []webauthn.Credential { return k.cs }
 
 func (a *Service) webauthn() (*webauthn.WebAuthn, error) {
 	return webauthn.New(&webauthn.Config{RPDisplayName: a.Cfg.Instance.Name, RPID: a.Cfg.Hostname(), RPOrigins: []string{a.Cfg.Instance.URL}})
+}
+
+// PasskeysWork reports whether browsers allow passkeys at the address of this
+// instance. It takes HTTPS, or localhost, and a name instead of an IP address.
+func (a *Service) PasskeysWork() bool {
+	h := a.Cfg.Hostname()
+	return net.ParseIP(strings.Trim(h, "[]")) == nil && (a.Cfg.Secure() || h == "localhost" || strings.HasSuffix(h, ".localhost"))
 }
 
 // Passkeys lists the passkeys of a person.
@@ -190,6 +238,9 @@ func (a *Service) keyUser(ctx context.Context, u *User) (keyUser, error) {
 // NewPasskey starts to add a passkey. The answer is for the browser, the
 // string comes back with its reply.
 func (a *Service) NewPasskey(ctx context.Context, u *User) (any, string, error) {
+	if err := a.Sure(ctx); err != nil {
+		return nil, "", err
+	}
 	w, err := a.webauthn()
 	if err != nil {
 		return nil, "", err
@@ -198,7 +249,10 @@ func (a *Service) NewPasskey(ctx context.Context, u *User) (any, string, error) 
 	if err != nil {
 		return nil, "", err
 	}
-	o, s, err := w.BeginRegistration(k, webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementPreferred), webauthn.WithExclusions(webauthn.Credentials(k.cs).CredentialDescriptors()))
+	// Signing in starts from the passkey and not from a name, so the device has
+	// to keep it. It also stands for password and second step in one, so the
+	// device has to ask for a finger, a face or a PIN.
+	o, s, err := w.BeginRegistration(k, webauthn.WithAuthenticatorSelection(protocol.AuthenticatorSelection{ResidentKey: protocol.ResidentKeyRequirementRequired, RequireResidentKey: protocol.ResidentKeyRequired(), UserVerification: protocol.VerificationRequired}), webauthn.WithExclusions(webauthn.Credentials(k.cs).CredentialDescriptors()))
 	if err != nil {
 		return nil, "", err
 	}
@@ -238,12 +292,62 @@ func (a *Service) AddPasskey(ctx context.Context, u *User, id, name string, r *h
 	if err != nil {
 		return Bad(422, "The passkey couldn't be checked.")
 	}
-	if name == "" {
+	if name = shortName(name); name == "" {
 		name = "Passkey"
 	}
 	b, _ := json.Marshal(c)
 	a.Audit(ctx, 0, 0, "passkey.create", map[string]any{"name": name})
 	return db.Insert(ctx, a.DB, &Passkey{UserID: u.ID, Name: name, CredentialID: base64.RawURLEncoding.EncodeToString(c.ID), Credential: string(b), CreatedAt: db.Now()})
+}
+
+// shortName makes one line of what people call a thing.
+func shortName(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > 100 {
+		s = string(r[:100])
+	}
+	return s
+}
+
+// RenamePasskey gives a passkey another name.
+func (a *Service) RenamePasskey(ctx context.Context, u *User, id int64, name string) error {
+	if name = shortName(name); name == "" {
+		return Invalid("Passkey", "name", "missing_field", "Give the passkey a name.")
+	}
+	n, err := a.DB.Exec(ctx, "UPDATE passkeys SET name=? WHERE id=? AND user_id=?", name, id, u.ID)
+	if err == nil && n == 0 {
+		return ErrNotFound
+	}
+	return err
+}
+
+// RemovePasskey removes a passkey.
+func (a *Service) RemovePasskey(ctx context.Context, u *User, id int64) error {
+	if err := a.Sure(ctx); err != nil {
+		return err
+	}
+	k, err := db.One[Passkey](ctx, a.DB, "WHERE t.id=? AND t.user_id=?", id, u.ID)
+	if err != nil {
+		return notFound(err)
+	}
+	a.Audit(ctx, 0, 0, "passkey.destroy", map[string]any{"name": k.Name})
+	_, err = a.DB.Exec(ctx, "DELETE FROM passkeys WHERE id=?", k.ID)
+	return err
+}
+
+// PasskeyList is what a browser needs to tell the password manager which
+// passkeys are still good, so that it can put away the others.
+func (a *Service) PasskeyList(u *User, l []*Passkey) string {
+	x := struct {
+		RP   string   `json:"rpId"`
+		User string   `json:"userId"`
+		IDs  []string `json:"allAcceptedCredentialIds"`
+	}{a.Cfg.Hostname(), base64.RawURLEncoding.EncodeToString(keyUser{u: u}.WebAuthnID()), []string{}}
+	for _, k := range l {
+		x.IDs = append(x.IDs, k.CredentialID)
+	}
+	b, _ := json.Marshal(x)
+	return string(b)
 }
 
 // AskPasskey starts to sign in with a passkey.
@@ -252,7 +356,7 @@ func (a *Service) AskPasskey(ctx context.Context) (any, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	o, s, err := w.BeginDiscoverableLogin()
+	o, s, err := w.BeginDiscoverableLogin(webauthn.WithUserVerification(protocol.VerificationRequired))
 	if err != nil {
 		return nil, "", err
 	}
@@ -324,12 +428,20 @@ func (a *Service) StartOutside(ctx context.Context, id, back string) (to, state 
 		return "", "", err
 	}
 	x := outside{Provider: id, Verifier: oauth2.GenerateVerifier(), Nonce: RandToken(24), Back: back, Link: From(ctx).ID()}
+	more := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(x.Verifier), oidc.Nonce(x.Nonce)}
+	if x.Link != 0 {
+		if a.DB.Has(ctx, "SELECT 1 FROM identities WHERE user_id=? AND provider=?", x.Link, id) {
+			more = append(more, oauth2.SetAuthURLParam("prompt", "login")) // to confirm that it's them
+		} else if err := a.Sure(ctx); err != nil {
+			return "", "", err
+		}
+	}
 	state = RandToken(24)
 	b, _ := json.Marshal(x)
 	if err := a.Set(ctx, "oidc:"+state, string(b), 10*time.Minute); err != nil {
 		return "", "", err
 	}
-	return o.AuthCodeURL(state, oauth2.S256ChallengeOption(x.Verifier), oidc.Nonce(x.Nonce)), state, nil
+	return o.AuthCodeURL(state, more...), state, nil
 }
 
 var reNotLogin = regexp.MustCompile(`[^A-Za-z0-9]+`)
@@ -369,6 +481,12 @@ func (a *Service) FinishOutside(ctx context.Context, id, state, code string) (*U
 		return u, x.Back, db.Insert(ctx, a.DB, &Identity{UserID: u.ID, Provider: id, Subject: tok.Subject, CreatedAt: db.Now()})
 	}
 	if x.Link != 0 && From(ctx).ID() == x.Link {
+		if a.DB.Has(ctx, "SELECT 1 FROM identities WHERE user_id=? AND provider=?", x.Link, id) {
+			return nil, "", Bad(422, "Your account here is connected with another account at %s. Unlink that one first.", c.Name)
+		}
+		if err := a.Sure(ctx); err != nil {
+			return nil, "", err
+		}
 		return link(From(ctx).User)
 	}
 	if a.UserByEmail(ctx, claims.Email) != nil {

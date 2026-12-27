@@ -37,7 +37,7 @@ func Service(t testing.TB, change ...func(*config.Config)) *core.Service {
 		c.Database.URL = u
 	}
 	c.Limits.WebhookPrivate = true
-	c.Dependencies.Database = ""
+	c.Dependencies.Database, c.Accounts.LeakedPasswords = "", ""
 	for _, f := range change {
 		f(c)
 	}

@@ -9,6 +9,7 @@ import (
 	"encoding/base32"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"hash/crc32"
 	"net/mail"
@@ -172,7 +173,7 @@ func (a *Service) CreateUser(ctx context.Context, n NewUser) (*User, error) {
 	}
 	hash := ""
 	if n.Password != "" {
-		if err := CheckPassword(n.Password, n.Login); err != nil {
+		if err := a.CheckPassword(ctx, n.Password, n.Login); err != nil {
 			return nil, err
 		}
 		hash = a.HashPassword(n.Password)
@@ -188,7 +189,7 @@ func (a *Service) CreateUser(ctx context.Context, n NewUser) (*User, error) {
 		if err := db.Insert(ctx, a.DB, u); err != nil {
 			return err
 		}
-		e := &Email{UserID: u.ID, Email: n.Email, Lower: lower(n.Email), Main: true, Verified: n.Verified || a.Cfg.Mail.Host == "", Token: RandToken(32)}
+		e := &Email{UserID: u.ID, Email: n.Email, Lower: lower(n.Email), Main: true, Verified: n.Verified || a.Cfg.Mail.Host == ""}
 		if err := db.Insert(ctx, a.DB, e); err != nil {
 			return err
 		}
@@ -200,10 +201,17 @@ func (a *Service) CreateUser(ctx context.Context, n NewUser) (*User, error) {
 	return u, err
 }
 
+// sendVerify mails a link that shows that an address is theirs. Only its hash
+// is kept. An older link stops working.
 func (a *Service) sendVerify(ctx context.Context, u *User, e *Email) error {
+	code := RandToken(32)
+	e.Token = HashToken(code)
+	if err := db.Save(ctx, a.DB, e, "token"); err != nil {
+		return err
+	}
 	return a.SendLetter(ctx, e.Email, "Confirm your email address", &Letter{Title: "Confirm your email address", Hello: u.Display(),
 		Text:   []string{"Please confirm that " + e.Email + " is yours, so that " + a.Cfg.Instance.Name + " can use it for your account " + u.Login + "."},
-		Button: "Confirm this address", URL: a.Cfg.Instance.URL + "/account/verify/" + e.Token,
+		Button: "Confirm this address", URL: a.Cfg.Instance.URL + "/account/verify/" + code,
 		After: []string{"If you didn't ask for this, you can ignore it."}})
 }
 
@@ -212,15 +220,33 @@ func (a *Service) VerifyEmail(ctx context.Context, token string) error {
 	if token == "" {
 		return ErrNotFound
 	}
-	n, err := a.DB.Exec(ctx, "UPDATE emails SET verified=1, token='' WHERE token=?", token)
+	n, err := a.DB.Exec(ctx, "UPDATE emails SET verified=1, token='' WHERE token=?", HashToken(token))
 	if err == nil && n == 0 {
 		return ErrNotFound
 	}
 	return err
 }
 
+// VerifyAgain mails a new link for an address that isn't confirmed yet.
+func (a *Service) VerifyAgain(ctx context.Context, u *User, email string) error {
+	e, err := db.One[Email](ctx, a.DB, "WHERE t.user_id=? AND t.lower_email=? AND t.verified=0", u.ID, lower(email))
+	if err != nil {
+		return notFound(err)
+	}
+	if a.Cfg.Mail.Host == "" {
+		return Bad(422, "This instance can't send mail.")
+	}
+	if a.tooMany(ctx, fmt.Sprintf("verify:%d", u.ID), 5) {
+		return errTries
+	}
+	return a.sendVerify(ctx, u, e)
+}
+
 // AddEmail adds an address to an account.
 func (a *Service) AddEmail(ctx context.Context, u *User, email string) (*Email, error) {
+	if err := a.Sure(ctx); err != nil {
+		return nil, err
+	}
 	m, err := mail.ParseAddress(email)
 	if err != nil {
 		return nil, Invalid("UserEmail", "email", "invalid", "That isn't an email address.")
@@ -228,7 +254,7 @@ func (a *Service) AddEmail(ctx context.Context, u *User, email string) (*Email, 
 	if a.DB.Has(ctx, "SELECT 1 FROM emails WHERE lower_email=?", lower(m.Address)) {
 		return nil, Invalid("UserEmail", "email", "already_exists", "That email address is already in use.")
 	}
-	e := &Email{UserID: u.ID, Email: m.Address, Lower: lower(m.Address), Verified: a.Cfg.Mail.Host == "", Token: RandToken(32)}
+	e := &Email{UserID: u.ID, Email: m.Address, Lower: lower(m.Address), Verified: a.Cfg.Mail.Host == ""}
 	if err := db.Insert(ctx, a.DB, e); err != nil {
 		return nil, err
 	}
@@ -253,6 +279,9 @@ func (a *Service) RemoveEmail(ctx context.Context, u *User, email string) error 
 
 // SetMainEmail picks the address for mail and commits.
 func (a *Service) SetMainEmail(ctx context.Context, u *User, email string) error {
+	if err := a.Sure(ctx); err != nil {
+		return err
+	}
 	e, err := db.One[Email](ctx, a.DB, "WHERE t.user_id=? AND t.lower_email=? AND t.verified=1", u.ID, lower(email))
 	if err != nil {
 		return notFound(err)
@@ -270,20 +299,15 @@ func (a *Service) Emails(ctx context.Context, id int64) ([]*Email, error) {
 	return db.Many[Email](ctx, a.DB, "WHERE t.user_id=? ORDER BY t.main DESC, t.id", id)
 }
 
-// CheckPassword refuses passwords that are easy to guess.
-func CheckPassword(p, login string) error {
-	if len(p) < 8 {
-		return Invalid("User", "password", "too_short", "A password needs at least 8 characters.")
-	}
-	if len(p) > 1000 {
-		return Invalid("User", "password", "too_long", "That password is too long.")
-	}
-	l := lower(p)
-	if strings.Contains(l, lower(login)) && len(p) < 16 || strings.Count(p, p[:1]) == len(p) || slices.Contains([]string{"password", "12345678", "123456789", "qwertyuiop", "password1", "11111111", "iloveyou", "letmein1"}, l) {
-		return Invalid("User", "password", "weak", "That password is too easy to guess.")
-	}
-	return nil
-}
+// How passwords are stored: Argon2id with these costs. Raise them here, and
+// each password is stored anew the next time its owner signs in.
+const (
+	hashTime   = 3
+	hashMemory = 32 * 1024 // KiB
+	hashLanes  = 1
+)
+
+var hashPrefix = fmt.Sprintf("argon2id$%d$%d$%d$", hashTime, hashMemory, hashLanes)
 
 // HashPassword makes the stored form of a password.
 func (a *Service) HashPassword(p string) string {
@@ -291,8 +315,8 @@ func (a *Service) HashPassword(p string) string {
 	rand.Read(salt)
 	a.passSem <- struct{}{}
 	defer func() { <-a.passSem }()
-	k := argon2.IDKey([]byte(p), salt, 3, 32*1024, 1, 32)
-	return "argon2id$3$32768$1$" + base64.RawStdEncoding.EncodeToString(salt) + "$" + base64.RawStdEncoding.EncodeToString(k)
+	k := argon2.IDKey([]byte(p), salt, hashTime, hashMemory, hashLanes, 32)
+	return hashPrefix + base64.RawStdEncoding.EncodeToString(salt) + "$" + base64.RawStdEncoding.EncodeToString(k)
 }
 
 // PasswordOK compares a password with its stored form.
@@ -317,16 +341,35 @@ func (a *Service) PasswordOK(hash, p string) bool {
 	return subtle.ConstantTimeCompare(got, want) == 1
 }
 
-// tooMany limits guesses per name.
+var errTries = &Err{Status: 429, Message: "Too many attempts. Try again in 15 minutes."}
+
+// tooMany counts a guess and reports whether there were too many. It does both
+// in one step, so that guesses at the same moment count as well. The time
+// starts again with each guess that still counts, not with those above the
+// limit.
 func (a *Service) tooMany(ctx context.Context, what string, limit int) bool {
-	k := "tries:" + what
-	var n int
-	fmt.Sscan(a.Get(ctx, k), &n)
-	if n >= limit {
+	now := db.Now()
+	n, err := a.DB.Int(ctx, `INSERT INTO kv (k,v,expires_at) VALUES (?,'1',?) ON CONFLICT (k) DO UPDATE SET
+		v=CASE WHEN kv.expires_at>? THEN CAST(CAST(kv.v AS BIGINT)+1 AS TEXT) ELSE '1' END,
+		expires_at=CASE WHEN kv.expires_at>? AND CAST(kv.v AS BIGINT)>=? THEN kv.expires_at ELSE excluded.expires_at END
+		RETURNING CAST(v AS BIGINT)`, "tries:"+what, now+15*60, now, now, limit)
+	if err != nil {
+		a.Log.Error("counting attempts", "error", err)
 		return true
 	}
-	a.Set(ctx, k, fmt.Sprint(n+1), 15*time.Minute)
-	return false
+	return n > int64(limit)
+}
+
+// forgive starts the count of guesses again after a right one.
+func (a *Service) forgive(ctx context.Context, what string) {
+	a.DB.Exec(ctx, "DELETE FROM kv WHERE k=?", "tries:"+what)
+}
+
+// once reports whether a thing happens for the first time within a while.
+func (a *Service) once(ctx context.Context, k string, ttl time.Duration) bool {
+	now := db.Now()
+	n, err := a.DB.Exec(ctx, "INSERT INTO kv (k,v,expires_at) VALUES (?,'used',?) ON CONFLICT (k) DO UPDATE SET expires_at=excluded.expires_at WHERE kv.expires_at<=?", k, now+int64(ttl/time.Second), now)
+	return err == nil && n == 1
 }
 
 // SignIn checks a name or address with a password. The caller still has to ask
@@ -334,8 +377,9 @@ func (a *Service) tooMany(ctx context.Context, what string, limit int) bool {
 func (a *Service) SignIn(ctx context.Context, who, password string) (*User, error) {
 	who = strings.TrimSpace(who)
 	wrong := Bad(401, "Wrong name or password.")
-	if a.tooMany(ctx, "login:"+lower(who), 20) || a.tooMany(ctx, "login-ip:"+From(ctx).IP, 100) {
-		return nil, Bad(429, "Too many attempts. Try again in 15 minutes.")
+	from := "login-ip:" + From(ctx).IP
+	if a.tooMany(ctx, "login:"+lower(who), 20) || a.tooMany(ctx, from, 100) {
+		return nil, errTries
 	}
 	var u *User
 	if strings.Contains(who, "@") {
@@ -350,7 +394,16 @@ func (a *Service) SignIn(ctx context.Context, who, password string) (*User, erro
 	if !a.PasswordOK(u.Password, password) {
 		return nil, wrong
 	}
-	a.DB.Exec(ctx, "DELETE FROM kv WHERE k=?", "tries:login:"+lower(who))
+	// Only wrong guesses count, or an office behind one address would lock
+	// itself out.
+	a.forgive(ctx, "login:"+lower(who))
+	a.DB.Exec(ctx, "UPDATE kv SET v=CAST(CAST(v AS BIGINT)-1 AS TEXT) WHERE k=? AND CAST(v AS BIGINT)>0", "tries:"+from)
+	if !strings.HasPrefix(u.Password, hashPrefix) {
+		was := u.Password
+		u.Password = a.HashPassword(password)
+		a.DB.Exec(ctx, "UPDATE users SET password=? WHERE id=? AND password=?", u.Password, u.ID, was)
+		a.users.Delete(u.ID)
+	}
 	return u, a.mayEnter(u)
 }
 
@@ -427,79 +480,142 @@ func TOTPCode(secret string, at time.Time) string {
 	return fmt.Sprintf("%06d", (binary.BigEndian.Uint32(s[o:])&0x7fffffff)%1000000)
 }
 
+// plainCode takes out what people and apps put into codes to read them more
+// easily.
+func plainCode(s string) string {
+	return strings.ToLower(strings.NewReplacer(" ", "", "\u00a0", "", "\t", "", "-", "").Replace(strings.TrimSpace(s)))
+}
+
+// rightNow reports whether a code belongs to a secret at this moment, or half a
+// minute earlier or later.
+func rightNow(secret, code string) bool {
+	ok := false
+	for d := -1; d <= 1; d++ {
+		c := TOTPCode(secret, time.Now().Add(time.Duration(d)*30*time.Second))
+		ok = hmac.Equal([]byte(c), []byte(code)) && c != "" || ok
+	}
+	return ok
+}
+
 // CheckCode checks a one-time or recovery code. Each works once.
-func (a *Service) CheckCode(ctx context.Context, u *User, code string) bool {
-	code = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(code), " ", ""))
-	if a.tooMany(ctx, fmt.Sprintf("code:%d", u.ID), 10) {
+func (a *Service) CheckCode(ctx context.Context, u *User, code string) error {
+	wrong := Bad(401, "That code is wrong or was used already.")
+	tries := fmt.Sprintf("code:%d", u.ID)
+	if a.tooMany(ctx, tries, 10) {
+		return errTries
+	}
+	code = plainCode(code)
+	secret, err := a.Unseal(u.TOTP)
+	if err != nil || secret == "" {
+		return wrong
+	}
+	if len(code) == 6 && rightNow(secret, code) {
+		if !a.once(ctx, fmt.Sprintf("totp:%d:%s", u.ID, code), 3*time.Minute) {
+			return wrong
+		}
+		a.forgive(ctx, tries)
+		return nil
+	}
+	if a.useRecovery(ctx, u, code) {
+		a.forgive(ctx, tries)
+		return nil
+	}
+	return wrong
+}
+
+// useRecovery crosses out a recovery code. Of two people who use one at the
+// same moment, only the first gets in.
+func (a *Service) useRecovery(ctx context.Context, u *User, code string) bool {
+	hash := HashToken(code)
+	if len(code) == 10 {
+		hash = HashToken(code[:5] + "-" + code[5:]) // how they looked before
+	}
+	was, err := a.DB.Str(ctx, "SELECT recovery FROM users WHERE id=?", u.ID)
+	var l []string
+	if err != nil || json.Unmarshal([]byte(was), &l) != nil {
 		return false
 	}
-	secret, err := a.Unseal(u.TOTP)
-	if err == nil && secret != "" && len(code) == 6 {
-		for d := -1; d <= 1; d++ {
-			if hmac.Equal([]byte(TOTPCode(secret, time.Now().Add(time.Duration(d)*30*time.Second))), []byte(code)) {
-				k := fmt.Sprintf("totp:%d:%s", u.ID, code)
-				if a.Get(ctx, k) != "" {
-					return false
-				}
-				a.Set(ctx, k, "used", 3*time.Minute)
-				a.DB.Exec(ctx, "DELETE FROM kv WHERE k=?", fmt.Sprintf("tries:code:%d", u.ID))
-				return true
-			}
-		}
+	i := slices.Index(l, hash)
+	if i < 0 {
+		return false
 	}
-	h := HashToken(code)
-	if i := slices.Index(u.Recovery.V, h); i >= 0 {
-		u.Recovery.V = slices.Delete(slices.Clone(u.Recovery.V), i, i+1)
-		return a.SaveUser(ctx, u, "recovery") == nil
+	u.Recovery.V = slices.Delete(l, i, i+1)
+	n, err := a.DB.Exec(ctx, "UPDATE users SET recovery=?, updated_at=? WHERE id=? AND recovery=?", u.Recovery, db.Now(), u.ID, was)
+	a.users.Delete(u.ID)
+	if err == nil && n == 1 {
+		a.Audit(As(ctx, u), 0, 0, "two_factor_authentication.recovery_code_used", map[string]any{"left": len(u.Recovery.V)})
+		return true
 	}
 	return false
 }
 
 // EnableTOTP turns two-factor sign-in on and gives the recovery codes.
 func (a *Service) EnableTOTP(ctx context.Context, u *User, secret, code string) ([]string, error) {
-	ok := false
-	for d := -1; d <= 1; d++ {
-		ok = ok || TOTPCode(secret, time.Now().Add(time.Duration(d)*30*time.Second)) == strings.TrimSpace(code)
+	if err := a.Sure(ctx); err != nil {
+		return nil, err
 	}
-	if !ok {
+	if u.TOTP != "" {
+		return nil, Bad(422, "The second step is on already.")
+	}
+	if code = plainCode(code); !rightNow(secret, code) {
 		return nil, Invalid("User", "code", "invalid", "That code doesn't match. Check the clock of your phone and try the next one.")
 	}
+	a.once(ctx, fmt.Sprintf("totp:%d:%s", u.ID, code), 3*time.Minute)
 	u.TOTP = a.Seal(secret)
-	codes, err := a.NewRecoveryCodes(ctx, u)
-	if err != nil {
+	codes := u.newRecoveryCodes()
+	if err := a.SaveUser(ctx, u, "totp", "recovery"); err != nil {
 		return nil, err
 	}
 	a.Audit(ctx, 0, 0, "two_factor_authentication.enabled", nil)
-	return codes, a.SaveUser(ctx, u, "totp")
+	return codes, nil
+}
+
+// newRecoveryCodes makes ten codes of 80 random bits, and keeps their hashes.
+func (u *User) newRecoveryCodes() []string {
+	var codes []string
+	u.Recovery.V = nil
+	for range 10 {
+		b := make([]byte, 10)
+		rand.Read(b)
+		c := strings.ToLower(base32.StdEncoding.EncodeToString(b))
+		u.Recovery.V = append(u.Recovery.V, HashToken(c))
+		codes = append(codes, c[:4]+"-"+c[4:8]+"-"+c[8:12]+"-"+c[12:])
+	}
+	return codes
 }
 
 // NewRecoveryCodes replaces the recovery codes.
 func (a *Service) NewRecoveryCodes(ctx context.Context, u *User) ([]string, error) {
-	var codes []string
-	u.Recovery.V = nil
-	for range 10 {
-		c := RandHex(5)
-		c = c[:5] + "-" + c[5:]
-		codes = append(codes, c)
-		u.Recovery.V = append(u.Recovery.V, HashToken(c))
+	if err := a.Sure(ctx); err != nil {
+		return nil, err
 	}
+	if u.TOTP == "" {
+		return nil, Bad(422, "Turn the second step on first.")
+	}
+	codes := u.newRecoveryCodes()
+	a.Audit(ctx, 0, 0, "two_factor_authentication.recovery_codes_regenerated", nil)
 	return codes, a.SaveUser(ctx, u, "recovery")
 }
 
 // DisableTOTP turns two-factor sign-in off.
 func (a *Service) DisableTOTP(ctx context.Context, u *User) error {
+	if err := a.Sure(ctx); err != nil {
+		return err
+	}
 	u.TOTP, u.Recovery.V = "", nil
 	a.Audit(ctx, 0, 0, "two_factor_authentication.disabled", nil)
 	return a.SaveUser(ctx, u, "totp", "recovery")
 }
 
-// SetPassword changes a password and signs other browsers out.
+// SetPassword changes a password and signs other browsers out. Links to choose
+// a new one that are still on their way stop working.
 func (a *Service) SetPassword(ctx context.Context, u *User, p string, keep int64) error {
-	if err := CheckPassword(p, u.Login); err != nil {
+	if err := a.CheckPassword(ctx, p, u.Login); err != nil {
 		return err
 	}
 	u.Password = a.HashPassword(p)
 	a.DB.Exec(ctx, "DELETE FROM sessions WHERE user_id=? AND id<>?", u.ID, keep)
+	a.DB.Exec(ctx, "DELETE FROM kv WHERE k LIKE 'reset:%' AND v=?", fmt.Sprint(u.ID))
 	a.Audit(ctx, 0, 0, "user.change_password", nil)
 	return a.SaveUser(ctx, u, "password")
 }

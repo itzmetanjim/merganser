@@ -109,7 +109,7 @@
 
 {{define "copy"}}<button type="button" class="bare copy" data-copy="{{.}}" aria-label="Copy" title="Copy">{{icon "copy"}}</button>{{end}}
 
-{{define "field"}}<label class="field"><span>{{.Label}}{{if .Need}} <i title="Needed">*</i>{{end}}</span><input name="{{.Name}}" type="{{or .Type "text"}}" value="{{or .Value ""}}"{{with .Hint}} placeholder="{{.}}"{{end}}{{if .Need}} required{{end}}{{with .Auto}} autocomplete="{{.}}"{{end}}{{with .Max}} maxlength="{{.}}"{{end}}{{if .Focus}} autofocus{{end}}{{if .Off}} disabled{{end}}>{{with .Help}}<small>{{.}}</small>{{end}}</label>{{end}}
+{{define "field"}}<label class="field"><span>{{.Label}}{{if .Need}} <i title="Needed">*</i>{{end}}</span><input name="{{.Name}}" type="{{or .Type "text"}}" value="{{or .Value ""}}"{{with .Hint}} placeholder="{{.}}"{{end}}{{if .Need}} required{{end}}{{with .Auto}} autocomplete="{{.}}"{{end}}{{with .Max}} maxlength="{{.}}"{{end}}{{with .Mode}} inputmode="{{.}}"{{end}}{{if .Focus}} autofocus{{end}}{{if .Off}} disabled{{end}}>{{with .Help}}<small>{{.}}</small>{{end}}</label>{{end}}
 
 {{define "area"}}<label class="field"><span>{{.Label}}</span><textarea name="{{.Name}}" rows="{{or .Rows 4}}"{{with .Hint}} placeholder="{{.}}"{{end}}{{if .Mono}} class="mono"{{end}}{{if .Need}} required{{end}}>{{or .Value ""}}</textarea>{{with .Help}}<small>{{.}}</small>{{end}}</label>{{end}}
 

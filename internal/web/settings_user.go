@@ -2,6 +2,8 @@ package web
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"image"
 	_ "image/gif" // formats that people upload as their picture
@@ -10,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 
 	"github.com/itzmetanjim/merganser/internal/core"
 	"github.com/itzmetanjim/merganser/internal/db"
@@ -104,14 +108,18 @@ func (w *Web) userSettings(p *Page) error {
 		if d["L"], err = s.Emails(p.Ctx, u.ID); err != nil {
 			return err
 		}
-		d["Noreply"] = s.Noreply(u)
+		d["Noreply"], d["Mail"] = s.Noreply(u), s.Cfg.Mail.Host != ""
 		return p.Settings("user", "settings/emails", "Email addresses", d)
 	case "security":
-		d["Passkeys"], _ = s.Passkeys(p.Ctx, u.ID)
+		l, err := s.Passkeys(p.Ctx, u.ID)
+		if err != nil {
+			return err
+		}
+		d["Passkeys"], d["Known"] = l, s.PasskeyList(u, l)
 		d["HasPassword"] = u.Password != ""
 		if u.TOTP == "" {
 			secret := core.NewTOTP()
-			d["Secret"], d["Sig"] = secret, s.Sign("totp", itoa(u.ID)+secret, time.Hour)
+			d["Secret"], d["Spaced"], d["Sig"] = secret, strings.Join(fours(secret), " "), s.Sign("totp", itoa(u.ID)+secret, time.Hour)
 			d["QR"] = QR(s.TOTPURL(u, secret))
 		}
 		if c := s.Take(p.Ctx, "recovery-show:"+itoa(u.ID)); c != "" {
@@ -216,14 +224,22 @@ func agentName(s string) string {
 	return b + o
 }
 
+// fours cuts a long code into pieces that are easy to type in.
+func fours(s string) []string {
+	var l []string
+	for len(s) > 4 {
+		l, s = append(l, s[:4]), s[4:]
+	}
+	return append(l, s)
+}
+
+// sure checks the password that a form asks for each time. People without one
+// confirm in another way that it's them.
 func (p *Page) sure() error {
 	if p.User.Password == "" {
-		return nil
+		return p.S.Sure(p.Ctx)
 	}
-	if !p.S.PasswordOK(p.User.Password, p.R.FormValue("password")) {
-		return core.Bad(403, "That isn't your current password.")
-	}
-	return nil
+	return p.S.ConfirmPassword(p.Ctx, p.R.FormValue("password"))
 }
 
 func (w *Web) userSettingsSave(p *Page) error {
@@ -301,6 +317,10 @@ func (w *Web) userSettingsSave(p *Page) error {
 			}
 		case "main":
 			err = s.SetMainEmail(p.Ctx, u, mail)
+		case "again":
+			if err = s.VerifyAgain(p.Ctx, u, mail); err == nil {
+				return p.Back("A new mail is on its way to " + mail + ". The link in an older one no longer works.")
+			}
 		case "remove":
 			err = s.RemoveEmail(p.Ctx, u, mail)
 		case "private":
@@ -353,7 +373,13 @@ func (w *Web) userSettingsSave(p *Page) error {
 			return p.Back("The second step is off.")
 		}
 	case "passkeys":
-		if _, err := s.DB.Exec(p.Ctx, "DELETE FROM passkeys WHERE id=? AND user_id=?", id, u.ID); err != nil {
+		if p.F("do") == "rename" {
+			if err := s.RenamePasskey(p.Ctx, u, id, p.F("name")); err != nil {
+				return err
+			}
+			break
+		}
+		if err := s.RemovePasskey(p.Ctx, u, id); err != nil {
 			return err
 		}
 	case "outside":
@@ -391,19 +417,40 @@ func (w *Web) userSettingsSave(p *Page) error {
 				return err
 			}
 		case "gpg":
-			if _, err := s.AddGPGKey(p.Ctx, u, p.F("title"), p.Text("key")); err != nil {
-				return err
+			k, err := s.AddGPGKey(p.Ctx, u, p.F("title"), p.Text("key"))
+			if err != nil {
+				return gpgKeyError(p, k, err)
 			}
+			return p.Back("The key " + k.KeyID + " was added.")
 		default:
 			uses := []string{"auth", "signing"}
 			if x := p.F("use"); x == "auth" || x == "signing" {
 				uses = []string{x}
 			}
-			for _, x := range uses {
-				if err := s.AddSSHKey(p.Ctx, &core.SSHKey{UserID: u.ID, Use: x, Title: p.F("title"), PublicKey: p.F("key")}); err != nil {
-					return err
+			added := 0
+			err := s.DB.Tx(p.Ctx, func(ctx context.Context) error {
+				var had error
+				for _, x := range uses {
+					err := s.AddSSHKey(ctx, &core.SSHKey{UserID: u.ID, Use: x, Title: p.F("title"), PublicKey: p.F("key")})
+					var t *core.KeyTaken
+					switch {
+					case errors.As(err, &t) && t.Own != nil:
+						had = err // the other use may still be missing
+					case err != nil:
+						return err
+					default:
+						added++
+					}
 				}
+				if added == 0 {
+					return had
+				}
+				return nil
+			})
+			if err != nil {
+				return sshKeyError(p, err)
 			}
+			return p.Back("The key was added.")
 		}
 	case "blocked":
 		x, err := s.UserByLogin(p.Ctx, p.F("login"))
@@ -455,6 +502,43 @@ func (w *Web) userSettingsSave(p *Page) error {
 		return core.ErrNotFound
 	}
 	return p.Back()
+}
+
+// sshKeyError says what can be done about a key that is known here already. It
+// doesn't say who has it when that is somebody else.
+func sshKeyError(p *Page, err error) error {
+	var t *core.KeyTaken
+	switch {
+	case !errors.As(err, &t):
+		return err
+	case t.Own != nil && t.Own.UserID == p.User.ID && t.Own.Use == "signing":
+		return core.Bad(422, "You have this key already: it is called %s and signs commits.", t.Own.Title)
+	case t.Own != nil && t.Own.UserID == p.User.ID:
+		return core.Bad(422, "You have this key already: it is called %s and signs you in.", t.Own.Title)
+	case t.By != nil:
+		return core.Bad(422, "This key belongs to %s already. A key can get in as one thing only, so make another one, or have it removed there first.", t.By.Login)
+	case t.Repo != nil:
+		return core.Bad(422, "This key is a deploy key of %s. A key can get in as one thing only, so make another one, or remove it there first.", t.Repo.Full())
+	}
+	return core.Bad(422, "This key is in use on this server already, but not by you. A key can get in as one thing only, so make another one with ssh-keygen. If this one is yours, ask an administrator to look for %s.", keyPrint(p.F("key")))
+}
+
+func keyPrint(line string) string {
+	k, _, err := core.ParseSSHKey(line)
+	if err != nil {
+		return "it"
+	}
+	return ssh.FingerprintSHA256(k)
+}
+
+func gpgKeyError(p *Page, k *core.GPGKey, err error) error {
+	if k == nil || core.StatusOf(err) != 422 {
+		return err
+	}
+	if p.S.DB.Has(p.Ctx, "SELECT 1 FROM gpg_keys WHERE key_id=? AND user_id=?", k.KeyID, p.User.ID) {
+		return core.Bad(422, "You have the key %s already.", k.KeyID)
+	}
+	return core.Bad(422, "The key %s is in use on this server already, but not by you. If it is yours, ask an administrator.", k.KeyID)
 }
 
 // setAvatar stores a square picture, or removes it.
@@ -526,10 +610,11 @@ func (w *Web) passkeyNew(p *Page) error {
 }
 
 func (w *Web) passkeyAdd(p *Page) error {
-	if err := w.S.AddPasskey(p.Ctx, p.User, p.Q("id"), p.Q("name"), p.R); err != nil {
+	name := agentName(p.R.UserAgent())
+	if err := w.S.AddPasskey(p.Ctx, p.User, p.Q("id"), name, p.R); err != nil {
 		return err
 	}
-	return p.Go("/settings/security", "The passkey is ready.")
+	return p.Go("/settings/security", "The passkey is ready. It is called "+name+"; you can give it another name.")
 }
 
 // finePerms are the permissions of narrow tokens and installable apps.
@@ -540,6 +625,9 @@ var finePerms = [][3]string{{"metadata", "Basics", "See the repository"}, {"cont
 	{"members", "Members", "Members and teams of organizations"}, {"organization_administration", "Organization settings", "Settings of organizations"}, {"organization_projects", "Projects", "Projects of organizations"}, {"organization_hooks", "Organization webhooks", "Webhooks of organizations"}}
 
 func (w *Web) tokenForm(p *Page) error {
+	if err := w.S.Sure(p.Ctx); err != nil {
+		return err // better now than once the form is filled in
+	}
 	fine := p.V("kind") == "fine"
 	d := M{"U": p.User, "Fine": fine, "Name": p.Q("description"), "Scopes": scopeTree(p.Q("scopes"))}
 	if fine {
@@ -562,23 +650,33 @@ type scopeNode struct {
 	Key, Text string
 	Kids      []scopeNode
 	On        bool
+	With      string // what it includes; the script ticks those too
 }
 
 // scopeTree puts scopes below the ones that include them.
 func scopeTree(on string) []scopeNode {
 	has := core.CleanScopes(on)
+	for _, x := range slices.Clone(has) {
+		has = append(has, core.Included(x)...)
+	}
+	node := func(k string) scopeNode {
+		return scopeNode{Key: k, Text: scopeText[k], On: slices.Contains(has, k), With: strings.Join(core.Included(k), " ")}
+	}
 	mk := func(k string, kids ...string) scopeNode {
-		n := scopeNode{Key: k, Text: scopeText[k], On: slices.Contains(has, k)}
+		n := node(k)
 		for _, x := range kids {
-			n.Kids = append(n.Kids, scopeNode{Key: x, Text: scopeText[x], On: slices.Contains(has, x)})
+			n.Kids = append(n.Kids, node(x))
 		}
 		return n
 	}
-	return []scopeNode{mk("repo", "repo:status", "repo_deployment", "public_repo", "repo:invite", "security_events"), mk("workflow"), mk("write:packages", "read:packages"), mk("delete:packages"), mk("admin:org", "write:org", "read:org"), mk("admin:public_key", "write:public_key", "read:public_key"),
+	return []scopeNode{mk("repo", "repo:status", "repo_deployment", "public_repo", "repo:invite", "security_events"), mk("workflow"), mk("write:packages", "read:packages"), mk("delete:packages"), mk("admin:org", "write:org", "read:org", "manage_runners:org"), mk("admin:public_key", "write:public_key", "read:public_key"),
 		mk("admin:repo_hook", "write:repo_hook", "read:repo_hook"), mk("admin:org_hook"), mk("gist"), mk("notifications"), mk("user", "read:user", "user:email", "user:follow"), mk("delete_repo"), mk("write:discussion", "read:discussion"), mk("project", "read:project"), mk("admin:gpg_key", "write:gpg_key", "read:gpg_key"), mk("admin:ssh_signing_key", "write:ssh_signing_key", "read:ssh_signing_key")}
 }
 
 func (w *Web) tokenCreate(p *Page) error {
+	if err := w.S.Sure(p.Ctx); err != nil {
+		return err
+	}
 	t := &core.Token{UserID: p.User.ID, Kind: core.TokenPersonal, Name: p.F("name")}
 	if t.Name == "" {
 		return core.Invalid("Token", "name", "missing_field", "Give the token a name, so that you know later what it is for.")

@@ -78,7 +78,10 @@ rest: a real address with TLS, mail, PostgreSQL, containers and backups.
 go test ./...
 FORGE_TEST_POSTGRES="postgres://…" go test ./...            # the same on PostgreSQL
 FORGE_TEST_DOCKER_IMAGE=some/image go test ./internal/...   # with the tests that need containers
+FORGE_TEST_BROWSER=/path/to/chrome go test ./internal/server # with the tests in a browser
 ```
+
+The tests in a browser run by themselves where Chromium or Chrome is installed.
 
 The pages need no build step. `scripts/vendor.sh` fetches the fonts, icons and two
 scripts that are kept in the repository. Whose work is in here is listed in
