@@ -858,6 +858,7 @@ func (w *Web) compare(p *Page) error {
 		}
 		d["TitleText"], d["Body"], d["PullTemplates"] = title, body, names
 		if p.User != nil {
+			p.mute(d, w.S.MayPull(p.Ctx, p.Repo))
 			if err := p.sidebarChoices(d); err != nil {
 				return err
 			}

@@ -456,14 +456,8 @@ func (a *API) users() {
 					}
 					return c.None()
 				}
-				if on && (t.ID == o.ID || o.IsOrg() && c.S.IsMember(c.Ctx, o.ID, t.ID)) {
-					return core.Bad(422, "%s can't be blocked.", t.Login)
-				}
 				if err := c.S.Block(c.Ctx, o.ID, t.ID, on); err != nil {
 					return err
-				}
-				if o.IsOrg() {
-					c.S.Audit(c.Ctx, o.ID, 0, map[bool]string{true: "org.block_user", false: "org.unblock_user"}[on], M{"user": t.Login})
 				}
 				return c.None()
 			})

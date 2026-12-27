@@ -666,25 +666,7 @@ func (a *API) ownerTypes(base string, who func(c *Ctx, w bool) (*core.User, erro
 		if b.Enabled != nil {
 			t.Enabled = *b.Enabled
 		}
-		if t.Name == "" {
-			return core.Invalid("IssueType", "name", "missing_field", "An issue type needs a name.")
-		}
-		if t.Color != "" && !slices.Contains([]string{"gray", "blue", "green", "yellow", "orange", "red", "pink", "purple"}, t.Color) {
-			return core.Invalid("IssueType", "color", "invalid", "color must be gray, blue, green, yellow, orange, red, pink or purple")
-		}
-		if c.S.DB.Has(c.Ctx, "SELECT 1 FROM issue_types WHERE owner_id=? AND LOWER(name)=LOWER(?) AND id<>?", o.ID, t.Name, t.ID) {
-			return core.Invalid("IssueType", "name", "already_exists", "There is already a type called %s.", t.Name)
-		}
-		t.UpdatedAt = db.Now()
-		if t.ID == 0 {
-			t.OwnerID, t.CreatedAt = o.ID, db.Now()
-			if n, _ := c.S.DB.Int(c.Ctx, "SELECT COUNT(*) FROM issue_types WHERE owner_id=?", o.ID); n >= 25 {
-				return core.Bad(422, "An owner can have 25 issue types.")
-			}
-			if err := db.Insert(c.Ctx, c.S.DB, t); err != nil {
-				return err
-			}
-		} else if err := db.Save(c.Ctx, c.S.DB, t); err != nil {
+		if err := c.S.SaveIssueType(c.Ctx, o, t); err != nil {
 			return err
 		}
 		return c.OK(c.r().IssueType(t))
@@ -709,8 +691,9 @@ func (a *API) ownerTypes(base string, who func(c *Ctx, w bool) (*core.User, erro
 		if err != nil {
 			return err
 		}
-		c.S.DB.Exec(c.Ctx, "UPDATE issues SET type_id=0 WHERE type_id=?", t.ID)
-		c.S.DB.Exec(c.Ctx, "DELETE FROM issue_types WHERE id=?", t.ID)
+		if err := c.S.DeleteIssueType(c.Ctx, o, t); err != nil {
+			return err
+		}
 		return c.None()
 	})
 

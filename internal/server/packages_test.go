@@ -283,3 +283,62 @@ func TestGoModules(t *testing.T) {
 	f.want("somewhere else", f.call("", "GET", "/_registry/go/example.org/x/@latest", nil), 404)
 	f.want("asking the page", f.call("", "GET", "/ada/tide/sub?go-get=1", nil), 200, "/ada/tide git ")
 }
+
+// Something is always called latest, and what was deleted can be found again.
+func TestDeletedPackages(t *testing.T) {
+	f := plant(t, nil)
+	tok := f.key(f.u, "write:packages", "delete:packages")
+	push := func(v, tag string) {
+		t.Helper()
+		b := fmt.Sprintf(`{"name":"@ada/duck","dist-tags":{%q:%q},"versions":{%q:{"name":"@ada/duck","version":%q}},"_attachments":{"d.tgz":{"data":"aGVsbG8="}}}`, tag, v, v, v)
+		if a := f.call(tok, "PUT", "/_registry/npm/@ada%2fduck", []byte(b), "Content-Type", "application/json"); a.code > 201 {
+			t.Fatal("publishing", v, a.code, a.body)
+		}
+	}
+	latest := func(want string) {
+		t.Helper()
+		f.want("latest", f.call(tok, "GET", "/_registry/npm/@ada%2fduck", nil), 200, `"latest":"`+want+`"`)
+	}
+	id := func(v string) string {
+		t.Helper()
+		n, _ := f.x.S.DB.Int(f.ctx, "SELECT id FROM package_versions WHERE version=?", v)
+		return fmt.Sprint(n)
+	}
+	push("1.9.0-rc.1", "next")
+	latest("1.9.0-rc.1")
+	for _, v := range []string{"1.9.0", "1.10.0", "1.2.7", "2.0.0-beta.1"} {
+		push(v, map[bool]string{true: "beta", false: "latest"}[strings.Contains(v, "beta")])
+	}
+	latest("1.2.7")
+	p := f.enter("ada")
+	at := "/users/ada/packages/npm/package/duck"
+	p.send(at, "do", "delete-version", "id", id("1.2.7"))
+	latest("1.10.0")
+	p.send(at, "do", "delete-version", "id", id("1.10.0"))
+	latest("1.9.0")
+	p.send(at, "do", "restore-version", "id", id("1.10.0"))
+	latest("1.10.0")
+	p.send(at, "do", "restore-version", "id", id("1.2.7"))
+	latest("1.10.0")
+	if strings.Contains(p.see("/ada?tab=packages", "duck"), "Bring back") {
+		t.Error("nothing is deleted")
+	}
+	p.send(at, "do", "delete", "confirm", "duck")
+	f.want("a deleted one", f.call(tok, "GET", "/_registry/npm/@ada%2fduck", nil), 404)
+	p.see("/ada?tab=packages", "Bring back", at)
+	testkit.User(t, f.x.S, "bo")
+	if strings.Contains(f.enter("bo").see("/ada?tab=packages"), "Bring back") {
+		t.Error("bo sees what ada deleted")
+	}
+	p.send(at, "do", "restore")
+	latest("1.10.0")
+	for _, v := range []string{"1.9.0-rc.1", "1.9.0", "1.10.0", "1.2.7", "2.0.0-beta.1"} {
+		p.send(at, "do", "delete-version", "id", id(v))
+	}
+	p.see("/ada?tab=packages", "all its versions are deleted", at+"/versions")
+	if code, to := p.get(at); code != 303 || !strings.HasSuffix(to, at+"/versions") {
+		t.Error("the page of a package without versions:", code, to)
+	}
+	p.send(at, "do", "restore-version", "id", id("1.9.0"))
+	latest("1.9.0")
+}

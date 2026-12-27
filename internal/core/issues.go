@@ -47,6 +47,9 @@ func (a *Service) nextNumber(ctx context.Context, repoID int64) (int64, error) {
 	return a.DB.Int(ctx, "UPDATE repos SET next_number=next_number+1 WHERE id=? RETURNING next_number-1", repoID)
 }
 
+// MayTalk tells why the viewer can't open issues or comment here, if so.
+func (a *Service) MayTalk(ctx context.Context, r *Repo, i *Issue) error { return a.mayTalk(ctx, r, i) }
+
 // mayTalk checks that the viewer can open issues and comment here.
 func (a *Service) mayTalk(ctx context.Context, r *Repo, i *Issue) error {
 	v := From(ctx)

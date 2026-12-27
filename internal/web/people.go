@@ -450,11 +450,14 @@ func (w *Web) repoInvite(p *Page) error {
 			return err
 		}
 		if yes {
-			return p.Go("/" + r.Full())
+			if r, err = w.S.RepoByID(p.Ctx, r.ID); err != nil {
+				return err
+			}
+			return p.Go("/"+r.Full(), map[bool]string{true: r.Full() + " is yours now.", false: "You can work on " + r.Full() + " now."}[x.Offer()])
 		}
-		return p.Go("/")
+		return p.Go("/", "Declined.")
 	}
-	return p.Render("people/invite", M{"Title": "Invitation", "To": r.Full(), "Avatar": w.S.Owner(p.Ctx, r), "By": p.U(x.InviterID), "Role": x.Permission, "Action": "/" + r.Full() + "/invitations"})
+	return p.Render("people/invite", M{"Title": "Invitation", "Offer": x.Offer(), "To": r.Full(), "Avatar": w.S.Owner(p.Ctx, r), "By": p.U(x.InviterID), "Role": x.Permission, "Action": "/" + r.Full() + "/invitations"})
 }
 
 // Teams.

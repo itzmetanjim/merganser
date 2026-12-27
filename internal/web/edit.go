@@ -35,7 +35,8 @@ func (w *Web) editForm(kind string) Handler {
 		}
 		d := M{"Tab": "code", "Rev": rv, "What": kind, "Title": map[string]string{"edit": "Edit", "new": "New file", "delete": "Remove", "upload": "Upload"}[kind] + " " + rv.Path, "Patch": w.nextPatch(p)}
 		d["MayPush"] = w.S.NeedPush(p.Ctx, p.Repo, rv.Name) == nil
-		if d["MayPush"] == true {
+		d["First"] = rv.Commit == "" // rules for changes don't hold for the first commit
+		if d["MayPush"] == true && d["First"] == false {
 			if rs, err := w.S.RulesFor(p.Ctx, p.Repo, "refs/heads/"+rv.Name); err == nil {
 				for _, r := range rs {
 					if r.Type == "pull_request" {

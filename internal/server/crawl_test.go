@@ -88,6 +88,9 @@ var (
 	reHex  = regexp.MustCompile(`[0-9a-f]{7,64}`)
 )
 
+// reGoValue finds what a template prints when it gets more than a text.
+var reGoValue = regexp.MustCompile(`>[^<]*(?:map\[\w*:|&lt;nil&gt;|%!\w?\()[^<]*<`)
+
 // TestCrawl follows every link that the pages have, for three people who may
 // see different things. Nothing may break and no link may lead nowhere.
 func TestCrawl(t *testing.T) {
@@ -194,6 +197,9 @@ func crawl(t *testing.T, base, who string) {
 			}
 			if strings.Contains(v.body, "ZgotmplZ") {
 				bad[v.kind+" z"] = "a value was filtered on " + u.String()
+			}
+			if m := reGoValue.FindString(v.body); m != "" {
+				bad[v.kind+" v"] = "a value was printed as it is on " + u.String() + ": " + m
 			}
 			for _, m := range reLink.FindAllStringSubmatch(v.body, -1) {
 				l := html.UnescapeString(m[1])

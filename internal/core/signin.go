@@ -147,6 +147,9 @@ func (a *Service) InviteUser(ctx context.Context, email string, org *User, role 
 		if err != nil || m.Address != email {
 			return nil, Invalid("Invitation", "email", "invalid", "%q isn't an email address.", email)
 		}
+		if u := a.UserByEmail(ctx, email); u != nil && org == nil {
+			return nil, Invalid("Invitation", "email", "already_exists", "%s belongs to %s, who has an account here already.", email, u.Login)
+		}
 		// A second invitation takes the place of the first.
 		id := int64(0)
 		if org != nil {

@@ -63,7 +63,7 @@ func (a *Service) SaveRelease(ctx context.Context, r *Repo, x *Release) error {
 		return err
 	}
 	if x.Tag = strings.TrimSpace(x.Tag); !git.ValidRef("refs/tags/" + x.Tag) {
-		return Invalid("Release", "tag_name", "invalid", "tag_name is not a valid tag")
+		return Invalid("Release", "tag_name", "invalid", "That can't be the name of a tag.")
 	}
 	var was *Release
 	if x.ID != 0 {
@@ -89,7 +89,7 @@ func (a *Service) SaveRelease(ctx context.Context, r *Repo, x *Release) error {
 		if _, err := g.RefID("refs/tags/" + x.Tag); err != nil {
 			id, err := a.Resolve(ctx, r, x.Target)
 			if err != nil {
-				return Invalid("Release", "target_commitish", "invalid", "target_commitish is not a branch or commit here")
+				return Invalid("Release", "target_commitish", "invalid", "There is no such branch or commit to make the tag from.")
 			}
 			if err := a.MoveRef(ctx, r, "refs/tags/"+x.Tag, g.Zero(), id, "push"); err != nil {
 				return err

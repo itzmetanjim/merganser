@@ -334,7 +334,7 @@ func (a *API) repos() {
 		if err != nil {
 			return core.Invalid("Repository", "new_owner", "invalid", "There is no account called %s.", b.To)
 		}
-		if err := c.S.TransferRepo(c.Ctx, r, to, b.Name); err != nil {
+		if _, err := c.S.GiveRepo(c.Ctx, r, to, b.Name); err != nil {
 			return err
 		}
 		return c.JSON(202, c.r().MiniRepo(r))
@@ -526,7 +526,7 @@ func (a *API) repos() {
 		return c.None()
 	})
 	a.repo("GET", "/invitations", core.Admin, "administration", func(c *Ctx, r *core.Repo) error {
-		l, err := db.Many[core.RepoInvite](c.Ctx, c.S.DB, "WHERE t.repo_id=? ORDER BY t.id", r.ID)
+		l, err := db.Many[core.RepoInvite](c.Ctx, c.S.DB, "WHERE t.repo_id=? AND t.permission NOT LIKE 'owner%' ORDER BY t.id", r.ID)
 		if err != nil {
 			return err
 		}
@@ -565,7 +565,7 @@ func (a *API) repos() {
 		if err != nil {
 			return err
 		}
-		l, err := db.Many[core.RepoInvite](c.Ctx, c.S.DB, "WHERE t.user_id=? ORDER BY t.id", u.ID)
+		l, err := db.Many[core.RepoInvite](c.Ctx, c.S.DB, "WHERE t.user_id=? AND t.permission NOT LIKE 'owner%' ORDER BY t.id", u.ID)
 		if err != nil {
 			return err
 		}

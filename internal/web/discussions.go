@@ -82,6 +82,9 @@ func (w *Web) discussions(p *Page) error {
 }
 
 func (w *Web) discussionNew(p *Page) error {
+	if err := w.S.MayTalk(p.Ctx, p.Repo, nil); err != nil && p.User != nil {
+		return err // before anything is written
+	}
 	cats, err := w.cats(p)
 	if err != nil {
 		return err
@@ -191,7 +194,10 @@ func (w *Web) discussion(p *Page) error {
 	d := M{"Tab": "discussions", "Title": x.Title, "X": row, "Head": head, "Nodes": nodes, "Answer": answer, "Cats": cats, "N": len(l)}
 	d["CanEdit"] = p.User != nil && (p.User.ID == x.AuthorID || p.Can("triage"))
 	d["MayAnswer"] = row.Cat != nil && row.Cat.Format == "answer" && d["CanEdit"] == true
-	d["MayTalk"] = p.User != nil && !p.Repo.Archived && (!x.Locked || p.Can("write"))
+	p.mute(d, w.S.MayTalk(p.Ctx, p.Repo, nil))
+	if x.Locked && !p.Can("triage") {
+		d["MayTalk"] = false
+	}
 	d["Taking"] = w.talkers(p, x, l)
 	if p.User != nil {
 		s, _ := w.S.Subscription(p.Ctx, p.User.ID, "discussion", x.ID)

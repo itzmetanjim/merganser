@@ -7,7 +7,9 @@ import (
 	"net/url"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/go-enry/go-enry/v2"
 
@@ -135,10 +137,10 @@ func (a *Service) AddAutolink(ctx context.Context, r *Repo, l *Autolink) error {
 		return err
 	}
 	if l.Prefix == "" || strings.ContainsAny(l.Prefix, " <>\"'") {
-		return Invalid("KeyLink", "key_prefix", "missing", "key_prefix is needed and can't hold spaces or quotes.")
+		return Invalid("KeyLink", "key_prefix", "missing", "Say what the links start with, without spaces or quotes.")
 	}
 	if u, err := url.Parse(l.Template); err != nil || u.Scheme != "https" && u.Scheme != "http" || !strings.Contains(l.Template, "<num>") {
-		return Invalid("KeyLink", "url_template", "invalid", "url_template must be an http address that contains <num> for the reference number.")
+		return Invalid("KeyLink", "url_template", "invalid", "The address has to start with https:// or http:// and contain <num> where the number goes.")
 	}
 	if a.DB.Has(ctx, "SELECT 1 FROM autolinks WHERE repo_id=? AND prefix=?", r.ID, l.Prefix) {
 		return Invalid("KeyLink", "key_prefix", "already_exists", "There is already a link for %s.", l.Prefix)
@@ -163,18 +165,129 @@ func (a *Service) SaveProperty(ctx context.Context, org *User, p *Property) erro
 	if err := a.NeedOrg(ctx, org, "admin", true); err != nil {
 		return err
 	}
-	if p.Name == "" || strings.ContainsAny(p.Name, " \"'") {
-		return Invalid("CustomProperty", "property_name", "invalid", "A property needs a name without spaces.")
+	if p.Name = strings.TrimSpace(p.Name); p.Name == "" || strings.ContainsAny(p.Name, " :\"'") {
+		return Invalid("CustomProperty", "property_name", "invalid", "A property needs a name without spaces, colons or quotes.")
+	}
+	if err := fits("CustomProperty", fit{"property_name", p.Name, 75}, fit{"description", p.Desc, 255}, fit{"default_value", p.Default, 1000}); err != nil {
+		return err
 	}
 	if !slices.Contains([]string{"string", "single_select", "multi_select", "true_false", "url"}, p.ValueType) {
 		return Invalid("CustomProperty", "value_type", "invalid", "value_type must be string, single_select, multi_select, true_false or url")
 	}
-	if have, err := db.One[Property](ctx, a.DB, "WHERE t.org_id=? AND t.name=?", org.ID, p.Name); err == nil {
-		p.ID, p.OrgID = have.ID, org.ID
-		return db.Save(ctx, a.DB, p)
+	if p.ValueType != "single_select" && p.ValueType != "multi_select" {
+		p.Allowed.V = nil
+	} else if len(p.Allowed.V) == 0 {
+		return Invalid("CustomProperty", "allowed_values", "missing", "Say which values there are to choose from.")
+	}
+	if p.Default != "" {
+		if err := p.fits(p.value()); err != nil {
+			return err
+		}
+	} else if p.Required {
+		return Invalid("CustomProperty", "default_value", "missing", "If every repository needs %s, say what it is where nothing was set.", p.Name)
 	}
 	p.OrgID = org.ID
-	return db.Insert(ctx, a.DB, p)
+	return a.DB.Tx(ctx, func(ctx context.Context) error {
+		if have, err := db.One[Property](ctx, a.DB, "WHERE t.org_id=? AND t.name=?", org.ID, p.Name); err == nil {
+			p.ID = have.ID
+			if err := db.Save(ctx, a.DB, p); err != nil {
+				return err
+			}
+			a.Audit(ctx, org.ID, 0, "custom_property.update", map[string]any{"name": p.Name})
+		} else if err := db.Insert(ctx, a.DB, p); err != nil {
+			return err
+		} else {
+			a.Audit(ctx, org.ID, 0, "custom_property.create", map[string]any{"name": p.Name})
+		}
+		if !p.Required {
+			return nil
+		}
+		// What every repository needs, those that are there get now.
+		l, err := db.Many[Repo](ctx, a.DB, "WHERE t.owner_id=?", org.ID)
+		for _, r := range l {
+			if _, ok := r.Properties.V[p.Name]; !ok && err == nil {
+				if r.Properties.V == nil {
+					r.Properties.V = map[string]any{}
+				}
+				r.Properties.V[p.Name] = p.value()
+				err = db.Save(ctx, a.DB, r, "properties")
+			}
+		}
+		return err
+	})
+}
+
+// value is what a property is where nothing was set.
+func (p *Property) value() any {
+	if p.ValueType != "multi_select" {
+		return p.Default
+	}
+	l := []any{}
+	for _, s := range strings.Split(p.Default, ",") {
+		if s = strings.TrimSpace(s); s != "" {
+			l = append(l, s)
+		}
+	}
+	return l
+}
+
+// fits checks a value of a property.
+func (p *Property) fits(v any) error {
+	bad := func(format string, args ...any) error {
+		return Invalid("CustomPropertyValue", "value", "invalid", format, args...)
+	}
+	l, many := v.([]any)
+	if s, ok := v.([]string); ok {
+		many = true
+		for _, x := range s {
+			l = append(l, x)
+		}
+	}
+	if !many {
+		l = []any{v}
+	} else if p.ValueType != "multi_select" {
+		return bad("%s has one value, not several.", p.Name)
+	}
+	for _, x := range l {
+		s, ok := x.(string)
+		if b, is := x.(bool); is && p.ValueType == "true_false" {
+			s, ok = strconv.FormatBool(b), true
+		}
+		if !ok {
+			return bad("%v isn't allowed for %s.", x, p.Name)
+		}
+		switch p.ValueType {
+		case "single_select", "multi_select":
+			if !slices.Contains(p.Allowed.V, s) {
+				return bad("%s isn't allowed for %s. It can be %s.", s, p.Name, strings.Join(p.Allowed.V, ", "))
+			}
+		case "true_false":
+			if s != "true" && s != "false" {
+				return bad("%s is true or false.", p.Name)
+			}
+		case "url":
+			if u, err := url.Parse(s); err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
+				return bad("%s has to be an address that starts with https:// or http://.", p.Name)
+			}
+		}
+		if utf8.RuneCountInString(s) > 1000 {
+			return bad("%s is too long.", p.Name)
+		}
+	}
+	return nil
+}
+
+// must gives a repository what its organization wants every one to have.
+func (a *Service) mustHave(ctx context.Context, r *Repo) {
+	l, _ := db.Many[Property](ctx, a.DB, "WHERE t.org_id=? AND t.required=1", r.OwnerID)
+	for _, p := range l {
+		if _, ok := r.Properties.V[p.Name]; !ok {
+			if r.Properties.V == nil {
+				r.Properties.V = map[string]any{}
+			}
+			r.Properties.V[p.Name] = p.value()
+		}
+	}
 }
 
 // SetProperties sets values of custom properties. nil removes one.
@@ -201,20 +314,58 @@ func (a *Service) SetProperties(ctx context.Context, r *Repo, vals map[string]an
 			delete(r.Properties.V, k)
 			continue
 		}
-		if len(p.Allowed.V) > 0 {
-			check := []any{v}
-			if l, ok := v.([]any); ok {
-				check = l
-			}
-			for _, x := range check {
-				if !slices.Contains(p.Allowed.V, fmt.Sprint(x)) {
-					return Invalid("CustomPropertyValue", "value", "invalid", "%v isn't allowed for %s.", x, k)
-				}
-			}
+		if err := p.fits(v); err != nil {
+			return err
 		}
 		r.Properties.V[k] = v
 	}
+	a.mustHave(ctx, r)
 	return a.SaveRepo(ctx, r, "properties")
+}
+
+// SaveIssueType adds or changes a type of issues.
+func (a *Service) SaveIssueType(ctx context.Context, org *User, t *IssueType) error {
+	if err := a.NeedOrg(ctx, org, "admin", true); err != nil {
+		return err
+	}
+	if t.Name = strings.TrimSpace(t.Name); t.Name == "" {
+		return Invalid("IssueType", "name", "missing_field", "An issue type needs a name.")
+	}
+	if err := fits("IssueType", fit{"name", t.Name, 100}, fit{"description", t.Desc, 255}); err != nil {
+		return err
+	}
+	if t.Color != "" && !slices.Contains([]string{"gray", "blue", "green", "yellow", "orange", "red", "pink", "purple"}, t.Color) {
+		return Invalid("IssueType", "color", "invalid", "color must be gray, blue, green, yellow, orange, red, pink or purple")
+	}
+	if a.DB.Has(ctx, "SELECT 1 FROM issue_types WHERE owner_id=? AND LOWER(name)=LOWER(?) AND id<>?", org.ID, t.Name, t.ID) {
+		return Invalid("IssueType", "name", "already_exists", "There is already a type called %s.", t.Name)
+	}
+	t.UpdatedAt = db.Now()
+	if t.ID != 0 {
+		a.Audit(ctx, org.ID, 0, "issue_type.update", map[string]any{"name": t.Name})
+		return db.Save(ctx, a.DB, t)
+	}
+	if n, _ := a.DB.Int(ctx, "SELECT COUNT(*) FROM issue_types WHERE owner_id=?", org.ID); n >= 25 {
+		return Bad(422, "An owner can have 25 issue types.")
+	}
+	t.OwnerID, t.CreatedAt = org.ID, db.Now()
+	a.Audit(ctx, org.ID, 0, "issue_type.create", map[string]any{"name": t.Name})
+	return db.Insert(ctx, a.DB, t)
+}
+
+// DeleteIssueType takes a type away, from its issues too.
+func (a *Service) DeleteIssueType(ctx context.Context, org *User, t *IssueType) error {
+	if err := a.NeedOrg(ctx, org, "admin", true); err != nil {
+		return err
+	}
+	a.Audit(ctx, org.ID, 0, "issue_type.delete", map[string]any{"name": t.Name})
+	return a.DB.Tx(ctx, func(ctx context.Context) error {
+		if _, err := a.DB.Exec(ctx, "UPDATE issues SET type_id=0 WHERE type_id=?", t.ID); err != nil {
+			return err
+		}
+		_, err := a.DB.Exec(ctx, "DELETE FROM issue_types WHERE id=?", t.ID)
+		return err
+	})
 }
 
 // AddCommitComment comments on a commit.
@@ -255,6 +406,13 @@ func (a *Service) NeedHooks(ctx context.Context, h *Hook, write bool) error {
 			return err
 		}
 		return a.Need(ctx, r, Admin, "repository_hooks")
+	}
+	if h.AppID != 0 {
+		x, err := db.ByID[App](ctx, a.DB, h.AppID)
+		if err != nil {
+			return notFound(err)
+		}
+		return a.needApp(ctx, x)
 	}
 	return a.NeedOrg(ctx, a.UserByID(ctx, h.OrgID), "admin", write)
 }

@@ -632,6 +632,9 @@ func (x *wave) gate(j *core.Job) error {
 		if err := db.Save(ctx, c.S.DB, j); err != nil {
 			return err
 		}
+		if len(env.Reviewers.V) > 0 && j.Data.V["approved"] == nil {
+			c.S.AskApproval(ctx, x.r, x.run, env)
+		}
 		return c.check(ctx, x.r, x.run, j, nil)
 	}
 	return nil

@@ -80,7 +80,11 @@ func (w *Web) repoSettings(p *Page) error {
 		inv, _ := db.Many[core.RepoInvite](p.Ctx, s.DB, "WHERE t.repo_id=? ORDER BY t.id", r.ID)
 		var wait []M
 		for _, i := range inv {
-			wait = append(wait, M{"I": i, "U": p.U(i.UserID), "Level": i.Permission})
+			lv := i.Permission
+			if i.Offer() {
+				lv = "offered as theirs"
+			}
+			wait = append(wait, M{"I": i, "U": p.U(i.UserID), "Level": lv})
 		}
 		d["Waiting"] = wait
 		if r.Owner.IsOrg() {
@@ -148,6 +152,7 @@ func (w *Web) repoSettings(p *Page) error {
 			return core.ErrNotFound
 		}
 		d["L"], _ = s.Properties(p.Ctx, r.OwnerID)
+		d["Owns"] = s.NeedOrg(p.Ctx, r.Owner, "admin", true) == nil
 		return p.Settings("repo", "settings/properties", "Properties", d)
 	case "log":
 		return w.auditPage(p, "repo", "t.repo_id=?", r.ID)
@@ -233,8 +238,12 @@ func (w *Web) repoSettingsSave(p *Page) error {
 		if p.F("confirm") != r.Full() {
 			return core.Bad(422, "Type %s to confirm.", r.Full())
 		}
-		if err := s.TransferRepo(p.Ctx, r, to, ""); err != nil {
+		waits, err := s.GiveRepo(p.Ctx, r, to, "")
+		if err != nil {
 			return err
+		}
+		if waits {
+			return p.Go(p.Path("/settings"), to.Login+" was asked. It is theirs once they accept.")
 		}
 		return p.Go("/"+to.Login+"/"+r.Name, "It belongs to "+to.Login+" now.")
 	case "delete":
@@ -435,10 +444,13 @@ func (w *Web) repoSettingsSave(p *Page) error {
 		if err != nil {
 			return err
 		}
-		vals := map[string]any{}
+		vals, owns := map[string]any{}, s.NeedOrg(p.Ctx, s.Owner(p.Ctx, r), "admin", true) == nil
 		for _, x := range defs {
+			if !owns && x.EditedBy != "org_and_repo_actors" {
+				continue // shown, but not theirs to set
+			}
 			l := p.Fs("p." + x.Name)
-			if x.ValueType == "multi_select" {
+			if x.ValueType == "multi_select" && len(l) > 0 {
 				vals[x.Name] = l
 			} else if len(l) > 0 && l[0] != "" {
 				vals[x.Name] = l[0]

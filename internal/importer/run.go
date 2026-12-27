@@ -600,7 +600,12 @@ func (u *run) person(ctx context.Context, j *userJSON) int64 {
 		id = u.i.UserID
 	}
 	if id == 0 {
-		v, err := u.x.S.Person(ctx, j.Login, u.c.host(), or(j.HTMLURL, u.c.Web+"/"+j.Login))
+		// The other server can only speak for addresses of its own.
+		at := j.HTMLURL
+		if w, err := url.Parse(at); err != nil || w.Host != u.c.host() {
+			at = u.c.Web + "/" + url.PathEscape(j.Login)
+		}
+		v, err := u.x.S.Person(ctx, j.Login, u.c.host(), at)
 		if err != nil {
 			u.x.S.Log.Warn("import", "person", j.Login, "error", err)
 		} else {

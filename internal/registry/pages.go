@@ -68,6 +68,11 @@ func (x *Registry) tab(p *web.Page, u *core.User) (template.HTML, error) {
 	if x.S.CanPublish(p.Ctx, u, nil) == nil {
 		d["Ways"] = x.ways(u, nil, nil)
 	}
+	if p.User != nil {
+		if d["Gone"], err = x.S.GonePackages(p.Ctx, u); err != nil {
+			return "", err
+		}
+	}
 	return p.HTML("packages/list", "main", d)
 }
 
@@ -228,6 +233,9 @@ func (x *Registry) page(p *web.Page) error {
 		return p.Render("packages/page", d)
 	}
 	if len(all) == 0 {
+		if role >= core.Admin && p.User != nil {
+			return p.Go(k.Address() + "/versions")
+		}
 		return core.ErrNotFound
 	}
 	v := all[0]
@@ -305,6 +313,17 @@ func (x *Registry) page(p *web.Page) error {
 }
 
 func (x *Registry) change(p *web.Page) error {
+	if p.F("do") == "restore" {
+		u, err := x.S.UserByLogin(p.Ctx, p.V("owner"))
+		if err != nil {
+			return err
+		}
+		k, err := x.S.RestorePackage(p.Ctx, u, p.V("kind"), p.V("name"))
+		if err != nil {
+			return err
+		}
+		return p.Go(k.Address(), "The package is back.")
+	}
 	k, _, err := x.get(p, core.Admin)
 	if err != nil {
 		return err
@@ -333,7 +352,7 @@ func (x *Registry) change(p *web.Page) error {
 		if err := x.S.DeletePackage(p.Ctx, k); err != nil {
 			return err
 		}
-		return p.Go("/"+k.Owner.Login+"?tab=packages", "The package is deleted. For 30 days it can be brought back through the API.")
+		return p.Go("/"+k.Owner.Login+"?tab=packages", "The package is deleted. For 30 days you can bring it back below.")
 	case "visibility":
 		v := p.F("visibility")
 		if v != "public" && v != "private" && v != "internal" {

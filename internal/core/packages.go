@@ -13,6 +13,7 @@ import (
 	"io"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -529,15 +530,23 @@ func (a *Service) DeleteVersion(ctx context.Context, p *Package, v *PackageVersi
 	if err := a.PackageNeed(ctx, p, Admin); err != nil {
 		return err
 	}
-	v.DeletedAt = db.Now()
-	if err := db.Save(ctx, a.DB, v, "deleted_at"); err != nil {
+	v.DeletedAt, v.Tags.V = db.Now(), p.TagsOf(v.Version)
+	if err := db.Save(ctx, a.DB, v, "deleted_at", "tags"); err != nil {
 		return err
 	}
-	err := a.EditPackage(ctx, p, func(m *PackageMeta) {
+	left, err := a.PackageVersions(ctx, p, false)
+	if err != nil {
+		return err
+	}
+	err = a.EditPackage(ctx, p, func(m *PackageMeta) {
 		for t, x := range m.Tags {
 			if x == v.Version {
 				delete(m.Tags, t)
 			}
+		}
+		// npm installs what is called latest, so something always is.
+		if p.Kind == "npm" && m.Tags["latest"] == "" && len(left) > 0 {
+			m.Tags["latest"] = slices.MaxFunc(left, func(x, y *PackageVersion) int { return versionCmp(x.Version, y.Version) }).Version
 		}
 	})
 	if err != nil {
@@ -556,9 +565,57 @@ func (a *Service) RestoreVersion(ctx context.Context, p *Package, id int64) (*Pa
 	if err := a.PackageNeed(ctx, p, Admin); err != nil {
 		return nil, err
 	}
-	v.DeletedAt = 0
+	had := v.Tags.V
+	v.DeletedAt, v.Tags.V = 0, nil
+	if err := db.Save(ctx, a.DB, v, "deleted_at", "tags"); err != nil {
+		return nil, err
+	}
+	err = a.EditPackage(ctx, p, func(m *PackageMeta) {
+		for _, t := range had {
+			// Its names come back too, unless something newer took them.
+			if x := m.Tags[t]; x == "" || p.Kind == "npm" && t == "latest" && versionCmp(x, v.Version) < 0 {
+				m.Tags[t] = v.Version
+			}
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
 	a.Audit(ctx, orgOf(p.Owner), p.RepoID, "package.restore_version", map[string]any{"package": p.Name, "kind": p.Kind, "version": v.Version})
-	return v, db.Save(ctx, a.DB, v, "deleted_at")
+	return v, nil
+}
+
+// versionCmp compares two versions of an npm package. One with a suffix, such
+// as 2.0.0-beta.1, counts as less than every one without.
+func versionCmp(x, y string) int {
+	cut := func(s string) (l []int, pre string) {
+		s, _, _ = strings.Cut(strings.TrimPrefix(s, "v"), "+")
+		s, pre, _ = strings.Cut(s, "-")
+		for _, p := range strings.Split(s, ".") {
+			n, _ := strconv.Atoi(p)
+			l = append(l, n)
+		}
+		return l, pre
+	}
+	a, p := cut(x)
+	b, q := cut(y)
+	if (p == "") != (q == "") {
+		if p == "" {
+			return 1
+		}
+		return -1
+	}
+	return cmp.Or(slices.Compare(a, b), cmp.Compare(p, q))
+}
+
+// GonePackages lists what an owner deleted and can still bring back, packages
+// with no version left included.
+func (a *Service) GonePackages(ctx context.Context, owner *User) ([]*Package, error) {
+	l, err := db.Many[Package](ctx, a.DB, "WHERE t.owner_id=? AND (t.deleted_at>0 OR EXISTS (SELECT 1 FROM package_versions v WHERE v.package_id=t.id AND v.deleted_at>0) AND NOT EXISTS (SELECT 1 FROM package_versions v WHERE v.package_id=t.id AND v.deleted_at=0)) ORDER BY t.updated_at DESC, t.id DESC LIMIT 200", owner.ID)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(l, func(p *Package) bool { return a.PackageNeed(ctx, p, Admin) != nil }), nil
 }
 
 func (a *Service) purgeTask(ctx context.Context, t *Task) error {

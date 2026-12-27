@@ -482,7 +482,7 @@ func shape(u string) string {
 const oddText = `(() => {
 	const c = document.body.cloneNode(true);
 	c.querySelectorAll("pre, code, .code, .prose, textarea, [data-lines], .diff-file, .log, script, style, template").forEach(x => x.remove());
-	const m = c.textContent.match(/.{0,60}(data:[a-z]+\/|ZgotmplZ|%!\w?\(|<no value>|\{\{|\bundefined\b|\[object |&lt;|&amp;|&#\d+;|<svg|<\/(b|a|p|code|span)>).{0,60}/s);
+	const m = c.textContent.match(/.{0,60}(data:[a-z]+\/|ZgotmplZ|%!\w?\(|<no value>|<nil>|map\[\w*:|\{\{|\bundefined\b|\[object |&lt;|&amp;|&#\d+;|<svg|<\/(b|a|p|code|span)>).{0,60}/s);
 	return m ? m[0].replace(/\s+/g, " ") : "";
 })()`
 

@@ -112,7 +112,7 @@ func (a *Service) SaveEnvironment(ctx context.Context, r *Repo, e *Environment) 
 		return Invalid("Environment", "name", "invalid", "An environment needs a name.")
 	}
 	if e.WaitMinutes < 0 || e.WaitMinutes > 43200 {
-		return Invalid("Environment", "wait_timer", "invalid", "wait_timer is between 0 and 43200 minutes.")
+		return Invalid("Environment", "wait_timer", "invalid", "The wait is between 0 and 43200 minutes, which is 30 days.")
 	}
 	if len(e.Reviewers.V) > 6 {
 		return Invalid("Environment", "reviewers", "invalid", "An environment can have six reviewers.")

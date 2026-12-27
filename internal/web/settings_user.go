@@ -766,7 +766,7 @@ func (w *Web) installed(p *Page, o *core.User) []M {
 	var out []M
 	for _, x := range l {
 		if a, err := db.ByID[core.App](p.Ctx, w.S.DB, x.AppID); err == nil {
-			out = append(out, M{"I": x, "A": a, "By": p.U(a.OwnerID), "N": len(w.S.InstallRepos(p.Ctx, x))})
+			out = append(out, M{"I": x, "A": a, "By": p.U(a.OwnerID), "N": len(w.S.InstallRepos(p.Ctx, x)), "On": o.Login, "Wants": x.Wants(a)})
 		}
 	}
 	return out
@@ -843,6 +843,10 @@ func (w *Web) appSave(p *Page) error {
 	show := func(v string) error { return s.Set(p.Ctx, "app-show:"+itoa(x.ID), s.Seal(v), 5*time.Minute) }
 	switch p.F("do") {
 	case "secret":
+		say := "Made a secret."
+		if x.SecretTail != "" {
+			say = "Made a new secret. The old one doesn't work any more."
+		}
 		v, err := s.NewAppSecret(p.Ctx, x)
 		if err != nil {
 			return err
@@ -850,7 +854,7 @@ func (w *Web) appSave(p *Page) error {
 		if err := show(v); err != nil {
 			return err
 		}
-		return p.Back("Made a new secret. The old one doesn't work any more.")
+		return p.Back(say)
 	case "key":
 		v, err := s.NewAppKey(p.Ctx, x)
 		if err != nil {
@@ -859,7 +863,12 @@ func (w *Web) appSave(p *Page) error {
 		if err := show(v); err != nil {
 			return err
 		}
-		return p.Back("Made a new key. The old one doesn't work any more.")
+		return p.Back("Made a private key.")
+	case "drop-key":
+		if err := s.DropAppKey(p.Ctx, x, p.F("key")); err != nil {
+			return err
+		}
+		return p.Back("The key is gone.")
 	case "delete":
 		if err := s.DeleteApp(p.Ctx, x); err != nil {
 			return err
@@ -878,37 +887,45 @@ func (w *Web) appSave(p *Page) error {
 		}
 		x.Events.V = p.Fs("events")
 	}
-	var err error
-	if fresh {
-		err = s.CreateApp(p.Ctx, o, x)
-	} else {
-		err = s.SaveApp(p.Ctx, x)
-	}
-	if err != nil {
-		return err
-	}
-	if x.Kind == core.AppInstallable && p.R.Form.Has("hook_url") {
+	err := s.DB.Tx(p.Ctx, func(ctx context.Context) error {
+		var err error
+		if fresh {
+			err = s.CreateApp(ctx, o, x)
+		} else {
+			err = s.SaveApp(ctx, x)
+		}
+		if err != nil || x.Kind != core.AppInstallable || !p.R.Form.Has("hook_url") {
+			return err
+		}
 		h := &core.Hook{AppID: x.ID}
 		if x.HookID != 0 {
-			if y, err := db.ByID[core.Hook](p.Ctx, s.DB, x.HookID); err == nil {
+			if y, err := db.ByID[core.Hook](ctx, s.DB, x.HookID); err == nil {
 				h = y
 			}
 		}
-		if u := p.F("hook_url"); u != "" {
-			h.URL, h.ContentType, h.Active, h.Events.V = u, "json", true, x.Events.V
-			if v := p.F("hook_secret"); v != "" {
-				h.Secret = s.Seal(v)
+		u := p.F("hook_url")
+		if u == "" {
+			if h.ID == 0 {
+				return nil
 			}
-			if err := s.SaveHook(p.Ctx, h); err != nil {
+			if err := s.DeleteHook(ctx, h); err != nil {
 				return err
 			}
-			if x.HookID != h.ID {
-				x.HookID = h.ID
-				if err := s.SaveApp(p.Ctx, x); err != nil {
-					return err
-				}
-			}
+			x.HookID = 0
+			return s.SaveApp(ctx, x)
 		}
+		h.URL, h.ContentType, h.Active, h.Events.V = u, "json", true, x.Events.V
+		if v := p.F("hook_secret"); v != "" {
+			h.Secret = s.Seal(v)
+		}
+		if err := s.SaveHook(ctx, h); err != nil || x.HookID == h.ID {
+			return err
+		}
+		x.HookID = h.ID
+		return s.SaveApp(ctx, x)
+	})
+	if err != nil {
+		return err
 	}
 	if fresh {
 		return p.Go(b+"/"+x.Slug, "Made "+x.Name+".")
@@ -935,10 +952,27 @@ func (w *Web) appPage(p *Page) error {
 			}
 		}
 		d["Owners"] = own
+		has := map[int64]*core.Installation{}
+		for _, o := range own {
+			if in := w.S.Installed(p.Ctx, x, o); in != nil {
+				has[o.ID] = in
+			}
+		}
+		d["Has"] = has
 		if q := p.Q("on"); q != "" {
 			for _, o := range own {
 				if o.Login == q {
-					d["On"] = o
+					d["On"], d["In"] = o, has[o.ID]
+					picked := map[int64]bool{}
+					if in := has[o.ID]; in != nil && !in.AllRepos {
+						for _, r := range w.S.InstallRepos(p.Ctx, in) {
+							picked[r] = true
+						}
+					}
+					d["Picked"], d["Which"] = picked, "all"
+					if len(picked) > 0 {
+						d["Which"] = "some"
+					}
 					d["Repos"], _, _ = w.S.Repos(p.Ctx, core.RepoFilter{Owner: o.ID, Sort: "name", Asc: true, Per: 500, Page: 1})
 				}
 			}
@@ -976,6 +1010,10 @@ func (w *Web) appInstall(p *Page) error {
 			return core.Bad(422, "Pick at least one repository, or all of them.")
 		}
 	}
+	say := "%s now works on %s."
+	if w.S.Installed(p.Ctx, x, o) != nil {
+		say = "Saved what %s may do on %s."
+	}
 	if _, err := w.S.Install(p.Ctx, x, o, repos); err != nil {
 		return err
 	}
@@ -983,7 +1021,7 @@ func (w *Web) appInstall(p *Page) error {
 	if o.IsOrg() {
 		to = "/orgs/" + o.Login + "/settings/installations"
 	}
-	return p.Go(to, fmt.Sprintf("%s now works on %s.", x.Name, o.Login))
+	return p.Go(to, fmt.Sprintf(say, x.Name, o.Login))
 }
 
 func (w *Web) appRemove(p *Page) error {

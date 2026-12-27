@@ -111,6 +111,9 @@ func (w *Web) asset(p *Page) error {
 	return nil
 }
 
+// visIcons tell at a glance who can see something.
+var visIcons = map[string]string{"public": "globe", "internal": "building", "private": "lock"}
+
 var funcs = template.FuncMap{
 	"asset": Asset,
 	"icon": func(name string, class ...string) template.HTML {
@@ -186,6 +189,8 @@ var funcs = template.FuncMap{
 	"cap":       capital,
 	"hasprefix": strings.HasPrefix,
 	"after":     func(s, sep string) string { _, a, _ := strings.Cut(s, sep); return a },
+	"visicon":   func(v string) string { return visIcons[v] },
+	"before":    func(s, sep string) string { b, _, _ := strings.Cut(s, sep); return b },
 	"join":      func(l []string, sep string) string { return strings.Join(l, sep) },
 	"split":     func(s, sep string) []string { return strings.Split(s, sep) },
 	"lines":     func(s string) []string { return strings.Split(strings.TrimSpace(s), "\n") },

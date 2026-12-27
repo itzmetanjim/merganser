@@ -59,7 +59,7 @@ func (w *Web) invites(p *Page) []M {
 	l, _ := db.Many[core.RepoInvite](p.Ctx, w.S.DB, "WHERE t.user_id=? ORDER BY t.id", p.User.ID)
 	for _, x := range l {
 		if r, err := w.S.RepoByID(p.Ctx, x.RepoID); err == nil {
-			out = append(out, M{"By": p.U(x.InviterID), "Name": r.Full(), "Path": "/" + r.Full() + "/invitations", "What": x.Permission})
+			out = append(out, M{"By": p.U(x.InviterID), "Name": r.Full(), "Path": "/" + r.Full() + "/invitations", "What": x.Permission, "Offer": x.Offer()})
 		}
 	}
 	m, _ := db.Many[core.OrgMember](p.Ctx, w.S.DB, "WHERE t.user_id=? AND t.state='pending'", p.User.ID)

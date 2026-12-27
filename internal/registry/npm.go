@@ -256,6 +256,9 @@ func (c *call) npmPut(owner, name string) error {
 			for t := range in.Tags {
 				pm.Tags[t] = ver
 			}
+			if pm.Tags["latest"] == "" {
+				pm.Tags["latest"] = ver // the first one, whatever it is called
+			}
 			if h, _ := m["homepage"].(string); h != "" {
 				pm.Home = h
 			}

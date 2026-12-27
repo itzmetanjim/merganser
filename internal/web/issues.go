@@ -241,7 +241,18 @@ func quote(s string) string {
 	return s
 }
 
+// mute says whether the viewer may write something, and why not.
+func (p *Page) mute(d M, err error) {
+	d["MayTalk"] = p.User != nil && err == nil
+	if p.User != nil && err != nil && !p.Repo.Archived {
+		d["Mute"] = err.Error()
+	}
+}
+
 func (w *Web) issueNew(p *Page) error {
+	if err := w.S.MayTalk(p.Ctx, p.Repo, nil); err != nil && p.User != nil {
+		return err // before anything is written
+	}
 	l, links, blank := w.S.IssueTemplates(p.Ctx, p.Repo)
 	name := p.Q("template")
 	var t *core.IssueTemplate
@@ -609,7 +620,7 @@ func (p *Page) issueData(i *core.Issue, pull *core.Pull) (M, error) {
 		d["Sub"], d["SubWhy"] = s.Subscription(p.Ctx, p.User.ID, "issue", i.ID)
 	}
 	d["Taking"] = p.taking(i)
-	d["MayTalk"] = p.User != nil && !p.Repo.Archived && (!i.Locked || p.Role >= core.Write)
+	p.mute(d, s.MayTalk(p.Ctx, p.Repo, i))
 	d["CanEdit"] = p.User != nil && !p.Repo.Archived && (p.Role >= core.Write || i.AuthorID == p.User.ID)
 	d["Replies"] = p.replies()
 	return d, nil

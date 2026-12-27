@@ -467,6 +467,14 @@ func (a *Service) SearchRepos(ctx context.Context, s, sort string, asc bool, pag
 		case "sort":
 			k, d := cut(v, "-")
 			sort, asc = k, d == "asc"
+		default:
+			if k, ok := strings.CutPrefix(p.Key, "props."); ok {
+				col, at := "LOWER(COALESCE(json_extract(NULLIF(t.properties,''),?),''))", `$."`+strings.ReplaceAll(k, `"`, "")+`"`
+				if a.DB.PG {
+					col, at = "LOWER(COALESCE(NULLIF(t.properties,'')::jsonb->>?,''))", k
+				}
+				add(p.Not, col+"=? OR "+col+" LIKE ?", at, lower(v), at, `%"`+lower(likeEscape(v))+`"%`)
+			}
 		}
 	}
 	n, err := a.DB.Int(ctx, "SELECT COUNT(*) FROM repos t "+w, args...)

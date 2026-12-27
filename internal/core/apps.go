@@ -44,7 +44,8 @@ func (a *Service) CreateApp(ctx context.Context, owner *User, x *App) error {
 		first = "app-" + first // the server has accounts of its own with such names
 	}
 	x.Slug = first
-	for n := 2; a.DB.Has(ctx, "SELECT 1 FROM apps WHERE slug=?", x.Slug); n++ {
+	// The account of a deleted app stays with what it wrote, so nobody else gets it.
+	for n := 2; a.DB.Has(ctx, "SELECT 1 FROM apps WHERE slug=?", x.Slug) || a.DB.Has(ctx, "SELECT 1 FROM users WHERE lower_login=?", x.Slug+"[bot]"); n++ {
 		x.Slug = first + "-" + strconv.Itoa(n)
 	}
 	return a.DB.Tx(ctx, func(ctx context.Context) error {
@@ -91,6 +92,10 @@ func (a *Service) SaveApp(ctx context.Context, x *App) error {
 		return err
 	}
 	x.UpdatedAt = db.Now()
+	if x.BotID != 0 {
+		a.DB.Exec(ctx, "UPDATE users SET name=? WHERE id=?", x.Name, x.BotID)
+		a.users.Delete(x.BotID)
+	}
 	return db.Save(ctx, a.DB, x)
 }
 
@@ -156,6 +161,39 @@ func (a *Service) NewAppKey(ctx context.Context, x *App) (string, error) {
 	sum := sha256.Sum256(pub)
 	x.Keys.V[base64.StdEncoding.EncodeToString(sum[:])] = AppKey{PEM: string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pub})), At: db.Now()}
 	return string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)})), db.Save(ctx, a.DB, x, "keys")
+}
+
+// DropAppKey takes a key away. What it signed isn't believed any more.
+func (a *Service) DropAppKey(ctx context.Context, x *App, print string) error {
+	if err := a.needApp(ctx, x); err != nil {
+		return err
+	}
+	if _, ok := x.Keys.V[print]; !ok {
+		return ErrNotFound
+	}
+	delete(x.Keys.V, print)
+	return db.Save(ctx, a.DB, x, "keys")
+}
+
+// Installed gives the installation of an app for an owner, or nil.
+func (a *Service) Installed(ctx context.Context, x *App, owner *User) *Installation {
+	in, err := db.One[Installation](ctx, a.DB, "WHERE t.app_id=? AND t.owner_id=?", x.ID, owner.ID)
+	if err != nil {
+		return nil
+	}
+	return in
+}
+
+// Wants reports whether the app asks for something that whoever installed it
+// didn't agree to yet.
+func (in *Installation) Wants(x *App) bool {
+	rank := map[string]int{"read": 1, "write": 2, "admin": 3}
+	for k, v := range x.Permissions.V {
+		if rank[v] > rank[in.Permissions.V[k]] {
+			return true
+		}
+	}
+	return false
 }
 
 // AppBySlug and AppByClient find apps.

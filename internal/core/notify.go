@@ -67,7 +67,7 @@ type note struct {
 	head    string         // of the mail, if it isn't the title
 }
 
-var reasonRank = map[string]int{"review_requested": 9, "assign": 8, "mention": 7, "team_mention": 6, "security_alert": 6, "ci_activity": 6, "author": 5, "comment": 4, "manual": 3, "state_change": 2, "subscribed": 1}
+var reasonRank = map[string]int{"review_requested": 9, "approval_requested": 9, "assign": 8, "mention": 7, "team_mention": 6, "security_alert": 6, "ci_activity": 6, "author": 5, "comment": 4, "manual": 3, "state_change": 2, "subscribed": 1}
 
 func (n *note) add(id int64, reason string, direct bool) {
 	if id == 0 {
@@ -106,6 +106,24 @@ func (a *Service) runNote(ctx context.Context, e *Event, n *note, base string) {
 	n.mark, n.tone, n.ref, n.facts = how[1], how[2], run.HeadID[:min(7, len(run.HeadID))], e.Facts
 	n.url = fmt.Sprintf("%s/actions/runs/%d", base, run.ID)
 	n.add(e.Sender.ID, "ci_activity", true)
+}
+
+// AskApproval tells the reviewers of an environment that a run waits for them.
+func (a *Service) AskApproval(ctx context.Context, r *Repo, run *Run, env *Environment) {
+	var who []int64
+	for _, v := range env.Reviewers.V {
+		ids := []int64{v.ID}
+		if v.Type == "Team" {
+			ids, _ = db.Vals[int64](ctx, a.DB, "SELECT user_id FROM team_members WHERE team_id=?", v.ID)
+		}
+		for _, id := range ids {
+			if !env.NoSelfReview || id != run.TriggerID {
+				who = append(who, id)
+			}
+		}
+	}
+	e := &Event{Name: "gate", Action: "requested", Repo: r, Run: run, Sender: a.UserByID(ctx, run.TriggerID), Extra: map[string]any{"env": env.Name, "who": who}}
+	db.After(ctx, func() { a.notify(db.Detach(ctx), e) })
 }
 
 // notify turns events into inbox entries and mail.
@@ -273,6 +291,16 @@ func (a *Service) notify(ctx context.Context, e *Event) {
 				n.add(u.ID, "security_alert", true)
 			}
 		}
+	case e.Name == "gate": // a deployment that waits for somebody's yes
+		run := e.Run
+		env, _ := e.Extra["env"].(string)
+		n.kind, n.subject, n.title = "CheckSuite", run.SuiteID, fmt.Sprintf("%s #%d waits for your approval to deploy to %s", run.Title, run.Number, env)
+		n.mark, n.url = "Approval needed", fmt.Sprintf("%s/actions/runs/%d", base, run.ID)
+		n.facts = [][2]string{{"Environment", env}, {"Branch", run.HeadBranch}, {"Commit", run.HeadID[:min(7, len(run.HeadID))]}}
+		who, _ := e.Extra["who"].([]int64)
+		for _, id := range who {
+			n.add(id, "approval_requested", true)
+		}
 	case e.Name == "workflow_run" && e.Action == "completed" && e.Run != nil:
 		a.runNote(ctx, e, n, base)
 	default:
@@ -314,7 +342,7 @@ func (a *Service) notify(ctx context.Context, e *Event) {
 		u := a.UserByID(ctx, id)
 		self := e.Sender != nil && id == e.Sender.ID
 		inbox, mail := !self, !u.Prefs.V.NoMail && (!self || u.Prefs.V.MailOwn)
-		if p := u.Prefs.V; n.kind == "CheckSuite" {
+		if p := u.Prefs.V; n.kind == "CheckSuite" && e.Name != "gate" {
 			told := !n.fine || p.RunsAll
 			inbox, mail = told && !p.RunsNoInbox, told && !p.NoMail && !p.RunsNoMail
 		}
@@ -379,7 +407,7 @@ func (a *Service) mailNote(ctx context.Context, r *Repo, u *User, e *Event, n *n
 }
 
 // reasonText ends "You get this because".
-var reasonText = map[string]string{"mention": "you were mentioned", "team_mention": "a team of yours was mentioned", "assign": "this is assigned to you", "review_requested": "you were asked for a review", "security_alert": "you look after this repository",
+var reasonText = map[string]string{"mention": "you were mentioned", "team_mention": "a team of yours was mentioned", "assign": "this is assigned to you", "review_requested": "you were asked for a review", "approval_requested": "you decide what is deployed there", "security_alert": "you look after this repository",
 	"ci_activity": "you started this run", "author": "you started this", "comment": "you took part in this", "manual": "you follow this", "state_change": "you changed this"}
 
 // NoteFilter picks inbox entries.

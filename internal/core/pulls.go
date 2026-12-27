@@ -126,17 +126,25 @@ func (a *Service) FindHead(ctx context.Context, r *Repo, head, name string) (*Re
 	return nil, "", bad
 }
 
+// MayPull tells why the viewer can't open pull requests here, if so.
+func (a *Service) MayPull(ctx context.Context, r *Repo) error {
+	if err := a.mayTalk(ctx, r, &Issue{IsPull: true}); err != nil {
+		return err
+	}
+	if r.Settings.V.PullsByWrite && a.Role(ctx, From(ctx), r) < Write {
+		return Forbid("Only collaborators can open pull requests here.")
+	}
+	return nil
+}
+
 // CreatePull opens a pull request.
 func (a *Service) CreatePull(ctx context.Context, r *Repo, n NewPull) (*Pull, error) {
 	if !a.PullsOn(r) {
 		return nil, Bad(404, "Pull requests are disabled for this repository")
 	}
 	i := &Issue{RepoID: r.ID, IsPull: true, State: "open", Body: n.Body, RemoteURL: n.RemoteURL}
-	if err := a.mayTalk(ctx, r, &Issue{IsPull: true}); err != nil {
+	if err := a.MayPull(ctx, r); err != nil {
 		return nil, err
-	}
-	if r.Settings.V.PullsByWrite && a.Role(ctx, From(ctx), r) < Write {
-		return nil, Forbid("Only collaborators can open pull requests here.")
 	}
 	if i.Title = strings.TrimSpace(n.Title); i.Title == "" {
 		return nil, Invalid("PullRequest", "title", "missing_field", "A pull request needs a title.")

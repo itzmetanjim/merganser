@@ -645,12 +645,22 @@ func (a *Service) RenameUser(ctx context.Context, u *User, login string) error {
 
 // Block stops a user from interacting with another account.
 func (a *Service) Block(ctx context.Context, by, target int64, on bool) error {
+	owner, who := a.UserByID(ctx, by), a.UserByID(ctx, target)
 	if !on {
-		_, err := a.DB.Exec(ctx, "DELETE FROM blocks WHERE user_id=? AND target_id=?", by, target)
+		n, err := a.DB.Exec(ctx, "DELETE FROM blocks WHERE user_id=? AND target_id=?", by, target)
+		if n > 0 && owner.IsOrg() {
+			a.Audit(ctx, by, 0, "org.unblock_user", map[string]any{"user": who.Login})
+		}
 		return err
 	}
 	if by == target {
 		return Bad(422, "You can't block yourself.")
+	}
+	if owner.IsOrg() {
+		if who.IsOrg() || a.IsMember(ctx, by, target) {
+			return Bad(422, "%s can't be blocked while they belong to %s. Remove them from it first.", who.Login, owner.Login)
+		}
+		a.Audit(ctx, by, 0, "org.block_user", map[string]any{"user": who.Login})
 	}
 	_, err := a.DB.Exec(ctx, "INSERT INTO blocks (user_id,target_id,created_at) VALUES (?,?,?) ON CONFLICT DO NOTHING", by, target, db.Now())
 	a.DB.Exec(ctx, "DELETE FROM follows WHERE (user_id=? AND target_id=?) OR (user_id=? AND target_id=?)", by, target, target, by)

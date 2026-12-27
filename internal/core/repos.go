@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -168,6 +169,7 @@ func aboutFits(r *Repo) error {
 
 func (a *Service) insertRepo(ctx context.Context, r *Repo) error {
 	return a.DB.Tx(ctx, func(ctx context.Context) error {
+		a.mustHave(ctx, r)
 		if err := db.Insert(ctx, a.DB, r); err != nil {
 			return err
 		}
@@ -511,19 +513,87 @@ func (a *Service) TransferRepo(ctx context.Context, r *Repo, to *User, name stri
 	if err := a.mayCreate(ctx, to, r.Visibility); err != nil {
 		return Forbid("You can't create repositories in %s.", to.Login)
 	}
+	return a.moveRepo(ctx, r, to, name)
+}
+
+// offered is what an invitation to own a repository says instead of a level.
+// The name to give it may follow after a slash.
+const offered = "owner"
+
+// Offer reports whether an invitation is one to own the repository.
+func (i *RepoInvite) Offer() bool { return strings.HasPrefix(i.Permission, offered) }
+
+// GiveRepo hands a repository over: at once where the viewer may create
+// repositories, and otherwise when the person says yes to it. It reports
+// whether that is still to come.
+func (a *Service) GiveRepo(ctx context.Context, r *Repo, to *User, name string) (waits bool, err error) {
+	if to.ID == r.OwnerID {
+		return false, Invalid("Repository", "new_owner", "invalid", "%s belongs to %s already.", r.Full(), to.Login)
+	}
+	if to.Kind != KindUser || to.ID == From(ctx).ID() || From(ctx).User != nil && From(ctx).User.Admin {
+		return false, a.TransferRepo(ctx, r, to, name)
+	}
+	if err := a.Need(ctx, r, Admin, "administration"); err != nil {
+		return false, err
+	}
+	if to.Remote() {
+		return false, errFar
+	}
+	if to.Status != "active" || a.Blocked(ctx, to.ID, From(ctx).ID()) {
+		return false, Forbid("%s can't be given a repository.", to.Login)
+	}
+	if name == "" {
+		name = r.Name
+	}
+	if err := a.CheckRepoName(ctx, to.ID, name); err != nil {
+		return false, Invalid("Repository", "name", "already_exists", "%s has a repository called %s already.", to.Login, name)
+	}
+	in := &RepoInvite{RepoID: r.ID, UserID: to.ID, InviterID: From(ctx).ID(), Permission: offered + "/" + name, CreatedAt: db.Now()}
+	err = a.DB.Tx(ctx, func(ctx context.Context) error {
+		// One offer at a time, and no other invitation of the same person.
+		if _, err := a.DB.Exec(ctx, "DELETE FROM repo_invites WHERE repo_id=? AND (user_id=? OR permission LIKE 'owner%')", r.ID, to.ID); err != nil {
+			return err
+		}
+		a.Audit(ctx, 0, r.ID, "repo.offer", map[string]any{"to": to.Login})
+		return db.Insert(ctx, a.DB, in)
+	})
+	if err != nil {
+		return false, err
+	}
+	by := a.actor(ctx).Login
+	a.SendLetter(ctx, a.address(ctx, to), by+" wants to give you "+r.Full(), &Letter{Title: "Take over " + r.Full(), Hello: to.Display(),
+		Text:   []string{by + " wants to give you the repository " + r.Full() + ". It becomes yours with everything in it once you accept."},
+		Button: "Accept or decline", URL: a.Cfg.Instance.URL + "/" + r.Full() + "/invitations"})
+	return true, nil
+}
+
+// moveRepo changes the owner. The caller has checked that both sides agree.
+func (a *Service) moveRepo(ctx context.Context, r *Repo, to *User, name string) error {
 	if err := a.CheckRepoName(ctx, to.ID, name); err != nil {
 		return err
 	}
 	from := a.Owner(ctx, r)
 	return a.DB.Tx(ctx, func(ctx context.Context) error {
 		a.redirectRepo(ctx, r)
+		a.DB.Exec(ctx, "DELETE FROM repo_invites WHERE repo_id=? AND (user_id=? OR permission LIKE 'owner%')", r.ID, to.ID)
+		a.DB.Exec(ctx, "DELETE FROM collaborators WHERE repo_id=? AND user_id=?", r.ID, to.ID)
+		// Whoever gave it away can go on working on it.
+		if from.Kind == KindUser {
+			lv := "write"
+			if to.IsOrg() {
+				lv = "admin"
+			}
+			a.DB.Exec(ctx, "INSERT INTO collaborators (repo_id,user_id,permission) VALUES (?,?,?) ON CONFLICT DO NOTHING", r.ID, from.ID, lv)
+		}
 		a.DB.Exec(ctx, "DELETE FROM redirects WHERE kind='repo' AND name=?", fmt.Sprintf("%d/%s", to.ID, lower(name)))
 		a.DB.Exec(ctx, "DELETE FROM team_repos WHERE repo_id=?", r.ID)
 		r.OwnerID, r.Owner, r.Name, r.Lower = to.ID, to, name, lower(name)
 		a.Audit(ctx, 0, r.ID, "repo.transfer", map[string]any{"from": from.Login, "to": to.Login})
 		a.Emit(ctx, &Event{Name: "repository", Action: "transferred", Repo: r, Sender: From(ctx).User, Extra: map[string]any{"changes": map[string]any{"owner": map[string]any{"from": map[string]any{"user": map[string]any{"login": from.Login, "id": from.ID}}}}}})
 		r.Settings.V.Agent = nil // the new owner decides who gets the code
-		return a.SaveRepo(ctx, r, "owner_id", "name", "lower_name", "settings")
+		r.Properties.V = nil     // those were the old owner's words
+		a.mustHave(ctx, r)
+		return a.SaveRepo(ctx, r, "owner_id", "name", "lower_name", "settings", "properties")
 	})
 }
 
@@ -938,6 +1008,21 @@ func (a *Service) AnswerRepoInvite(ctx context.Context, id int64, accept bool) e
 	in, err := db.ByID[RepoInvite](ctx, a.DB, id)
 	if err != nil || !From(ctx).Is(in.UserID) {
 		return ErrNotFound
+	}
+	if in.Offer() && accept {
+		r, err := a.RepoByID(ctx, in.RepoID)
+		if err != nil {
+			return err
+		}
+		if a.Role(ctx, &Viewer{User: a.UserByID(ctx, in.InviterID)}, r) < Admin {
+			return Forbid("%s can't give %s away any more.", a.UserByID(ctx, in.InviterID).Login, r.Full())
+		}
+		me := From(ctx).User
+		if err := a.mayCreate(ctx, me, r.Visibility); err != nil {
+			return err
+		}
+		_, name, _ := strings.Cut(in.Permission, "/")
+		return a.moveRepo(ctx, r, me, cmp.Or(name, r.Name))
 	}
 	return a.DB.Tx(ctx, func(ctx context.Context) error {
 		if _, err := a.DB.Exec(ctx, "DELETE FROM repo_invites WHERE id=?", id); err != nil || !accept {

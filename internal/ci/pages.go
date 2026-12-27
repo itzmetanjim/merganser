@@ -436,6 +436,20 @@ func (c *CI) pageRun(p *web.Page) error {
 		}
 		d["Gates"], d["MayGate"] = l, any
 	}
+	js, err := c.jobsOf(p.Ctx, run)
+	if err != nil {
+		return err
+	}
+	var said []web.M
+	for _, j := range js {
+		if ok, is := j.Data.V["approved"].(bool); is {
+			x := web.M{"By": p.U(num(j.Data.V, "reviewer")), "OK": ok, "Env": j.Environment, "Text": flow.Text(j.Data.V["review"])}
+			if !slices.ContainsFunc(said, func(y web.M) bool { return y["Env"] == x["Env"] }) {
+				said = append(said, x)
+			}
+		}
+	}
+	d["Decided"] = said
 	type note struct {
 		Job *Card
 		core.Annotation
@@ -472,24 +486,24 @@ func (c *CI) postRun(p *web.Page) error {
 		return err
 	}
 	to := p.Path("/actions/runs/%d", run.ID)
-	debug := p.On("debug")
+	debug, say := p.On("debug"), ""
 	switch p.F("do") {
 	case "rerun":
-		err = c.Rerun(p.Ctx, p.Repo, run, nil, debug)
+		say, err = "It runs again.", c.Rerun(p.Ctx, p.Repo, run, nil, debug)
 	case "failed":
-		err = c.Rerun(p.Ctx, p.Repo, run, Failed, debug)
+		say, err = "The failed jobs run again.", c.Rerun(p.Ctx, p.Repo, run, Failed, debug)
 	case "job":
 		j, _, e := c.findJob(p.Ctx, p.Repo, p.FN("job"))
 		if e != nil {
 			return e
 		}
-		err = c.Rerun(p.Ctx, p.Repo, run, One(j), debug)
+		say, err = "The job runs again.", c.Rerun(p.Ctx, p.Repo, run, One(j), debug)
 	case "cancel":
 		if err = c.Cancel(p.Ctx, p.Repo, run); err == nil {
 			return p.Go(to, "The run is being stopped.")
 		}
 	case "approve":
-		err = c.Approve(p.Ctx, p.Repo, run)
+		say, err = "Approved. The run starts now.", c.Approve(p.Ctx, p.Repo, run)
 	case "let", "refuse":
 		var ids []int64
 		for _, s := range p.Fs("env") {
@@ -498,6 +512,9 @@ func (c *CI) postRun(p *web.Page) error {
 		}
 		if len(ids) == 0 {
 			return core.Bad(422, "Pick an environment.")
+		}
+		if say = "The deployment is approved."; p.F("do") == "refuse" {
+			say = "The deployment is rejected."
 		}
 		err = c.Gate(p.Ctx, p.Repo, run, ids, p.F("do") == "let", p.Text("comment"))
 	case "delete":
@@ -514,7 +531,7 @@ func (c *CI) postRun(p *web.Page) error {
 	if err != nil {
 		return err
 	}
-	return p.Go(to)
+	return p.Go(to, say)
 }
 
 func (c *CI) toFile(p *web.Page) error {

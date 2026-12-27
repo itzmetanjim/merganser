@@ -93,6 +93,7 @@ func (w *Web) orgSettingsSave(p *Page) error {
 		if err := s.SaveUser(p.Ctx, o, "name", "bio", "website", "location", "email", "email_public"); err != nil {
 			return err
 		}
+		s.Audit(p.Ctx, o.ID, 0, "org.update", nil)
 	case "avatar":
 		if err := w.setAvatar(p, o); err != nil {
 			return err
@@ -124,6 +125,7 @@ func (w *Web) orgSettingsSave(p *Page) error {
 		if err := s.SaveUser(p.Ctx, o, "prefs"); err != nil {
 			return err
 		}
+		s.Audit(p.Ctx, o.ID, 0, "org.update_member_rights", map[string]any{"default": v.DefaultPermission, "create": a, "public": b, "fork": v.MembersFork, "sign_off": v.SignoffRequired, "two_factor": v.RequireTwoFactor})
 	case "properties":
 		x := &core.Property{OrgID: o.ID, Name: p.F("name")}
 		if id != 0 {
@@ -132,6 +134,8 @@ func (w *Web) orgSettingsSave(p *Page) error {
 				return core.ErrNotFound
 			}
 			x = y
+		} else if s.DB.Has(p.Ctx, "SELECT 1 FROM properties WHERE org_id=? AND name=?", o.ID, x.Name) {
+			return core.Bad(422, "There is already a property called %s.", x.Name)
 		}
 		if p.F("do") == "delete" {
 			if err := s.DeleteProperty(p.Ctx, o, x); err != nil {
@@ -140,6 +144,9 @@ func (w *Web) orgSettingsSave(p *Page) error {
 			return p.Back()
 		}
 		x.ValueType, x.Required, x.Default, x.Desc, x.EditedBy = p.F("type"), p.On("required"), p.F("default"), p.F("description"), p.F("who")
+		if !x.Required {
+			x.Default = ""
+		}
 		x.Allowed.V = nil
 		for _, l := range strings.Split(p.Text("allowed"), "\n") {
 			if l = strings.TrimSpace(l); l != "" {
@@ -150,7 +157,7 @@ func (w *Web) orgSettingsSave(p *Page) error {
 			return err
 		}
 	case "issue-types":
-		x := &core.IssueType{OwnerID: o.ID, CreatedAt: db.Now(), Enabled: true}
+		x := &core.IssueType{Enabled: true}
 		if id != 0 {
 			y, err := db.ByID[core.IssueType](p.Ctx, s.DB, id)
 			if err != nil || y.OwnerID != o.ID {
@@ -159,26 +166,16 @@ func (w *Web) orgSettingsSave(p *Page) error {
 			x = y
 		}
 		if p.F("do") == "delete" {
-			s.DB.Exec(p.Ctx, "UPDATE issues SET type_id=0 WHERE type_id=?", x.ID)
-			if _, err := s.DB.Exec(p.Ctx, "DELETE FROM issue_types WHERE id=?", x.ID); err != nil {
+			if err := s.DeleteIssueType(p.Ctx, o, x); err != nil {
 				return err
 			}
 			return p.Back()
 		}
-		x.Name, x.Desc, x.Color, x.UpdatedAt = p.F("name"), p.F("description"), p.F("color"), db.Now()
+		x.Name, x.Desc, x.Color = p.F("name"), p.F("description"), p.F("color")
 		if id != 0 {
 			x.Enabled = p.On("on")
 		}
-		if x.Name == "" {
-			return core.Bad(422, "A type needs a name.")
-		}
-		var err error
-		if id == 0 {
-			err = db.Insert(p.Ctx, s.DB, x)
-		} else {
-			err = db.Save(p.Ctx, s.DB, x)
-		}
-		if err != nil {
+		if err := s.SaveIssueType(p.Ctx, o, x); err != nil {
 			return err
 		}
 	case "blocked":
@@ -276,7 +273,9 @@ func (w *Web) admin(p *Page) error {
 		}
 		d["Unconfirmed"], _ = s.DB.Pairs(p.Ctx, "SELECT t.id, 1 FROM users t WHERE t.id IN (?) AND "+core.Unconfirmed, ids)
 		if v := s.Take(p.Ctx, "admin-show:"+itoa(p.User.ID)); v != "" {
-			d["Secret"], _ = s.Unseal(v)
+			v, _ = s.Unseal(v)
+			title, secret, _ := strings.Cut(v, "\n")
+			d["Secret"] = M{"Title": title, "Value": secret}
 		}
 		return p.Settings("admin", "settings/admin-people", map[string]string{core.KindUser: "People", core.KindOrg: "Organizations"}[kind], d)
 	case "repositories":
@@ -316,7 +315,7 @@ func (w *Web) admin(p *Page) error {
 		if err != nil {
 			return err
 		}
-		d["L"], d["Regular"], d["Now"] = l, regular, time.Now().Unix()+45
+		d["L"], d["Regular"], d["Now"] = l, regular, time.Now().Unix()+60
 		return p.Settings("admin", "settings/work", "Waiting work", d)
 	case "hooks":
 		return w.hookList(p, "admin", "WHERE t.repo_id=0 AND t.org_id=0 AND t.app_id=0 ORDER BY t.id")
@@ -384,7 +383,7 @@ func (w *Web) adminSave(p *Page) error {
 			if err != nil {
 				return err
 			}
-			if err := show("The first password of " + u.Login + " is " + pw); err != nil {
+			if err := show("The first password of " + u.Login + "\n" + pw); err != nil {
 				return err
 			}
 			s.Audit(p.Ctx, 0, 0, "user.create", map[string]any{"login": u.Login})
@@ -434,7 +433,7 @@ func (w *Web) adminSave(p *Page) error {
 		case "reset":
 			var l string
 			if l, err = s.ResetLink(p.Ctx, u); err == nil {
-				err = show("Send " + u.Login + " this address, good for a day: " + l)
+				err = show("Send " + u.Login + " this address to set a new password. It works for a day.\n" + l)
 			}
 			done = "There is an address for a new password."
 		case "no-second":
@@ -456,18 +455,20 @@ func (w *Web) adminSave(p *Page) error {
 		if err != nil {
 			return core.ErrNotFound
 		}
+		s.Owner(p.Ctx, r)
 		switch p.F("do") {
 		case "tidy":
-			err = s.Git(r).Maintain(p.Ctx)
+			if err := s.Git(r).Maintain(p.Ctx); err != nil {
+				return err
+			}
+			return p.Back("Packed " + r.Full() + ".")
 		case "delete":
-			err = s.DeleteRepo(p.Ctx, r)
-		default:
-			return core.ErrNotFound
+			if err := s.RemoveRepo(p.Ctx, r); err != nil {
+				return err
+			}
+			return p.Back("Deleted " + r.Full() + ".")
 		}
-		if err != nil {
-			return err
-		}
-		return p.Back("Done.")
+		return core.ErrNotFound
 	case "invitations":
 		if p.F("do") == "remove" {
 			_, err := s.DB.Exec(p.Ctx, "DELETE FROM invites WHERE id=?", id)

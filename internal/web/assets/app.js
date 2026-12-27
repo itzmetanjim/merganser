@@ -352,6 +352,11 @@ on("change", "[data-merge] [name=method]", (e, t) => $$("[data-for]", t.form).fo
 function optional(f) { const c = $("[data-optional]", f); if (c) $$("button.danger", f).forEach(b => b.disabled = !c.checked); }
 on("change", "[data-optional]", (e, t) => optional(t.form));
 
+// Fields that only some choices need: data-when="type=a,b".
+function when(at) { $$("[data-when]", at).forEach(x => { const [n, l] = x.dataset.when.split("="); x.hidden = !l.split(",").includes(new FormData(x.closest("form")).get(n)); }); }
+on("change", "form select, form input[type=radio], form input[type=checkbox]", (e, t) => { if (t.form) when(t.form); });
+when(document);
+
 // Diffs.
 on("click", "[data-toggle-tree]", () => { const g = $("[data-diff]"); g.classList.toggle("no-tree"); });
 on("input", "[data-filter-files]", (e, t) => { const q = t.value.toLowerCase(); $$("a", t.parentElement).forEach(a => { const f = document.getElementById(a.hash.slice(1)); const no = !!q && !(f?.dataset.path || a.textContent).toLowerCase().includes(q); a.hidden = no; if (f) f.hidden = no; }); $$(".d", t.parentElement).forEach(d => d.hidden = !!q); });

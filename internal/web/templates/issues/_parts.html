@@ -12,6 +12,7 @@
 {{if .CanEdit}}{{if $i.Open}}{{if $i.IsPull}}<button class="btn" name="do" value="close">{{icon "pull-closed" "bad"}} Close</button>{{else}}<span class="btns"><button class="btn" name="do" value="close">{{icon "circle-check" "plum"}} Close</button><details class="menu"><summary class="btn" aria-label="Other ways to close">{{icon "chevron-down" "tiny"}}</summary><div class="pop right"><button name="do" value="not_planned">{{icon "circle-slash"}} Close as not planned</button><button name="do" value="duplicate">{{icon "copy"}} Close as a duplicate</button></div></details></span>{{end}}{{else if not (and $i.P $i.P.Merged)}}<button class="btn" name="do" value="reopen">{{icon $i.StateIcon}} Open again</button>{{end}}{{end}}
 <button class="btn main">Comment</button></div></div></form>
 {{else if $i.Locked}}<p class="note">{{icon "lock"}} The conversation is locked{{with $i.LockReason}} as {{.}}{{end}}. Only people who can write here can go on.</p>
+{{else if .Mute}}<p class="note">{{icon "lock"}} {{.Mute}}</p>
 {{else if not $p.User}}<p class="note">{{icon "log-in"}} <span><a href="/login?return_to={{.Path}}">Sign in</a> to take part.</span></p>{{end}}{{end}}
 
 {{define "issue-side"}}{{$p := .P}}{{$i := .I}}{{$path := .Path}}{{$x := .}}

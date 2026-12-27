@@ -87,7 +87,9 @@ func (a *Service) Person(ctx context.Context, login, host, address string) (*Use
 			return u, nil
 		}
 	}
-	name := strings.NewReplacer("[bot]", ".bot", " ", "-").Replace(login)
+	// Somebody that server knows from a third one is called NAME-THIRD there.
+	name := strings.NewReplacer("[bot]", ".bot", " ", "-", "@", "-", ":", "-").Replace(login)
+	name = name[:min(len(name), 64)]
 	return a.SaveRemote(ctx, &User{Login: strings.TrimRight(name, "-.") + "@" + host, Host: host, ActorURL: address})
 }
 

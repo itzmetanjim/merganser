@@ -399,6 +399,9 @@ func (x *Fed) raw(ctx context.Context, address, want string) (M, string, error) 
 // Get reads an object from another instance.
 func (x *Fed) Get(ctx context.Context, address string, fresh bool) (M, error) {
 	address, _, _ = strings.Cut(address, "#")
+	if _, err := x.check(ctx, address); err != nil {
+		return nil, err // also what was read before the server was blocked
+	}
 	x.mu.Lock()
 	c, ok := x.recent[address]
 	if len(x.recent) > 2000 {

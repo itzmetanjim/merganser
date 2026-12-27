@@ -308,6 +308,87 @@ func TestNamesFromAnywhere(t *testing.T) {
 	}
 }
 
+// A repository goes to another person when they say yes.
+func TestGive(t *testing.T) {
+	f, box := withMail(t)
+	s, p := f.x.S, f.enter("ada")
+	bo, bctx := testkit.User(t, s, "bo")
+	cy, _ := testkit.User(t, s, "cy")
+	r := f.repo("lake", "sha1", "README.md", "# Lake\n")
+	i, err := s.CreateIssue(f.ctx, r, core.NewIssue{Title: "Ice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Whoever runs the instance needs nobody's yes, so ada stops doing that.
+	if _, err := s.DB.Exec(f.ctx, "UPDATE users SET admin=0"); err != nil {
+		t.Fatal(err)
+	}
+	give := func(to string) { t.Helper(); p.send("/ada/lake/settings/transfer", "owner", to, "confirm", "ada/lake") }
+	p.refuse("/ada/lake/settings/transfer", "", "owner", "nobody", "confirm", "ada/lake")
+	p.refuse("/ada/lake/settings/transfer", "confirm", "owner", "bo", "confirm", "ada/lak")
+	p.refuse("/ada/lake/settings/transfer", "already", "owner", "ada", "confirm", "ada/lake")
+	s.Quiet(f.ctx)
+	box.take()
+	give("bo")
+	give("cy") // instead
+	s.Quiet(f.ctx)
+	if l := box.take(); len(l) != 2 || !strings.Contains(l[1].Subject, "wants to give you ada/lake") || !strings.HasSuffix(l[1].Letter.URL, "/ada/lake/invitations") {
+		for _, m := range l {
+			t.Log(m.To, m.Subject)
+		}
+		t.Error("mails:", len(l))
+	}
+	p.see("/ada/lake/settings", "cy was asked")
+	b, c := f.enter("bo"), f.enter("cy")
+	if code, _ := b.get("/ada/lake/invitations"); code != 404 {
+		t.Error("the first offer still stands:", code)
+	}
+	// Tools that ask for invitations don't take it for one to collaborate.
+	f.want("invitations", f.call(f.key(cy, "repo"), "GET", "/api/v3/user/repository_invitations", nil), 200, "[]")
+	c.see("/", "wants to give you", "/ada/lake/invitations")
+	c.see("/ada/lake/invitations", "Take over ada/lake?")
+	c.send("/ada/lake/invitations", "do", "no")
+	if f.at("ada", "lake").OwnerID != f.u.ID {
+		t.Fatal("no means yes")
+	}
+	f.want("through the API", f.call(f.key(f.u, "repo"), "POST", "/api/v3/repos/ada/lake/transfer", []byte(`{"new_owner":"bo","new_name":"pond"}`)), 202, `"full_name":"ada/lake"`)
+	if to := b.send("/ada/lake/invitations", "do", "yes"); to != "/bo/pond" {
+		t.Error("it leads to", to)
+	}
+	b.see("/bo/pond", "bo/pond is yours now")
+	b.see(f.path("/bo/pond/issues/%d", i.Number), "Ice")
+	if code, to := p.get("/ada/lake"); code < 300 || code > 399 || !strings.HasSuffix(to, "/bo/pond") {
+		t.Error("the old address gave", code, to)
+	}
+	f.u.Admin = false
+	if r = f.at("bo", "pond"); r.OwnerID != bo.ID || s.Role(bctx, &core.Viewer{User: f.u}, r) != core.Write {
+		t.Error("whoever gave it can't work on it any more")
+	}
+}
+
+// Who can't take part is told before they write something.
+func TestTold(t *testing.T) {
+	f := plant(t, nil)
+	s := f.x.S
+	testkit.User(t, s, "bo")
+	r := f.repo("lake", "sha1", "README.md", "# Lake\n")
+	i, err := s.CreateIssue(f.ctx, r, core.NewIssue{Title: "Ice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := f.path("/ada/lake/issues/%d", i.Number)
+	p, b := f.enter("ada"), f.enter("bo")
+	b.see(at, `id="reply"`)
+	p.send("/ada/lake/settings/limits", "limit", "collaborators_only", "days", "1")
+	if x := b.see(at, "have limited who can interact"); strings.Contains(x, `id="reply"`) {
+		t.Error("bo can write what is refused then")
+	}
+	if code, _ := b.get("/ada/lake/issues/new"); code != 403 {
+		t.Error("a new issue gave", code)
+	}
+	p.see(at, `id="reply"`)
+}
+
 // TestHands uses what needs scripts: menus in boxes that scroll, fields that
 // come and go, and passwords one can look at.
 func TestHands(t *testing.T) {
