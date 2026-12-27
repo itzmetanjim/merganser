@@ -173,6 +173,7 @@ func (a *Service) secretAlerts(ctx context.Context, t *Task) error {
 		Repo   int64
 		Found  []foundSecret
 		Bypass bool
+		Reason string
 		User   int64
 	}
 	if err := json.Unmarshal([]byte(t.Payload), &p); err != nil {
@@ -184,14 +185,24 @@ func (a *Service) secretAlerts(ctx context.Context, t *Task) error {
 	}
 	ctx = As(ctx, a.UserByID(ctx, p.User))
 	g := a.Git(r)
-	var l []*Alert
+	var l, settled []*Alert
 	for _, f := range p.Found {
 		if _, err := g.Commit(f.Commit); err != nil {
 			continue // the push was refused after all
 		}
 		i := slices.IndexFunc(SecretTypes, func(s SecretType) bool { return s.ID == f.Type })
-		x := &Alert{Kind: "secret", Key: f.Key, Title: SecretTypes[i].Name, Severity: "critical", Path: f.Path, Line: f.Line, CommitID: f.Commit, Data: Data{V: map[string]any{"type": f.Type, "secret": f.Value, "bypassed": p.Bypass, "bypassed_by": p.User}}}
+		x := &Alert{Kind: "secret", Key: f.Key, Title: SecretTypes[i].Name, Severity: "critical", Path: f.Path, Line: f.Line, CommitID: f.Commit, Data: Data{V: map[string]any{"type": f.Type, "secret": f.Value, "bypassed": p.Bypass, "bypassed_by": p.User, "bypassed_for": p.Reason}}}
+		if p.Reason == "used_in_tests" || p.Reason == "false_positive" {
+			x.State, x.Resolution, x.ResolvedBy, x.ResolvedAt = "resolved", p.Reason, p.User, db.Now()
+			settled = append(settled, x)
+			continue
+		}
 		l = append(l, x)
+	}
+	for _, x := range settled { // on record, and nothing to do about it
+		if _, _, err := a.addAlert(ctx, r, x); err != nil {
+			return err
+		}
 	}
 	return a.FoundAlerts(ctx, r, l)
 }

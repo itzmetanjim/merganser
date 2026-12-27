@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -46,6 +47,7 @@ type pushSession struct {
 	snippet *Snippet
 	options []string
 	updates []RefUpdate
+	leak    *leak // credentials that may go in
 }
 
 type hookServer struct {
@@ -88,7 +90,8 @@ func (a *Service) hooksUp() (*hookServer, error) {
 }
 
 // serveHook answers one pre-receive hook. The hook sends the push ID, the
-// object directories, and the updates. An empty answer accepts the push.
+// push options and object directories, and the updates. An empty answer accepts
+// the push.
 func (a *Service) serveHook(h *hookServer, c net.Conn) {
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(10 * time.Minute))
@@ -107,6 +110,12 @@ func (a *Service) serveHook(h *hookServer, c net.Conn) {
 		l := line()
 		if l == "" {
 			break
+		}
+		if o, ok := strings.CutPrefix(l, "option "); ok {
+			if o, err := strconv.Unquote(o); err == nil {
+				s.options = append(s.options, o)
+			}
+			continue
 		}
 		env = append(env, l)
 	}
@@ -152,7 +161,12 @@ func (a *Service) checkPush(s *pushSession, env []string) error {
 			return Forbid("%s is %d MB, and the limit here is %d MB. Use large file storage for it.", p, size>>20, n)
 		}
 	}
-	return a.pushProtection(s.ctx, s.repo, g, s.updates, s.options)
+	pass, err := passFrom(s.options)
+	if err != nil {
+		return err
+	}
+	s.leak, err = a.pushProtection(s.ctx, s.repo, g, s.updates, pass)
+	return err
 }
 
 func newIDs(us []RefUpdate) []string {
@@ -179,6 +193,11 @@ func HookClient(name string, in io.Reader, out io.Writer) int {
 		if v := os.Getenv(k); v != "" {
 			fmt.Fprintf(w, "%s=%s\n", k, v)
 		}
+	}
+	// The client writes the options, so nothing in them may end the line.
+	n, _ := strconv.Atoi(os.Getenv("GIT_PUSH_OPTION_COUNT"))
+	for i := range min(n, 100) {
+		fmt.Fprintf(w, "option %s\n", strconv.Quote(os.Getenv(fmt.Sprintf("GIT_PUSH_OPTION_%d", i))))
 	}
 	fmt.Fprintln(w)
 	io.Copy(w, in)
@@ -270,6 +289,7 @@ func (a *Service) ReceivePack(ctx context.Context, t PushTarget, in io.Reader, o
 	case t.Wiki:
 		a.Emit(bg, &Event{Name: "gollum", Repo: t.Repo, Sender: From(ctx).User, Extra: map[string]any{"pages": a.wikiChanges(bg, t.Repo, done)}})
 	default:
+		a.recordLeak(bg, t.Repo, s.leak)
 		a.afterPush(bg, t.Repo, done, "push")
 	}
 	return err
@@ -280,15 +300,16 @@ func (a *Service) ReceivePack(ctx context.Context, t PushTarget, in io.Reader, o
 func (a *Service) MoveRef(ctx context.Context, r *Repo, ref, old, id, via string) error {
 	g := a.Git(r)
 	u := RefUpdate{ref, old, id}
+	var found *leak
+	var err error
 	if via != "pr_merge" && via != "merge_queue_merge" && via != "import" {
 		if err := a.CheckUpdate(ctx, r, g, u, via); err != nil {
 			return err
 		}
-		if err := a.pushProtection(ctx, r, g, []RefUpdate{u}, nil); err != nil {
+		if found, err = a.pushProtection(ctx, r, g, []RefUpdate{u}, nil); err != nil {
 			return err
 		}
 	}
-	var err error
 	if u.Deleted() {
 		err = g.DeleteRef(ctx, ref, old)
 	} else {
@@ -300,6 +321,7 @@ func (a *Service) MoveRef(ctx context.Context, r *Repo, ref, old, id, via string
 		}
 		return err
 	}
+	a.recordLeak(ctx, r, found)
 	a.afterPush(ctx, r, []RefUpdate{u}, via)
 	return nil
 }

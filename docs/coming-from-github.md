@@ -103,6 +103,13 @@ Tokens look different: they start with `mgp_`, `mgf_`, `mgo_`, `mgu_`, `mgi_`,
 - **Object IDs can have 64 characters.** Repositories say which kind they have in
   `hash_algorithm`. Scripts that look for exactly 40 characters miss the longer
   ones.
+- **A push with credentials in it is let in with an option.** It is stopped at
+  first, as you know it. If they are harmless, `git push -o allow-secret` takes
+  the place of the link that GitHub gives you. The credentials are then listed
+  under Security, with the name of whoever let them in, and the administrators
+  of the repository hear of it. With a reason, as in
+  `-o allow-secret=used_in_tests` or `=false_positive`, the alert is closed at
+  once, and `=will_fix_later` leaves it open.
 - **CI is called Workflows** on the pages, and gists are snippets. The addresses
   and the API keep the old names.
 - `.forge/` is read before `.github/` for workflows, templates and code owners.

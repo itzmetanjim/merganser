@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/itzmetanjim/merganser/internal/git"
 )
@@ -148,15 +147,50 @@ func scanChanges(ctx context.Context, g *git.Repo, ids []string, found func(Secr
 	}
 }
 
-// pushProtection refuses a push that carries credentials. A push option lets
-// it through, which is recorded.
-func (a *Service) pushProtection(ctx context.Context, r *Repo, g *git.Repo, us []RefUpdate, options []string) error {
+// SecretPass lets credentials into a repository that refuses them. The reason
+// says why, in the words that GitHub's API has for it, and may be empty.
+type SecretPass struct{ Reason string }
+
+// passReasons are the reasons that a credential can come in for. All but the
+// last close the alert at once.
+var passReasons = []string{"used_in_tests", "false_positive", "will_fix_later"}
+
+// passFrom reads the push option that lets credentials through: allow-secret,
+// or allow-secret=used_in_tests.
+func passFrom(options []string) (*SecretPass, error) {
+	var out *SecretPass
+	for _, o := range options {
+		name, why, given := strings.Cut(strings.TrimSpace(o), "=")
+		if name != "allow-secret" && name != "allow-secrets" {
+			continue
+		}
+		why = strings.ReplaceAll(lower(why), "-", "_")
+		if given && !slices.Contains(passReasons, why) {
+			return nil, Bad(422, "allow-secret takes one of these reasons: %s.", strings.Join(passReasons, ", "))
+		}
+		if out == nil || why != "" {
+			out = &SecretPass{Reason: why}
+		}
+	}
+	return out, nil
+}
+
+// leak is what a push that goes through has in it.
+type leak struct {
+	Found  []foundSecret
+	Bypass bool // the push would have been refused
+	Reason string
+}
+
+// pushProtection refuses a push that carries credentials, unless somebody lets
+// them through. What it finds in a push that goes on is for recordLeak.
+func (a *Service) pushProtection(ctx context.Context, r *Repo, g *git.Repo, us []RefUpdate, pass *SecretPass) (*leak, error) {
 	if !a.ScanningOn(r) {
-		return nil
+		return nil, nil
 	}
 	ids := newIDs(us)
 	if len(ids) == 0 {
-		return nil
+		return nil, nil
 	}
 	var l []Secret
 	scanChanges(ctx, g, ids, func(s Secret) bool {
@@ -166,24 +200,39 @@ func (a *Service) pushProtection(ctx context.Context, r *Repo, g *git.Repo, us [
 		return len(l) < 200
 	})
 	if len(l) == 0 {
-		return nil
+		return nil, nil
 	}
-	allow := slices.ContainsFunc(options, func(o string) bool { return strings.HasPrefix(o, "allow-secret") })
-	if a.ProtectionOn(r) && !allow {
-		var b strings.Builder
-		b.WriteString("This push contains what looks like credentials:\n")
-		for i, s := range l {
-			if i == 10 {
-				fmt.Fprintf(&b, "  and %d more\n", len(l)-10)
-				break
-			}
-			fmt.Fprintf(&b, "  %s in %s:%d (commit %s)\n", s.Type.Name, s.Path, s.Line, s.Commit[:10])
+	if !a.ProtectionOn(r) {
+		return &leak{Found: alertData(a, l)}, nil
+	}
+	if pass != nil {
+		return &leak{Found: alertData(a, l), Bypass: true, Reason: pass.Reason}, nil
+	}
+	var b strings.Builder
+	b.WriteString("This push contains what looks like credentials:\n")
+	for i, s := range l {
+		if i == 10 {
+			fmt.Fprintf(&b, "  and %d more\n", len(l)-10)
+			break
 		}
-		b.WriteString("Remove them from the commits. If they are harmless, push again with: git push -o allow-secret")
-		return &Err{Status: 422, Message: b.String()}
+		fmt.Fprintf(&b, "  %s in %s:%d (commit %s)\n", s.Type.Name, s.Path, s.Line, s.Commit[:10])
 	}
-	// Recorded a little later, when the commits are really here.
-	return a.Later(ctx, "secret-alerts", "", map[string]any{"Repo": r.ID, "Found": alertData(a, l), "Bypass": allow, "User": From(ctx).ID()}, 5*time.Second)
+	b.WriteString("Remove them from the commits. If they are harmless, push again with: git push -o allow-secret\n")
+	b.WriteString("That lets them in and lists them under Security, with your name.")
+	return nil, &Err{Status: 422, Message: b.String()}
+}
+
+// recordLeak makes alerts out of the credentials that came in.
+func (a *Service) recordLeak(ctx context.Context, r *Repo, l *leak) {
+	if l == nil {
+		return
+	}
+	if err := a.Later(ctx, "secret-alerts", "", map[string]any{"Repo": r.ID, "Found": l.Found, "Bypass": l.Bypass, "Reason": l.Reason, "User": From(ctx).ID()}, 0); err != nil {
+		a.Log.Error("recording credentials", "repo", r.Full(), "error", err)
+	}
+	if l.Bypass {
+		a.Audit(ctx, 0, r.ID, "secret_scanning_push_protection.bypass", map[string]any{"number": len(l.Found), "reason": l.Reason})
+	}
 }
 
 func (a *Service) secretKey(s Secret) string { return a.mac("secret-alert", s.Type.ID+"\x00"+s.Value) }
