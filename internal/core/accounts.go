@@ -76,6 +76,17 @@ func (a *Service) UserByID(ctx context.Context, id int64) *User {
 
 // SaveUser writes an account.
 func (a *Service) SaveUser(ctx context.Context, u *User, cols ...string) error {
+	for _, x := range []fit{{"name", u.Name, 255}, {"bio", u.Bio, 1000}, {"pronouns", u.Pronouns, 40}, {"company", u.Company, 255}, {"location", u.Location, 255}, {"website", u.Website, 1000}} {
+		if !slices.Contains(cols, x.field) {
+			continue
+		}
+		if x.field == "website" {
+			x.field = "blog"
+		}
+		if err := fits("User", x); err != nil {
+			return err
+		}
+	}
 	u.UpdatedAt = db.Now()
 	if len(cols) > 0 {
 		cols = append(cols, "updated_at")
@@ -171,6 +182,9 @@ func (a *Service) CreateUser(ctx context.Context, n NewUser) (*User, error) {
 	n.Email = m.Address
 	if a.DB.Has(ctx, "SELECT 1 FROM emails WHERE lower_email=?", lower(n.Email)) {
 		return nil, Invalid("User", "email", "already_exists", "That email address is already in use.")
+	}
+	if err := fits("User", fit{"name", n.Name, 255}); err != nil {
+		return nil, err
 	}
 	hash := ""
 	if n.Password != "" {
@@ -336,7 +350,11 @@ func (a *Service) NewSession(ctx context.Context, u *User, agent, ip string) (st
 		agent = agent[:300]
 	}
 	s := &Session{Hash: HashToken(tok), UserID: u.ID, CSRF: RandToken(32), Agent: agent, IP: ip, SudoAt: db.Now(), CreatedAt: db.Now(), SeenAt: db.Now(), ExpiresAt: time.Now().Add(a.Cfg.SessionLife()).Unix()}
-	return tok, s, db.Insert(ctx, a.DB, s)
+	if err := db.Insert(ctx, a.DB, s); err != nil {
+		return "", nil, err
+	}
+	_, err := a.DB.Exec(ctx, "UPDATE users SET seen_at=? WHERE id=?", s.SeenAt, u.ID)
+	return tok, s, err
 }
 
 // SessionUser finds who a cookie belongs to.
@@ -564,6 +582,9 @@ func LooksLikeToken(s string) bool {
 // IssueToken stores a new credential and gives its secret, which can't be read
 // again.
 func (a *Service) IssueToken(ctx context.Context, t *Token) (string, error) {
+	if err := fits("Token", fit{"name", t.Name, 255}); err != nil {
+		return "", err
+	}
 	s := MakeToken(t.Kind)
 	t.Hash, t.LastEight, t.CreatedAt = HashToken(s), s[len(s)-8:], db.Now()
 	return s, db.Insert(ctx, a.DB, t)
@@ -627,6 +648,9 @@ func (a *Service) Block(ctx context.Context, by, target int64, on bool) error {
 	if !on {
 		_, err := a.DB.Exec(ctx, "DELETE FROM blocks WHERE user_id=? AND target_id=?", by, target)
 		return err
+	}
+	if by == target {
+		return Bad(422, "You can't block yourself.")
 	}
 	_, err := a.DB.Exec(ctx, "INSERT INTO blocks (user_id,target_id,created_at) VALUES (?,?,?) ON CONFLICT DO NOTHING", by, target, db.Now())
 	a.DB.Exec(ctx, "DELETE FROM follows WHERE (user_id=? AND target_id=?) OR (user_id=? AND target_id=?)", by, target, target, by)

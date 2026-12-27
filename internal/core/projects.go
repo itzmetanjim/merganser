@@ -87,6 +87,9 @@ func (a *Service) CreateProject(ctx context.Context, owner *User, title string) 
 	if title = strings.TrimSpace(title); title == "" {
 		return nil, Invalid("ProjectV2", "title", "missing_field", "A project needs a title.")
 	}
+	if err := fits("ProjectV2", fit{"title", title, 255}); err != nil {
+		return nil, err
+	}
 	p := &Project{OwnerID: owner.ID, Title: title, CreatorID: u.ID, CreatedAt: db.Now(), UpdatedAt: db.Now()}
 	return p, a.DB.Tx(ctx, func(ctx context.Context) error {
 		if p.Number, err = a.DB.Int(ctx, "SELECT COALESCE(MAX(number),0)+1 FROM projects WHERE owner_id=?", owner.ID); err != nil {
@@ -149,6 +152,12 @@ func (a *Service) SaveProject(ctx context.Context, p *Project) error {
 		return err
 	}
 	if err := a.NeedAddress(ctx); err != nil {
+		return err
+	}
+	if p.Title = strings.TrimSpace(p.Title); p.Title == "" {
+		return Invalid("ProjectV2", "title", "missing_field", "A project needs a title.")
+	}
+	if err := fits("ProjectV2", fit{"title", p.Title, 255}, fit{"description", p.Desc, 1000}, fit{"readme", p.Readme, maxBody}); err != nil {
 		return err
 	}
 	if p.UpdatedAt = db.Now(); p.Closed && p.ClosedAt == 0 {
@@ -275,6 +284,14 @@ func (a *Service) SaveProjectField(ctx context.Context, p *Project, f *ProjectFi
 	}
 	if f.Name = strings.TrimSpace(f.Name); f.Name == "" {
 		return Invalid("ProjectV2Field", "name", "missing_field", "A field needs a name.")
+	}
+	if err := fits("ProjectV2Field", fit{"name", f.Name, 100}); err != nil {
+		return err
+	}
+	for _, o := range f.Options.V {
+		if err := fits("ProjectV2Field", fit{"option", o.Name, 255}); err != nil {
+			return err
+		}
 	}
 	if !f.CustomField() {
 		return Invalid("ProjectV2Field", "data_type", "invalid", "data_type must be TEXT, NUMBER, DATE, SINGLE_SELECT or ITERATION")
@@ -532,6 +549,9 @@ func (a *Service) SaveProjectView(ctx context.Context, p *Project, v *ProjectVie
 	}
 	if v.Name = strings.TrimSpace(v.Name); v.Name == "" {
 		v.Name = strings.ToUpper(v.Layout[:1]) + v.Layout[1:]
+	}
+	if err := fits("ProjectV2View", fit{"name", v.Name, 100}); err != nil {
+		return err
 	}
 	v.UpdatedAt = db.Now()
 	if v.ID != 0 {

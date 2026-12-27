@@ -135,9 +135,7 @@ func (w *Web) repoSettings(p *Page) error {
 		d["L"] = s.Autolinks(p.Ctx, r.ID)
 		return p.Settings("repo", "settings/autolinks", "Autolinks", d)
 	case "security":
-		c := s.Cfg.Components
-		d["Features"] = []feature{{"secret_scanning", "Look for leaked credentials", "Every push is searched for passwords, tokens and keys.", s.ScanningOn(r), !c.SecretScanning}, {"push_protection", "Stop pushes with credentials", "The push is refused, with the line that has the credential. Whoever pushes can say that it is fine.", s.ProtectionOn(r), !c.SecretScanning},
-			{"dependency_alerts", "Warn of weak dependencies", p.weakHelp(), s.AlertsOn(r, "dependency"), !c.Dependencies}, {"private_reports", "Take private reports", "Anybody can tell you of a weakness without everybody reading it.", r.Settings.V.PrivateReports, !c.Advisories}}
+		d["Features"] = p.guards()
 		return p.Settings("repo", "settings/repo-security", "Security", d)
 	case "limits":
 		if u := r.Settings.V.InteractionUntil; u > 0 && u < db.Now() {
@@ -215,7 +213,10 @@ func (w *Web) repoSettingsSave(p *Page) error {
 		if err := s.SetArchived(p.Ctx, r, p.On("on")); err != nil {
 			return err
 		}
-		return p.Go(p.Path("/settings"))
+		if r.Archived {
+			return p.Go(p.Path("/settings"), "It is archived. Nobody can change it until you take it out again.")
+		}
+		return p.Go(p.Path("/settings"), "It isn't archived any more.")
 	case "format":
 		if p.F("confirm") != r.Name {
 			return core.Bad(422, "Type %s to confirm.", r.Name)
@@ -387,8 +388,38 @@ func (w *Web) repoSettingsSave(p *Page) error {
 			return err
 		}
 	case "security":
-		b := func(k string) *bool { x := p.On(k); return &x }
-		v.SecretScanning, v.PushProtection, v.DepAlerts, v.PrivateReports = b("secret_scanning"), b("push_protection"), b("dependency_alerts"), p.On("private_reports")
+		// One at a time from the overview, or all of them from the settings.
+		// What the server doesn't have stays as it was set.
+		one := p.F("on")
+		said := ""
+		for _, g := range p.guards() {
+			if g.Key == "" || g.Off || one != "" && one != g.Key {
+				continue
+			}
+			x := one != "" || p.On(g.Key)
+			switch g.Key {
+			case "secret_scanning":
+				v.SecretScanning = &x
+			case "push_protection":
+				if v.PushProtection = &x; one != "" {
+					v.SecretScanning = &x // it needs that
+				}
+			case "dependency_alerts":
+				v.DepAlerts = &x
+			case "private_reports":
+				v.PrivateReports = x
+			}
+			said = g.Name
+		}
+		if one != "" {
+			if said == "" {
+				return core.ErrNotFound
+			}
+			if err := s.SaveRepo(p.Ctx, r, "settings"); err != nil {
+				return err
+			}
+			return p.Go(p.Path("/security"), said+" is on.")
+		}
 		return saved("settings")
 	case "limits":
 		v.Interaction, v.InteractionUntil = p.F("limit"), 0
@@ -960,11 +991,11 @@ func (p *Page) EnvNames(e *core.Environment) string {
 	return strings.Join(out, ", ")
 }
 
-// weakHelp says where the names of packages go.
-func (p *Page) weakHelp() string {
+// lookupHelp says where the names of packages go.
+func (p *Page) lookupHelp() string {
 	u, err := url.Parse(p.S.Cfg.Dependencies.Database)
 	if err != nil || u.Host == "" {
-		return "Lock files are compared with known weaknesses. This server has no database for that at the moment."
+		return "Lock files and manifests are compared with known vulnerabilities. This server has no database for that at the moment."
 	}
-	return "Lock files are compared with known weaknesses. The names and versions of the packages go to " + u.Host + " for that."
+	return "Lock files and manifests are compared with known vulnerabilities. The names and versions of the packages go to " + u.Host + " for that, and nothing else does."
 }

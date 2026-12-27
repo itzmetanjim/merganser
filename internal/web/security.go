@@ -35,8 +35,31 @@ func (w *Web) securityData(p *Page, part, title string) M {
 func (w *Web) security(p *Page) error {
 	d := w.securityData(p, "", "Security")
 	d["Reports"] = p.Repo.Settings.V.PrivateReports
-	d["Protect"] = w.S.ProtectionOn(p.Repo)
+	if p.Can("write") {
+		d["Features"] = p.guards()
+	}
 	return p.Render("security/overview", d)
+}
+
+// guard is one of the things that keep a repository safe.
+type guard struct {
+	Key, Name, Text string // of the setting; what it does
+	Part, Icon      string // where the findings are
+	On, Off         bool   // Off: the server doesn't have it
+	Help, Ask       string // said beside the setting; asked before turning it on
+}
+
+// guards lists them, for the overview and for the settings.
+func (p *Page) guards() []guard {
+	s, r, c := p.S, p.Repo, p.S.Cfg.Components
+	l := []guard{
+		{Key: "dependency_alerts", Name: "Vulnerable dependencies", Text: "Alerts for packages with known vulnerabilities.", Part: "dependencies", Icon: "package", On: s.AlertsOn(r, "dependency"), Off: !c.Dependencies, Help: p.lookupHelp(), Ask: p.lookupHelp() + " Turn it on?"},
+		{Name: "Code scanning", Text: "Results that analysis tools send in.", Part: "code-scanning", Icon: "code", On: s.AlertsOn(r, "code"), Off: !c.CodeScanning},
+		{Key: "secret_scanning", Name: "Secret scanning", Text: "Alerts for passwords, tokens and keys that got into commits.", Part: "secret-scanning", Icon: "key", On: s.ScanningOn(r), Off: !c.SecretScanning, Help: "Every push is searched for passwords, tokens and keys."},
+		{Key: "push_protection", Name: "Push protection", Text: "Refuses pushes with passwords, tokens or keys in them.", Icon: "shield-check", On: s.ProtectionOn(r), Off: !c.SecretScanning, Help: "The push is refused, with the line that has the secret. Whoever pushes can say that it is fine. Needs secret scanning."},
+		{Key: "private_reports", Name: "Private vulnerability reporting", Text: "Lets anybody report a vulnerability without everybody reading it.", Icon: "megaphone", On: c.Advisories && r.Settings.V.PrivateReports, Off: !c.Advisories, Help: "Anybody can report a vulnerability to you without everybody reading it."},
+	}
+	return l
 }
 
 func (w *Web) securityPolicy(p *Page) error {
@@ -57,6 +80,9 @@ func (w *Web) alerts(p *Page) error {
 	if part == "dependabot" {
 		return p.Go(p.Path("/security/dependencies"))
 	}
+	if !w.S.AlertsOn(p.Repo, kind) && p.Can("write") {
+		return p.Go(p.Path("/security")) // which says how to turn it on
+	}
 	state := p.Q("state")
 	if state == "" {
 		state = "open"
@@ -74,7 +100,7 @@ func (w *Web) alerts(p *Page) error {
 			return !strings.Contains(strings.ToLower(x.Title+" "+x.Path+" "+x.Severity), s)
 		})
 	}
-	name := map[string]string{"dependency": "Weak dependencies", "code": "Findings in the code", "secret": "Leaked credentials"}[kind]
+	name := map[string]string{"dependency": "Vulnerable dependencies", "code": "Code scanning", "secret": "Secret scanning"}[kind]
 	d := w.securityData(p, part, name)
 	d["Kind"], d["State"] = kind, state
 	per := 25
@@ -191,7 +217,7 @@ func (w *Web) advisoryForm(p *Page) error {
 		if !p.Repo.Settings.V.PrivateReports {
 			return core.ErrNotFound
 		}
-		d["Title"], d["Report"] = "Report a weakness", true
+		d["Title"], d["Report"] = "Report a vulnerability", true
 	}
 	if len(x.Packages.V) == 0 {
 		x.Packages.V = []core.AdvPkg{{}}

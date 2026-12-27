@@ -124,6 +124,9 @@ func (w *Web) snippetSave(p *Page) error {
 		if n == "" {
 			n = "snippet" + itoa(int64(i+1)) + ".txt"
 		}
+		if kept[n] {
+			return core.Invalid("Gist", "files", "invalid", "Two files are called %s.", n)
+		}
 		kept[n] = true
 		fs = append(fs, core.SnippetFile{Name: n, Text: &t})
 	}
@@ -132,6 +135,9 @@ func (w *Web) snippetSave(p *Page) error {
 		s, err := w.S.Snippet(p.Ctx, id)
 		if err != nil {
 			return err
+		}
+		if len(fs) == 0 {
+			return core.Invalid("Gist", "files", "missing_field", "A snippet needs at least one file.")
 		}
 		for _, o := range olds {
 			if o != "" && !kept[o] {

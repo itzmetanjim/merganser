@@ -56,6 +56,9 @@ func (a *Service) CreateSnippet(ctx context.Context, desc string, public bool, f
 	if len(files) == 0 {
 		return nil, Invalid("Gist", "files", "missing_field", "A snippet needs at least one file.")
 	}
+	if err := fits("Gist", fit{"description", desc, 1000}); err != nil {
+		return nil, err
+	}
 	f, err := oid.ParseFormat(format, oid.Format(a.Cfg.Instance.ObjectFormat))
 	if err != nil {
 		return nil, Invalid("Gist", "hash_algorithm", "invalid", "hash_algorithm must be sha1 or sha256")
@@ -165,6 +168,9 @@ func (a *Service) EditSnippet(ctx context.Context, s *Snippet, desc *string, pub
 		}
 	}
 	if desc != nil {
+		if err := fits("Gist", fit{"description", *desc, 1000}); err != nil {
+			return err
+		}
 		s.Desc = *desc
 	}
 	if public != nil {

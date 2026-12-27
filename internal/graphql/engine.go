@@ -145,6 +145,9 @@ func Run(ctx context.Context, a *api.API, req Request) any {
 		}
 		return failed(&Error{Message: err.Error()})
 	}
+	if op.Operation == ast.Mutation {
+		ctx = context.WithoutCancel(ctx) // what was begun is finished
+	}
 	ctx, stop := context.WithTimeout(ctx, timeout)
 	defer stop()
 	e := &E{S: a.S, API: a, R: api.Render{S: a.S, Ctx: ctx}, ctx: ctx, vars: vars, users: map[int64]*core.User{}, repos: map[int64]*core.Repo{}, issues: map[int64]*core.Issue{}, pulls: map[int64]*core.Pull{}, memo: map[string]any{}}

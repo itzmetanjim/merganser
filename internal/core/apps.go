@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,6 +20,8 @@ import (
 
 	"github.com/itzmetanjim/merganser/internal/db"
 )
+
+var reLatin = regexp.MustCompile(`[^a-z0-9_]+`)
 
 // CreateApp registers an app for the viewer or one of their organisations.
 func (a *Service) CreateApp(ctx context.Context, owner *User, x *App) error {
@@ -33,7 +36,10 @@ func (a *Service) CreateApp(ctx context.Context, owner *User, x *App) error {
 	}
 	x.OwnerID, x.CreatedAt, x.UpdatedAt = owner.ID, db.Now(), db.Now()
 	x.ClientID = map[string]string{AppOAuth: "Ov", AppInstallable: "Iv"}[x.Kind] + RandToken(18)
-	first := Slug(x.Name)
+	first := strings.Trim(reLatin.ReplaceAllString(Slug(x.Name), "-"), "-") // its account is called so
+	if first == "" {
+		first = "app"
+	}
 	if first == "ci" || strings.HasPrefix(first, "ai-") {
 		first = "app-" + first // the server has accounts of its own with such names
 	}
@@ -54,8 +60,11 @@ func (a *Service) CreateApp(ctx context.Context, owner *User, x *App) error {
 }
 
 func (a *Service) checkApp(ctx context.Context, x *App) error {
-	if x.Name = strings.TrimSpace(x.Name); x.Name == "" || Slug(x.Name) == "" {
+	if x.Name = strings.TrimSpace(x.Name); x.Name == "" {
 		return Invalid("App", "name", "missing_field", "An app needs a name.")
+	}
+	if err := fits("App", fit{"name", x.Name, 100}, fit{"description", x.Desc, maxBody}); err != nil {
+		return err
 	}
 	if x.Kind == AppOAuth && len(x.Callbacks.V) == 0 {
 		return Invalid("App", "callback_urls", "missing_field", "An OAuth app needs a callback address.")

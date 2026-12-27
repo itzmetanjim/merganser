@@ -8,6 +8,9 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/itzmetanjim/merganser/internal/db"
 	"github.com/itzmetanjim/merganser/internal/git"
@@ -167,14 +170,18 @@ func (a *Service) AssetByID(ctx context.Context, r *Repo, id int64) (*Asset, err
 func CleanFileName(n string) string {
 	n = path.Base(strings.ReplaceAll(n, "\\", "/"))
 	var b strings.Builder
-	for _, c := range n {
-		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("._-+@", c) {
+	dot := true // nothing starts with one
+	for _, c := range norm.NFC.String(n) {
+		switch {
+		case unicode.In(c, unicode.L, unicode.N, unicode.M) || strings.ContainsRune("_-+@", c):
 			b.WriteRune(c)
-		} else {
+			dot = false
+		case !dot:
 			b.WriteByte('.')
+			dot = c != '.' // "app (1).zip" is app.1.zip, but a..b keeps both
 		}
 	}
-	return strings.TrimLeft(b.String(), ".")
+	return strings.TrimRight(b.String(), ".")
 }
 
 // AddAsset stores a file of a release.
@@ -236,7 +243,12 @@ func (a *Service) Notes(ctx context.Context, r *Repo, tag, target, prev string) 
 		}
 	}
 	if prev == "" {
-		if s, err := g.Line(ctx, "describe", "--tags", "--abbrev=0", "--exclude="+tag, head); err == nil {
+		// Another tag of the same commit says nothing about what is new.
+		before := head
+		if x, err := g.Line(ctx, "rev-parse", "--verify", "--quiet", head+"^"); err == nil {
+			before = x
+		}
+		if s, err := g.Line(ctx, "describe", "--tags", "--abbrev=0", "--exclude="+tag, before); err == nil {
 			prev = s
 		}
 	}

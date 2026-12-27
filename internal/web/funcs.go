@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"compress/gzip"
 	"crypto/sha256"
 	"embed"
@@ -229,6 +230,7 @@ var funcs = template.FuncMap{
 		}
 		return "#7d8a83"
 	},
+	"partname": func(s string) string { return cmp.Or(partNames[s], capital(strings.ReplaceAll(s, "_", " "))) },
 	"humanize": func(s string) string { return capital(strings.ReplaceAll(strings.ReplaceAll(s, "_", " "), "-", " ")) },
 	"host": func(s string) string {
 		if u, err := url.Parse(s); err == nil && u.Host != "" {
@@ -522,3 +524,6 @@ func (w *Web) emojiImage(p *Page) error {
 }
 
 func escHTML(s string) template.HTML { return template.HTML(html.EscapeString(s)) }
+
+// partNames are components whose key alone doesn't say it.
+var partNames = map[string]string{"ssh": "Git over SSH", "lfs": "Git LFS", "pulls": "Pull requests", "social": "Stars, follows and the feed", "orgs": "Organizations", "apps": "OAuth and installable apps", "oidc_login": "Sign in with another provider (OIDC)", "graphql": "GraphQL API", "ci": "Workflows", "pages": "Pages", "dependencies": "Dependencies and their alerts", "advisories": "Security advisories", "import": "Imports"}

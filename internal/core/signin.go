@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/mail"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -118,6 +119,18 @@ func (a *Service) hideCodes(ctx context.Context) error {
 	return nil
 }
 
+// Uninvite takes an invitation to an organisation by mail back.
+func (a *Service) Uninvite(ctx context.Context, org *User, id int64) error {
+	if err := a.NeedOrg(ctx, org, "admin", true); err != nil {
+		return err
+	}
+	n, err := a.DB.Exec(ctx, "DELETE FROM invites WHERE id=? AND org_id=? AND used_by=0", id, org.ID)
+	if err == nil && n == 0 {
+		return ErrNotFound
+	}
+	return err
+}
+
 // InviteUser makes an invitation, for the instance alone or for an
 // organisation as well.
 func (a *Service) InviteUser(ctx context.Context, email string, org *User, role string) (*Invite, error) {
@@ -128,6 +141,20 @@ func (a *Service) InviteUser(ctx context.Context, email string, org *User, role 
 		}
 	} else if !v.SiteAdmin() {
 		return nil, ErrForbidden
+	}
+	if email != "" {
+		m, err := mail.ParseAddress(email)
+		if err != nil || m.Address != email {
+			return nil, Invalid("Invitation", "email", "invalid", "%q isn't an email address.", email)
+		}
+		// A second invitation takes the place of the first.
+		id := int64(0)
+		if org != nil {
+			id = org.ID
+		}
+		if _, err := a.DB.Exec(ctx, "DELETE FROM invites WHERE LOWER(email)=? AND org_id=? AND used_by=0", lower(email), id); err != nil {
+			return nil, err
+		}
 	}
 	code := RandToken(24)
 	x := &Invite{Code: HashToken(code), Sealed: a.Seal(code), Email: email, Role: role, InviterID: v.ID(), CreatedAt: db.Now()}

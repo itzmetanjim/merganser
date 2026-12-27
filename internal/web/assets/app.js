@@ -107,6 +107,17 @@ document.addEventListener("keydown", e => {
   const d = document.activeElement?.closest("details.menu[open]") || $("details.menu[open]");
   if (d) { d.open = false; $("summary", d).focus(); }
 });
+// What scrolls cuts off whatever is in it, menus too, so those float above it.
+const place = d => {
+  const m = $(".pop", d), r = d.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
+  Object.assign(m.style, { position: "fixed", right: "auto", bottom: "auto", left: Math.max(8, Math.min(m.classList.contains("right") ? r.right - w : r.left, innerWidth - w - 8)) + "px", top: (r.bottom + h + 14 > innerHeight && r.top > h + 14 ? r.top - h - 6 : r.bottom + 6) + "px" });
+};
+document.addEventListener("toggle", e => {
+  const d = e.target;
+  if (!d.matches?.("details.menu") || !d.closest(".scroll-x, .board, .code-box, .prose table") || !$(".pop", d)) return;
+  if (d.open) place(d); else $(".pop", d).removeAttribute("style");
+}, true);
+addEventListener("scroll", () => $$("details.menu[open]").forEach(d => $(".pop[style]", d) && place(d)), { capture: true, passive: true });
 document.addEventListener("toggle", e => { if (e.target.matches?.("details.menu[open]")) $("[data-filter-input], input[type=text]", e.target)?.focus(); }, true);
 on("input", "[data-filter-input]", (e, t) => {
   const q = t.value.toLowerCase(), box = t.closest("[data-filter]");
@@ -114,6 +125,9 @@ on("input", "[data-filter-input]", (e, t) => {
     if (x.contains(t) || x.parentElement.closest("li, tr") && box.contains(x.parentElement.closest("li, tr"))) continue;
     x.hidden = !!q && !x.textContent.toLowerCase().includes(q);
   }
+  // A name that no branch has is most likely meant for a new one.
+  const fresh = $("form input[name=name]", box);
+  if (fresh && t.closest(".menu")) fresh.value = [...box.querySelectorAll("a[href]")].some(a => a.firstElementChild?.textContent === t.value.trim()) ? "" : t.value.trim();
 });
 on("click", "[data-close]", (e, t) => t.closest(t.dataset.close).remove());
 
@@ -191,6 +205,23 @@ on("click", "[data-mode]", async (e, t) => {
   $$("[data-mode]", c).forEach(x => x.setAttribute("aria-selected", x === t));
   a.hidden = show; v.hidden = !show; $(".tools", c).style.visibility = show ? "hidden" : "";
   if (show) await render(v, a.value); else a.focus();
+});
+// A field that has to be filled can't say so while it is hidden.
+document.addEventListener("invalid", e => {
+  const t = e.target;
+  for (let d = t.closest("details:not([open])"); d; d = d.parentElement.closest("details:not([open])")) d.open = true;
+  if (t.hidden) $("[data-mode=write]", t.closest("[data-composer]"))?.click();
+}, true);
+on("click", "[data-notes]", async (e, t) => {
+  const f = t.form, b = $("[data-composer] textarea", f), tag = f.elements.tag;
+  if (!tag.reportValidity()) return;
+  t.disabled = true;
+  try {
+    const v = await ask(location.pathname + "?" + new URLSearchParams({ notes: 1, tag: tag.value, target: f.elements.target.value }));
+    if (!f.elements.name.value) f.elements.name.value = v.name;
+    $("[data-mode=write]", f).click();
+    put(b, (b.value.trim() ? "\n\n" : "") + v.body, b.value.length, b.value.length);
+  } catch (x) { say(x.message); } finally { t.disabled = false; }
 });
 async function render(box, text, mode = "") {
   box.innerHTML = '<p class="muted">One moment…</p>';
@@ -432,12 +463,14 @@ on("change", "[data-scopes] [name=scope]", (e, t) => scopes(t.closest("[data-sco
 addEventListener("pageshow", () => $$("[data-scopes]").forEach(x => scopes(x)));
 
 // Lists of fields that can grow.
+on("click", "[data-peek]", (e, t) => { const i = $("input", t.parentNode), hid = i.type === "password"; i.type = hid ? "text" : "password"; t.setAttribute("aria-pressed", hid); t.title = hid ? "Hide it" : "Show it"; i.focus(); });
+on("click", "[data-list-drop]", (e, t) => { const x = t.closest(t.dataset.listDrop), n = x.nextElementSibling || x.previousElementSibling, old = $("[name=old]", x); if (old) t.form.append(old) /* says what to delete */; x.remove(); $("input, textarea", n)?.focus(); });
 on("click", "[data-list-add]", (e, t) => { const f = t.closest("form"), n = $("[data-list-item]", f).content.cloneNode(true); $("[data-list]", f).append(n); $("input, textarea", $("[data-list]", f).lastElementChild)?.focus(); });
 
 // Boards.
-let held = null;
-on("dragstart", "[data-card]", (e, c) => { held = c; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", c.dataset.card); c.style.opacity = .5; });
-on("dragend", "[data-card]", (e, c) => { c.style.opacity = ""; $$(".lane.over").forEach(l => l.classList.remove("over")); held = null; });
+let held = null, home = null;
+on("dragstart", "[data-card]", (e, c) => { held = c; home = [c.parentElement, c.nextElementSibling]; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", c.dataset.card); c.style.opacity = .5; });
+on("dragend", "[data-card]", (e, c) => { c.style.opacity = ""; $$(".lane.over").forEach(l => l.classList.remove("over")); if (home) home[0].insertBefore(c, home[1]) /* let go somewhere else */; held = home = null; });
 on("dragover", "[data-lane]", (e, l) => {
   if (!held) return;
   e.preventDefault(); $$(".lane.over").forEach(x => x !== l && x.classList.remove("over")); l.classList.add("over");
@@ -447,7 +480,7 @@ on("dragover", "[data-lane]", (e, l) => {
 on("drop", "[data-lane]", async (e, l) => {
   if (!held) return;
   e.preventDefault();
-  const c = held, prev = c.previousElementSibling;
+  const c = held, prev = c.previousElementSibling; home = null;
   $$("[data-lane]").forEach(x => { const n = $(".n", $("header", x)); if (n) n.textContent = $$("[data-card]", x).length; });
   try { await ask(l.closest("[data-board]").dataset.board, new URLSearchParams({ item: c.dataset.card, lane: l.dataset.lane, after: prev?.dataset.card || "", first: prev ? "" : 1 })); } catch (x) { say(x.message); setTimeout(() => location.reload(), 1500); }
 });

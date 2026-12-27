@@ -126,6 +126,9 @@ func (a *Service) CreateRepo(ctx context.Context, owner *User, n NewRepo) (*Repo
 	if r.Topics.V, err = CleanTopics(n.Topics); err != nil {
 		return nil, err
 	}
+	if err := aboutFits(r); err != nil {
+		return nil, err
+	}
 	g, err := git.Init(ctx, a.GitPath(r.Dir), f, n.Branch)
 	if err != nil {
 		return nil, err
@@ -153,10 +156,14 @@ func (a *Service) CreateRepo(ctx context.Context, owner *User, n NewRepo) (*Repo
 			if _, err := a.CommitFiles(ctx, r, FileCommit{Branch: r.Branch, Message: "Initial commit", Changes: ch}); err != nil {
 				return nil, err
 			}
-			r, _ = a.RepoByID(ctx, r.ID)
+			return a.RepoByID(ctx, r.ID)
 		}
 	}
 	return r, nil
+}
+
+func aboutFits(r *Repo) error {
+	return fits("Repository", fit{"description", r.Desc, 1000}, fit{"homepage", r.Homepage, 1000})
 }
 
 func (a *Service) insertRepo(ctx context.Context, r *Repo) error {
@@ -388,6 +395,11 @@ func CleanTopics(l []string) ([]string, error) {
 
 // SaveRepo writes changes of a repository.
 func (a *Service) SaveRepo(ctx context.Context, r *Repo, cols ...string) error {
+	if slices.Contains(cols, "description") {
+		if err := aboutFits(r); err != nil {
+			return err
+		}
+	}
 	r.UpdatedAt = db.Now()
 	if a.tasks["dependencies"] != nil && r.Settings.V.DepAlerts != nil && slices.Contains(cols, "settings") {
 		a.Later(ctx, "dependencies", fmt.Sprint(r.ID), r.ID, 0) // warnings may have been turned on

@@ -276,7 +276,13 @@ func (w *Web) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 			v.User, v.Session, p.User = u, s, u
 		}
 	}
-	p.Ctx = core.With(r.Context(), v)
+	ctx := r.Context()
+	if r.Method == "POST" {
+		// Whoever closes the page right after pressing a button still wants
+		// all of it done, and not half of it.
+		ctx = context.WithoutCancel(ctx)
+	}
+	p.Ctx = core.With(ctx, v)
 	h := rw.Header()
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
@@ -354,19 +360,32 @@ func (p *Page) N(name string) int64 { n, _ := strconv.ParseInt(p.vals[name], 10,
 // Q is a parameter of the address.
 func (p *Page) Q(name string) string { return strings.TrimSpace(p.R.URL.Query().Get(name)) }
 
-// F is a field of the form.
-func (p *Page) F(name string) string { return strings.TrimSpace(p.R.FormValue(name)) }
-
-// Text is a field of the form as it was typed.
-func (p *Page) Text(name string) string {
-	return strings.ReplaceAll(p.R.FormValue(name), "\r\n", "\n")
-}
-
-// Fs are all values of a field.
-func (p *Page) Fs(name string) []string {
-	p.R.FormValue(name)
+// raw are the values of a field. What was typed counts more than what the
+// address of the form says, which net/http puts first for forms with files.
+func (p *Page) raw(name string) []string {
+	p.R.FormValue(name) // reads the form
+	if l, ok := p.R.PostForm[name]; ok {
+		return l
+	}
 	return p.R.Form[name]
 }
+
+// Raw is a field of the form, just as it arrived.
+func (p *Page) Raw(name string) string {
+	if l := p.raw(name); len(l) > 0 {
+		return l[0]
+	}
+	return ""
+}
+
+// F is a field of the form.
+func (p *Page) F(name string) string { return strings.TrimSpace(p.Raw(name)) }
+
+// Text is a field of the form as it was typed.
+func (p *Page) Text(name string) string { return strings.ReplaceAll(p.Raw(name), "\r\n", "\n") }
+
+// Fs are all values of a field.
+func (p *Page) Fs(name string) []string { return p.raw(name) }
 
 // FN is a number in the form.
 func (p *Page) FN(name string) int64 { n, _ := strconv.ParseInt(p.F(name), 10, 64); return n }
@@ -393,6 +412,9 @@ func (p *Page) JSON(code int, v any) error {
 
 // Go sends the browser to another page, with a message for it.
 func (p *Page) Go(to string, msg ...string) error {
+	if len(msg) == 0 {
+		msg = p.said()
+	}
 	if len(msg) > 0 && msg[0] != "" {
 		p.flash("ok", msg[0])
 	}
@@ -401,6 +423,21 @@ func (p *Page) Go(to string, msg ...string) error {
 	}
 	http.Redirect(p.W, p.R, to, http.StatusSeeOther)
 	return nil
+}
+
+// said is what a page of settings answers when a change has no words of its
+// own, so that nobody has to guess whether it was kept.
+func (p *Page) said() []string {
+	if u := p.R.URL.Path; p.R.Method != "POST" || !strings.Contains(u, "/settings/") && !strings.HasPrefix(u, "/admin/") {
+		return nil
+	}
+	switch p.F("do") {
+	case "remove", "delete":
+		return []string{"Removed."}
+	case "add":
+		return []string{"Added."}
+	}
+	return []string{"Saved."}
 }
 
 // Back returns to where the form was.

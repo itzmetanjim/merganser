@@ -29,6 +29,7 @@ type FileCommit struct {
 	Committer *git.Person
 	Expect    map[string]string // path to the blob it must still have
 	Amend     bool
+	Real      bool // refuse when nothing would change
 }
 
 // CommitFiles writes files to a branch in one commit and gives its ID.
@@ -77,6 +78,11 @@ func (a *Service) CommitFiles(ctx context.Context, r *Repo, fc FileCommit) (stri
 	tree, err := g.WriteTree(ctx, parent, fc.Changes)
 	if err != nil {
 		return "", Bad(422, "%v", err)
+	}
+	if fc.Real && parent != "" {
+		if c, err := g.Commit(parent); err == nil && c.Tree == tree {
+			return "", Bad(422, "Nothing is different from what is there already.")
+		}
 	}
 	var parents []string
 	if parent != "" {
@@ -368,6 +374,7 @@ type WikiPage struct {
 	Title string
 	Path  string
 	Text  string
+	ID    string // of the text
 }
 
 var wikiExt = []string{".md", ".markdown", ".txt"}
@@ -429,7 +436,7 @@ func (a *Service) WikiPage(ctx context.Context, r *Repo, title, rev string) (*Wi
 			if err != nil {
 				return nil, err
 			}
-			return &WikiPage{WikiTitle(e.Path), e.Path, string(o.Data)}, nil
+			return &WikiPage{WikiTitle(e.Path), e.Path, string(o.Data), e.ID}, nil
 		}
 	}
 	return nil, ErrNotFound
@@ -473,7 +480,7 @@ func (a *Service) SaveWikiPage(ctx context.Context, r *Repo, old, title, text, m
 			return err
 		}
 		act = "edited"
-		if title == "" || lower(p.Title) != lower(title) {
+		if title == "" || lower(WikiFile(p.Title)) != lower(WikiFile(title)) {
 			ch = append(ch, git.Change{Path: p.Path, Delete: true})
 		} else {
 			file = p.Path
@@ -482,6 +489,14 @@ func (a *Service) SaveWikiPage(ctx context.Context, r *Repo, old, title, text, m
 	if title != "" {
 		if strings.Trim(title, " -.") == "" {
 			return Invalid("Wiki", "title", "missing_field", "A page needs a title.")
+		}
+		if err := fits("Wiki", fit{"title", title, 200}); err != nil {
+			return err
+		}
+		if len(ch) > 0 || old == "" {
+			if x, err := a.WikiPage(ctx, r, title, ""); err == nil {
+				return Invalid("Wiki", "title", "already_exists", "There already is a page called %s.", x.Title)
+			}
 		}
 		ch = append(ch, git.Change{Path: file, Data: []byte(text)})
 	}

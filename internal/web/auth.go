@@ -208,6 +208,9 @@ func (w *Web) verify(p *Page) error {
 	if p.User == nil {
 		return p.Go("/login", msg)
 	}
+	if mine && !e.Main {
+		return p.Go("/settings/emails", msg)
+	}
 	return p.Go("/", msg)
 }
 

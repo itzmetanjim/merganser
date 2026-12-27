@@ -253,7 +253,7 @@ func (w *Web) register() {
 	w.rget("/issues/{n}", w.issueView)
 	w.rpost("/issues/{n}/{act}", w.issueAct)
 	w.rget("/labels", w.labels)
-	w.rget("/labels/{name}", w.labelView)
+	w.rget("/labels/{name*}", w.labelView)
 	w.rpost("/labels", w.labelSave)
 	w.rget("/milestones", w.milestones)
 	w.InRepo("GET", "/milestones/new", core.Triage, w.milestoneForm)

@@ -123,7 +123,7 @@ func (w *Web) saveEdit(kind string) Handler {
 		if rv.Kind != "branch" {
 			return core.Bad(422, "Files can only be changed on a branch.")
 		}
-		fc := core.FileCommit{Branch: rv.Name, Expect: map[string]string{}}
+		fc := core.FileCommit{Branch: rv.Name, Expect: map[string]string{}, Real: true}
 		name := strings.Trim(path.Clean("/"+p.F("path")), "/")
 		word := ""
 		switch kind {
@@ -180,7 +180,7 @@ func (w *Web) saveEdit(kind string) Handler {
 			if name == "" {
 				return core.Invalid("Commit", "path", "missing", "The file needs a name.")
 			}
-			text := p.R.FormValue("text")
+			text := p.Raw("text")
 			if p.F("eol") != "crlf" {
 				text = strings.ReplaceAll(text, "\r\n", "\n")
 			}
@@ -192,6 +192,9 @@ func (w *Web) saveEdit(kind string) Handler {
 			if kind == "edit" {
 				word = "Change " + path.Base(name)
 				if name != rv.Path {
+					if _, err := w.S.Git(p.Repo).Entry(p.Ctx, rv.Commit, name); err == nil {
+						return core.Invalid("Commit", "path", "already_exists", "There already is a file called %s.", name)
+					}
 					if e, err := w.S.Git(p.Repo).Entry(p.Ctx, rv.Commit, rv.Path); err == nil {
 						c[0].Mode = e.Mode
 					}

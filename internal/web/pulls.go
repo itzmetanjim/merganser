@@ -212,6 +212,8 @@ func (w *Web) pullData(p *Page, x *core.Pull, tab string) (M, error) {
 		}
 	}
 	d["CheckCount"], d["CheckBad"], d["CheckWait"] = n, bad, wait
+	lines, _ := w.S.DB.Int(p.Ctx, "SELECT COUNT(*) FROM comments WHERE kind='review' AND subject_id=? AND pending=0", x.IssueID)
+	d["SaidCount"] = x.Issue.Comments + lines
 	if x.StackID != 0 {
 		l, err := w.S.StackPulls(p.Ctx, x.StackID)
 		if err != nil {

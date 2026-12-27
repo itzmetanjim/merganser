@@ -8,7 +8,7 @@
 {{- else if eq $k "GollumEvent"}}changed the wiki of
 {{- else if eq $k "CommitCommentEvent"}}commented on a commit in
 {{- else if eq $k "MemberEvent"}}added somebody to
-{{- else if eq $k "ReleaseEvent"}}released <a href="/{{$r}}/releases/tag/{{pathesc .Tag}}"><b>{{.Tag}}</b></a> of
+{{- else if eq $k "ReleaseEvent"}}released {{if .Gone}}<b>{{.Tag}}</b>{{else}}<a href="/{{$r}}/releases/tag/{{pathesc .Tag}}"><b>{{.Tag}}</b></a>{{end}} of
 {{- else if eq $k "IssueCommentEvent"}}commented in
 {{- else if eq $k "PullRequestReviewCommentEvent"}}commented on a line in
 {{- else if eq $k "PullRequestReviewEvent"}}reviewed a pull request in

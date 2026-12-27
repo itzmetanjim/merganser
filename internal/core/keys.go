@@ -119,6 +119,9 @@ func (a *Service) AddSSHKey(ctx context.Context, k *SSHKey) error {
 	if k.Title == "" {
 		k.Title = k.KeyType
 	}
+	if err := fits("PublicKey", fit{"title", k.Title, 255}); err != nil {
+		return err
+	}
 	uses := []string{k.Use}
 	if k.Use != "signing" {
 		uses = []string{"auth", "deploy"} // one key signs in as one thing

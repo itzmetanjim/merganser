@@ -209,10 +209,10 @@ func TestSafety(t *testing.T) {
 		p.Click("summary", "Turn it off")
 		const off = "form:has([value=off]) "
 		p.Fill(off+"[name=password]", "nope")
-		p.Click(off + "button")
+		p.Click(off + "button.danger")
 		p.says("isn't your current password")
 		p.Fill(off+"[name=password]", demo.Password)
-		p.Go(off + "button")
+		p.Go(off + "button.danger")
 		p.says("The second step is off")
 		p.clean("off again")
 	})

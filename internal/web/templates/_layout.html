@@ -52,7 +52,7 @@
 </div></details>
 <a class="tb" href="/notifications" aria-label="Notifications{{with .P.Unread}}, {{.}} unread{{end}}">{{icon "inbox"}}{{with .P.Unread}}<b class="dot">{{num .}}</b>{{end}}</a>
 <details class="menu"><summary class="tb me" aria-label="Your account">{{avatar .P.User 26}}</summary><div class="pop right wide">
-<div class="pop-head">{{avatar .P.User 34}}<div><b>{{.P.User.Display}}</b><small>{{.P.User.Login}}</small></div></div>
+<div class="pop-head">{{avatar .P.User 34}}<div><b>{{.P.User.Display}}</b>{{if .P.User.Name}}<small>{{.P.User.Login}}</small>{{end}}</div></div>
 <a href="/{{.P.User.Login}}">{{icon "user"}} Your profile</a>
 <a href="/{{.P.User.Login}}?tab=repositories">{{icon "book"}} Your repositories</a>
 <a href="/settings/organizations">{{icon "building"}} Your organizations</a>
@@ -110,7 +110,9 @@
 
 {{define "copy"}}<button type="button" class="bare copy" data-copy="{{.}}" aria-label="Copy" title="Copy">{{icon "copy"}}</button>{{end}}
 
-{{define "field"}}<label class="field"><span>{{.Label}}{{if .Need}} <i title="Needed">*</i>{{end}}</span><input name="{{.Name}}" type="{{or .Type "text"}}" value="{{or .Value ""}}"{{with .Hint}} placeholder="{{.}}"{{end}}{{if .Need}} required{{end}}{{with .Auto}} autocomplete="{{.}}"{{end}}{{with .Max}} maxlength="{{.}}"{{end}}{{with .Mode}} inputmode="{{.}}"{{end}}{{if .Focus}} autofocus{{end}}{{if .Off}} disabled{{end}}>{{with .Help}}<small>{{.}}</small>{{end}}</label>{{end}}
+{{define "field"}}<label class="field"><span>{{.Label}}{{if .Need}} <i title="Needed">*</i>{{end}}</span>{{if eq (or .Type "") "password"}}<span class="peek">{{end}}<input name="{{.Name}}" type="{{or .Type "text"}}" value="{{or .Value ""}}"{{with .Hint}} placeholder="{{.}}"{{end}}{{if .Need}} required{{end}}{{with .Auto}} autocomplete="{{.}}"{{end}}{{with .Max}} maxlength="{{.}}"{{end}}{{with .Mode}} inputmode="{{.}}"{{end}}{{if .Focus}} autofocus{{end}}{{if .Off}} disabled{{end}}>{{if eq (or .Type "") "password"}}{{template "peek"}}</span>{{end}}{{with .Help}}<small>{{.}}</small>{{end}}</label>{{end}}
+
+{{define "peek"}}<button type="button" class="bare" data-peek aria-label="Show it" title="Show it" aria-pressed="false">{{icon "eye"}}</button>{{end}}
 
 {{define "area"}}<label class="field"><span>{{.Label}}</span><textarea name="{{.Name}}" rows="{{or .Rows 4}}"{{with .Hint}} placeholder="{{.}}"{{end}}{{if .Mono}} class="mono"{{end}}{{if .Need}} required{{end}}>{{or .Value ""}}</textarea>{{with .Help}}<small>{{.}}</small>{{end}}</label>{{end}}
 

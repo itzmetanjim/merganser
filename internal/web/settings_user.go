@@ -9,6 +9,7 @@ import (
 	_ "image/gif" // formats that people upload as their picture
 	_ "image/jpeg"
 	"image/png"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -248,15 +249,16 @@ func (w *Web) userSettingsSave(p *Page) error {
 	switch p.V("part") {
 	case "profile":
 		u.Name, u.Bio, u.Pronouns, u.Company, u.Location, u.Website, u.EmailPublic = p.F("name"), p.F("bio"), p.F("pronouns"), p.F("company"), p.F("location"), p.F("website"), p.On("email_public")
-		if u.Website != "" && !strings.Contains(u.Website, "://") {
-			u.Website = "https://" + u.Website
+		var err error
+		if u.Website, err = webAddress(u.Website); err != nil {
+			return err
 		}
 		u.Prefs.V.Social = nil
 		for _, x := range p.Fs("social") {
-			if x = strings.TrimSpace(x); x != "" {
-				if !strings.Contains(x, "://") {
-					x = "https://" + x
-				}
+			if x, err = webAddress(x); err != nil {
+				return err
+			}
+			if x != "" {
 				u.Prefs.V.Social = append(u.Prefs.V.Social, x)
 			}
 		}
@@ -366,6 +368,7 @@ func (w *Web) userSettingsSave(p *Page) error {
 			if err := show(l); err != nil {
 				return err
 			}
+			return p.Back("You have new recovery codes. The old ones don't work any more.")
 		case "off":
 			if err := p.sure(); err != nil {
 				return err
@@ -385,6 +388,7 @@ func (w *Web) userSettingsSave(p *Page) error {
 		if err := s.RemovePasskey(p.Ctx, u, id); err != nil {
 			return err
 		}
+		return p.Back("Removed.")
 	case "outside":
 		if u.Password == "" {
 			return core.Bad(422, "Set a password first, or you couldn't get in any more.")
@@ -392,6 +396,7 @@ func (w *Web) userSettingsSave(p *Page) error {
 		if _, err := s.DB.Exec(p.Ctx, "DELETE FROM identities WHERE id=? AND user_id=?", id, u.ID); err != nil {
 			return err
 		}
+		return p.Back("Unlinked.")
 	case "sessions":
 		q, a := "DELETE FROM sessions WHERE user_id=? AND id=?", []any{u.ID, id}
 		if p.F("do") == "others" {
@@ -400,6 +405,7 @@ func (w *Web) userSettingsSave(p *Page) error {
 		if _, err := s.DB.Exec(p.Ctx, q, a...); err != nil {
 			return err
 		}
+		return p.Back("Signed out.")
 	case "keys":
 		switch p.F("do") {
 		case "remove":
@@ -414,6 +420,7 @@ func (w *Web) userSettingsSave(p *Page) error {
 			if _, err := s.DB.Exec(p.Ctx, "DELETE FROM gpg_keys WHERE id=? AND user_id=?", id, u.ID); err != nil {
 				return err
 			}
+			return p.Back("Removed.")
 		case "vigilant":
 			u.Prefs.V.VigilantMode = p.On("on")
 			if err := s.SaveUser(p.Ctx, u, "prefs"); err != nil {
@@ -460,9 +467,11 @@ func (w *Web) userSettingsSave(p *Page) error {
 		if err != nil {
 			return core.Bad(404, "Nobody here is called %s.", p.F("login"))
 		}
-		if err := s.Block(p.Ctx, u.ID, x.ID, p.F("on") != "0"); err != nil {
+		on := p.F("on") != "0"
+		if err := s.Block(p.Ctx, u.ID, x.ID, on); err != nil {
 			return err
 		}
+		return p.Back(blockedWords(x, on))
 	case "replies":
 		if p.F("do") == "delete" {
 			_, err := s.DB.Exec(p.Ctx, "DELETE FROM replies WHERE id=? AND user_id=?", id, u.ID)
@@ -490,6 +499,7 @@ func (w *Web) userSettingsSave(p *Page) error {
 		if n > 0 {
 			s.Audit(p.Ctx, 0, 0, "token.delete", map[string]any{"id": id})
 		}
+		return p.Back("Deleted the token. Whatever used it can't get in any more.")
 	case "applications":
 		if g := p.FN("grant"); g != 0 {
 			x, err := db.ByID[core.Grant](p.Ctx, s.DB, g)
@@ -500,11 +510,35 @@ func (w *Web) userSettingsSave(p *Page) error {
 			if _, err := s.DB.Exec(p.Ctx, "DELETE FROM grants WHERE id=?", g); err != nil {
 				return err
 			}
+			return p.Back("It has no access any more.")
 		}
 	default:
 		return core.ErrNotFound
 	}
 	return p.Back()
+}
+
+// webAddress completes an address of a website that somebody typed.
+func webAddress(s string) (string, error) {
+	if s = strings.TrimSpace(s); s == "" {
+		return "", nil
+	}
+	x := s
+	if !strings.Contains(x, "://") {
+		x = "https://" + x
+	}
+	u, err := url.Parse(x)
+	if err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Hostname() == "" || strings.ContainsAny(u.Host, " <>\"'") || !strings.Contains(u.Hostname(), ".") && !strings.Contains(u.Hostname(), ":") && u.Hostname() != "localhost" || len(x) > 1000 {
+		return "", core.Bad(422, "%q isn't the address of a website.", s)
+	}
+	return x, nil
+}
+
+func blockedWords(u *core.User, on bool) string {
+	if on {
+		return "Blocked " + u.Login + "."
+	}
+	return u.Login + " isn't blocked any more."
 }
 
 // sshKeyError says what can be done about a key that is known here already. It
@@ -624,7 +658,7 @@ func (w *Web) passkeyAdd(p *Page) error {
 var finePerms = [][3]string{{"metadata", "Basics", "See the repository"}, {"contents", "Contents", "Files, commits, branches and releases"}, {"issues", "Issues", "Issues, their comments, labels and milestones"}, {"pull_requests", "Pull requests", "Pull requests, reviews and merging"}, {"discussions", "Discussions", "Discussions and their comments"},
 	{"actions", "Workflows", "Runs, logs and artifacts"}, {"workflows", "Workflow files", "Change the files that define workflows"}, {"checks", "Checks", "Results of checks"}, {"statuses", "Statuses", "Commit statuses"}, {"deployments", "Deployments", "Deployments and their statuses"}, {"environments", "Environments", "Environments and their rules"},
 	{"secrets", "Secrets", "Names of secrets, and setting them"}, {"variables", "Variables", "Variables of workflows"}, {"pages", "Pages", "Published sites"}, {"packages", "Packages", "Published packages"}, {"repository_hooks", "Webhooks", "Webhooks of repositories"}, {"administration", "Administration", "Settings, collaborators and deletion"},
-	{"security_events", "Code findings", "Results of code analysis"}, {"secret_scanning_alerts", "Leaked credentials", "Findings of credentials"}, {"vulnerability_alerts", "Weak dependencies", "Findings in dependencies"}, {"repository_advisories", "Advisories", "Security advisories"},
+	{"security_events", "Code scanning", "Results of code analysis"}, {"secret_scanning_alerts", "Secret scanning", "Alerts for leaked secrets"}, {"vulnerability_alerts", "Vulnerable dependencies", "Alerts for dependencies"}, {"repository_advisories", "Advisories", "Security advisories"},
 	{"members", "Members", "Members and teams of organizations"}, {"organization_administration", "Organization settings", "Settings of organizations"}, {"organization_projects", "Projects", "Projects of organizations"}, {"organization_hooks", "Organization webhooks", "Webhooks of organizations"}}
 
 func (w *Web) tokenForm(p *Page) error {
@@ -816,7 +850,7 @@ func (w *Web) appSave(p *Page) error {
 		if err := show(v); err != nil {
 			return err
 		}
-		return p.Back()
+		return p.Back("Made a new secret. The old one doesn't work any more.")
 	case "key":
 		v, err := s.NewAppKey(p.Ctx, x)
 		if err != nil {
@@ -825,7 +859,7 @@ func (w *Web) appSave(p *Page) error {
 		if err := show(v); err != nil {
 			return err
 		}
-		return p.Back()
+		return p.Back("Made a new key. The old one doesn't work any more.")
 	case "delete":
 		if err := s.DeleteApp(p.Ctx, x); err != nil {
 			return err
@@ -877,7 +911,7 @@ func (w *Web) appSave(p *Page) error {
 		}
 	}
 	if fresh {
-		return p.Go(b + "/" + x.Slug)
+		return p.Go(b+"/"+x.Slug, "Made "+x.Name+".")
 	}
 	return p.Back("Saved.")
 }

@@ -540,7 +540,7 @@ func (v *osvVuln) title(d Dep) string {
 	s, _, _ := strings.Cut(strings.TrimSpace(v.Details), "\n")
 	s = clean(s, 160)
 	if s == "" {
-		s = "A known weakness in " + d.Name
+		s = "A known vulnerability in " + d.Name
 	}
 	return s
 }

@@ -274,7 +274,7 @@ func (w *Web) orgPage(p *Page, o *core.User, d M) error {
 		if err := w.repoTab(p, o, d, false); err != nil {
 			return err
 		}
-		if d["People"], err = w.S.Members(p.Ctx, o, "", false); err != nil {
+		if d["People"], err = w.S.Members(p.Ctx, o, "", p.User != nil && w.S.IsMember(p.Ctx, o.ID, p.User.ID)); err != nil {
 			return err
 		}
 	case "repositories":
@@ -348,6 +348,9 @@ func (w *Web) orgPeople(p *Page) error {
 			return err
 		}
 		d["Waiting"] = rows(wait)
+		if d["Mailed"], err = db.Many[core.Invite](p.Ctx, w.S.DB, "WHERE t.org_id=? AND t.used_by=0 AND t.email<>'' ORDER BY t.id", p.Org.ID); err != nil {
+			return err
+		}
 		d["Outside"], _ = db.Many[core.User](p.Ctx, w.S.DB, "WHERE t.id IN (SELECT c.user_id FROM collaborators c JOIN repos r ON r.id=c.repo_id WHERE r.owner_id=?) AND t.id NOT IN (SELECT user_id FROM org_members WHERE org_id=?) ORDER BY t.lower_login", p.Org.ID, p.Org.ID)
 	}
 	return p.Render("people/members", d)
@@ -355,8 +358,14 @@ func (w *Web) orgPeople(p *Page) error {
 
 func (w *Web) orgPeopleAct(p *Page) error {
 	o, s := p.Org, w.S
-	if p.V("act") == "invite" {
-		who := p.F("who")
+	switch p.V("act") {
+	case "uninvite":
+		if err := s.Uninvite(p.Ctx, o, p.FN("id")); err != nil {
+			return err
+		}
+		return p.Back("The invitation doesn't work any more.")
+	case "invite":
+		who := strings.TrimPrefix(p.F("who"), "@")
 		if strings.Contains(who, "@") {
 			if u := s.UserByEmail(p.Ctx, who); u != nil {
 				who = u.Login
@@ -367,7 +376,7 @@ func (w *Web) orgPeopleAct(p *Page) error {
 				return p.Back("Invited " + who + ".")
 			}
 		}
-		u, err := s.UserByLogin(p.Ctx, strings.TrimPrefix(who, "@"))
+		u, err := s.UserByLogin(p.Ctx, who)
 		if err != nil || u.Kind != core.KindUser {
 			return core.Bad(404, "Nobody here is called %s.", who)
 		}

@@ -1,4 +1,4 @@
-{{define "main"}}{{$x := .}}{{$p := .P}}{{$u := .U}}<div class="profile"><aside class="profile-card">{{avatar $u 240}}<h1>{{$u.Display}} <small class="muted">{{$u.Login}}{{with $u.Pronouns}} · {{.}}{{end}}</small></h1>
+{{define "main"}}{{$x := .}}{{$p := .P}}{{$u := .U}}<div class="profile"><aside class="profile-card">{{avatar $u 240}}<h1>{{$u.Display}}{{if or $u.Name $u.Pronouns}} <small class="muted">{{if $u.Name}}{{$u.Login}}{{if $u.Pronouns}} · {{end}}{{end}}{{$u.Pronouns}}</small>{{end}}</h1>
 {{if ne $u.Status "active"}}<p class="note warn">{{icon "alert"}} This account is {{$u.Status}}.</p>{{end}}
 {{with $u.Bio}}<p>{{$p.Line .}}</p>{{end}}
 {{if .Mine}}<a class="btn" href="/settings/profile">Edit your profile</a>{{else if $p.User}}{{if not ($p.Off "social")}}<form method="post" action="/users/{{$u.Login}}/follow"><button class="btn" name="on" value="{{if .Follows}}0{{else}}1{{end}}" style="width:100%">{{if .Follows}}Stop following{{else}}Follow{{end}}</button></form>{{end}}{{end}}
@@ -15,4 +15,4 @@
 {{else if .ProjectTab}}{{template "project-list" .}}
 {{else if .Body}}{{.Body}}
 {{else if eq .Tab "activity"}}<div class="feed">{{range .Feed}}{{template "feed-row" .}}{{end}}</div>{{if .More}}<p class="pager"><a href="{{$p.With "page" (add $p.Num 1)}}">Older</a></p>{{end}}
-{{else}}{{if .People}}<ul class="card rows">{{range .People}}<li>{{avatar . 38}}<div class="grow"><h3><a href="/{{.Login}}">{{.Display}}</a> <span class="muted">{{.Login}}</span></h3>{{with .Bio}}<p class="muted">{{title .}}</p>{{end}}</div></li>{{end}}</ul>{{template "pager" .Pager}}{{else}}{{template "blank" (dict "Icon" "users" "Title" "Nobody yet")}}{{end}}{{end}}</div></div>{{end}}
+{{else}}{{if .People}}<ul class="card rows">{{range .People}}<li>{{avatar . 38}}<div class="grow"><h3><a href="/{{.Login}}">{{.Display}}</a>{{if .Name}} <span class="muted">{{.Login}}</span>{{end}}</h3>{{with .Bio}}<p class="muted">{{title .}}</p>{{end}}</div></li>{{end}}</ul>{{template "pager" .Pager}}{{else}}{{template "blank" (dict "Icon" "users" "Title" "Nobody yet")}}{{end}}{{end}}</div></div>{{end}}

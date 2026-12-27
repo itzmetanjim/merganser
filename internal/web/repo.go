@@ -308,6 +308,9 @@ func (w *Web) tree(p *Page) error { return w.dir(p, p.V("rest")) }
 func (w *Web) dir(p *Page, rest string) error {
 	rv, err := p.rev(rest)
 	if err != nil {
+		if strings.Trim(rest, "/") == p.Repo.Branch && w.S.Git(p.Repo).IsEmpty(p.Ctx) {
+			return p.Go(p.Path("")) // which says how to put something there
+		}
 		return err
 	}
 	g := w.S.Git(p.Repo)
@@ -384,6 +387,16 @@ func (w *Web) fresh(p *Page, rv *Rev) []*core.Activity {
 		}
 		seen[b] = true
 		if a.Kind == "branch_deletion" || w.S.PullForBranch(p.Ctx, p.Repo.ID, b) != nil {
+			continue
+		}
+		// Only a branch with something that the main one hasn't is worth a
+		// pull request, and only once.
+		g := w.S.Git(p.Repo)
+		id, err := g.Branch(b)
+		if err != nil || w.S.DB.Has(p.Ctx, "SELECT 1 FROM pulls WHERE repo_id=? AND head_id=? AND merged_at>0", p.Repo.ID, id) {
+			continue
+		}
+		if ahead, _, err := g.AheadBehind(p.Ctx, "refs/heads/"+p.Repo.Branch, id); err != nil || ahead == 0 {
 			continue
 		}
 		if len(out) < 3 {
@@ -595,7 +608,9 @@ func (w *Web) blob(p *Page) error {
 		}
 	}
 	if d["Bin"] == false {
-		d["LineCount"] = strings.Count(strings.TrimSuffix(text, "\n"), "\n") + 1
+		if text != "" {
+			d["LineCount"] = strings.Count(strings.TrimSuffix(text, "\n"), "\n") + 1
+		}
 		d["Lang"], _ = core.FileType(rv.Path)
 		n := 0
 		for _, l := range strings.Split(text, "\n") {

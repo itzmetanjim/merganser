@@ -339,6 +339,9 @@ func (c *CI) event(ctx context.Context, e *core.Event) {
 		return
 	}
 	h, err := c.describe(ctx, e)
+	if err != nil && c.S.Git(r).IsEmpty(ctx) {
+		return // no commit, so no workflow either
+	}
 	if err != nil {
 		c.log().Error("workflow event", "event", e.Name, "repo", r.Full(), "error", err)
 	}

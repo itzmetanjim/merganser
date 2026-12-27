@@ -5,6 +5,9 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/itzmetanjim/merganser/internal/db"
 )
@@ -22,6 +25,9 @@ func (a *Service) CreateOrg(ctx context.Context, login, name, email string) (*Us
 		return nil, Forbid("Only administrators make organizations here.")
 	}
 	if err := a.CheckLogin(ctx, login); err != nil {
+		return nil, err
+	}
+	if err := fits("Organization", fit{"name", name, 255}); err != nil {
 		return nil, err
 	}
 	o := &User{Login: login, Lower: lower(login), Kind: KindOrg, Name: name, Email: email, Status: "active", CreatedAt: db.Now(), UpdatedAt: db.Now()}
@@ -229,10 +235,19 @@ func (a *Service) DeleteOrg(ctx context.Context, org *User) error {
 	})
 }
 
-var reSlug = regexp.MustCompile(`[^a-z0-9_]+`)
+var reSlug = regexp.MustCompile(`[^\pL\pN_]+`)
 
-// Slug turns a name into the form used in addresses.
-func Slug(s string) string { return strings.Trim(reSlug.ReplaceAllString(lower(s), "-"), "-") }
+// Slug makes a name fit for an address. Marks on Latin letters go; letters of
+// other scripts stay, since nothing would be left of some names.
+func Slug(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Mn, r) && r < 0x370 {
+			return -1
+		}
+		return r
+	}, norm.NFD.String(lower(s)))
+	return strings.Trim(reSlug.ReplaceAllString(norm.NFC.String(s), "-"), "-")
+}
 
 // CreateTeam makes a team.
 func (a *Service) CreateTeam(ctx context.Context, org *User, t *Team) error {
@@ -242,6 +257,9 @@ func (a *Service) CreateTeam(ctx context.Context, org *User, t *Team) error {
 	t.OrgID, t.Slug, t.CreatedAt, t.UpdatedAt = org.ID, Slug(t.Name), db.Now(), db.Now()
 	if t.Slug == "" {
 		return Invalid("Team", "name", "missing_field", "A team needs a name.")
+	}
+	if err := fits("Team", fit{"name", t.Name, 255}, fit{"description", t.Description, 1000}); err != nil {
+		return err
 	}
 	if t.Privacy != "closed" {
 		t.Privacy = "secret"
@@ -464,6 +482,15 @@ func (a *Service) SaveTeam(ctx context.Context, org *User, t *Team) error {
 		return err
 	}
 	slug := Slug(t.Name)
+	if was, err := db.ByID[Team](ctx, a.DB, t.ID); err == nil && was.Name == t.Name {
+		slug = was.Slug
+	}
+	if slug == "" {
+		return Invalid("Team", "name", "missing_field", "A team needs a name.")
+	}
+	if err := fits("Team", fit{"name", t.Name, 255}, fit{"description", t.Description, 1000}); err != nil {
+		return err
+	}
 	if slug != t.Slug && a.DB.Has(ctx, "SELECT 1 FROM teams WHERE org_id=? AND slug=? AND id<>?", org.ID, slug, t.ID) {
 		return Invalid("Team", "name", "already_exists", "Name must be unique for this org")
 	}

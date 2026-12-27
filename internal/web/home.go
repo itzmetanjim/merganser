@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -148,7 +149,9 @@ func (p *Page) feedRows(l []*core.FeedEvent) []*FeedRow {
 		case "ReleaseEvent":
 			x.Icon = "label"
 			if id := whole(v["release"]); id != 0 {
-				if r, err := p.S.Release(p.Ctx, x.R, id); err == nil {
+				x.Tag = str("tag")
+				r, err := p.S.Release(p.Ctx, x.R, id)
+				if x.Gone = err != nil; !x.Gone {
 					x.Tag = r.Tag
 				}
 			}
@@ -268,6 +271,24 @@ func (w *Web) search(p *Page) error {
 			kind = "issues"
 		}
 	}
+	if err := w.searchKind(p, d, q, kind); err != nil {
+		return err
+	}
+	// Somebody who only typed a word gets what there is, whatever it is.
+	if d["Type"] == "repositories" && p.Q("type") == "" && d["Bad"] == nil && fmt.Sprint(d["N"]) == "0" {
+		for _, k := range []string{"issues", "pullrequests", "users", "discussions", "code"} {
+			x := M{}
+			if w.searchKind(p, x, q, k) == nil && x["Bad"] == nil && fmt.Sprint(x["N"]) != "0" {
+				maps.Copy(d, x)
+				break
+			}
+		}
+	}
+	return p.Render("home/search", d)
+}
+
+// searchKind looks for one kind of thing and puts what it finds into d.
+func (w *Web) searchKind(p *Page, d M, q, kind string) error {
 	d["Type"] = kind
 	per := 20
 	bad := func(err error) error {
@@ -275,7 +296,7 @@ func (w *Web) search(p *Page) error {
 			return err
 		}
 		d["Bad"] = err.Error()
-		return p.Render("home/search", d)
+		return nil
 	}
 	switch kind {
 	case "repositories":
@@ -345,7 +366,7 @@ func (w *Web) search(p *Page) error {
 	default:
 		return core.ErrNotFound
 	}
-	return p.Render("home/search", d)
+	return nil
 }
 
 func (w *Web) notifications(p *Page) error {

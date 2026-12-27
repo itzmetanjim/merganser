@@ -130,6 +130,14 @@ func (w *Web) wikiSave(p *Page) error {
 	} else if title == "" {
 		return core.Invalid("Wiki", "title", "missing_field", "A page needs a title.")
 	}
+	if title != "" && p.F("text") == "" {
+		return core.Invalid("Wiki", "text", "missing_field", "A page needs some text.")
+	}
+	if b := p.F("blob"); b != "" && old != "" {
+		if x, err := w.S.WikiPage(p.Ctx, p.Repo, old, ""); err == nil && x.ID != b {
+			return core.Bad(409, "Somebody else changed this page while you were writing. Copy your text, load the page again and put it in there.")
+		}
+	}
 	if err := w.S.SaveWikiPage(p.Ctx, p.Repo, old, title, p.Text("text"), p.F("message")); err != nil {
 		return err
 	}

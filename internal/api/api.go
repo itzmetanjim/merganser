@@ -303,6 +303,10 @@ func (c *Ctx) docs() string { return c.S.Cfg.Instance.URL + "/help/api" }
 
 // ServeHTTP answers a request whose path has no /api/v3 in front any more.
 func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		// What was begun is finished, also when nobody waits for the answer.
+		r = r.WithContext(context.WithoutCancel(r.Context()))
+	}
 	c := &Ctx{API: a, W: w, R: r, Ctx: r.Context(), P: map[string]string{}}
 	h := w.Header()
 	id := strings.ToUpper(core.RandHex(8))

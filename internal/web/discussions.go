@@ -347,7 +347,14 @@ func (w *Web) categorySave(p *Page) error {
 		x.Emoji = "💬"
 	}
 	if x.ID == 0 {
-		x.Slug = core.Slug(x.Name)
+		first := core.Slug(x.Name)
+		if first == "" {
+			first = "category"
+		}
+		x.Slug = first
+		for n := 2; w.S.DB.Has(p.Ctx, "SELECT 1 FROM categories WHERE repo_id=? AND slug=?", p.Repo.ID, x.Slug); n++ {
+			x.Slug = first + "-" + itoa(int64(n))
+		}
 		err = db.Insert(p.Ctx, w.S.DB, x)
 	} else {
 		err = db.Save(p.Ctx, w.S.DB, x)

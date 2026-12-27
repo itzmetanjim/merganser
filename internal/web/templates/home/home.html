@@ -1,4 +1,4 @@
-{{define "main"}}{{$x := .}}{{$p := .P}}<div class="cols left"><aside class="side">
+{{define "main"}}{{$x := .}}{{$p := .P}}<h1 class="vh">Home</h1><div class="cols left"><aside class="side">
 <section><h2>Your repositories <a class="btn small" href="/new">{{icon "plus" "tiny"}} New</a></h2><div data-filter><input type="search" placeholder="Find one" aria-label="Find a repository" data-filter-input class="mb" style="margin-bottom:.5rem"><ul>{{range .Repos}}<li><a class="row nowrap" style="gap:.45rem;min-width:0" href="/{{.Full}}">{{avatar .Owner 18}}<span style="overflow-wrap:anywhere">{{if ne .OwnerID $p.User.ID}}{{.Owner.Login}}/{{end}}{{.Name}}</span></a>{{if .Private}}{{icon "lock" "tiny dull"}}{{end}}</li>{{else}}<li class="muted">None yet.</li>{{end}}</ul></div></section>
 </aside><div class="stack">
 {{range .Invites}}<p class="note">{{icon "mail"}} <span class="grow">{{template "user" .By}} invites you to <b>{{.Name}}</b> with {{.What}} access.</span><a class="btn small main" href="{{.Path}}">Answer</a></p>{{end}}

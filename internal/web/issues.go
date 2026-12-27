@@ -227,7 +227,7 @@ func (p *Page) Filter(q, key, val string) string {
 // Has reports whether a search has a part.
 func (p *Page) Has(q, key, val string) bool {
 	for _, x := range core.ParseQuery(q).Parts {
-		if x.Key == key && strings.EqualFold(strings.TrimPrefix(x.Value, "@"), val) {
+		if x.Key == key && strings.EqualFold(strings.TrimPrefix(x.Value, "@"), strings.TrimPrefix(val, "@")) {
 			return true
 		}
 	}
@@ -405,6 +405,9 @@ func (p *Page) talk(i *core.Issue, pull *core.Pull) ([]*Entry, error) {
 		return nil, err
 	}
 	for _, e := range evs {
+		if pull != nil && pull.Merged() && e.CommitID == pull.MergeID && e.Event != "merged" {
+			continue // the merge says it all
+		}
 		if x := p.event(i, e); x != nil {
 			if n := len(out); n > 0 && x.Labels != nil {
 				if l := out[n-1]; l.Labels != nil && l.By == x.By && x.At-l.At < 120 {

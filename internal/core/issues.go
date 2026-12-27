@@ -138,8 +138,8 @@ func (a *Service) CreateIssue(ctx context.Context, r *Repo, n NewIssue) (*Issue,
 	if n.Title == "" {
 		return nil, Invalid("Issue", "title", "missing_field", "An issue needs a title.")
 	}
-	if len(n.Title) > 1024 {
-		return nil, Invalid("Issue", "title", "too_long", "The title is too long.")
+	if err := fits("Issue", fit{"title", n.Title, 1024}, fit{"body", n.Body, maxBody}); err != nil {
+		return nil, err
 	}
 	i := &Issue{RepoID: r.ID, Title: n.Title, Body: n.Body, State: "open", RemoteURL: n.RemoteURL}
 	return i, a.insertIssue(ctx, r, i, n, nil)
@@ -260,6 +260,9 @@ func (a *Service) EditIssue(ctx context.Context, r *Repo, i *Issue, title, body 
 			if t == "" {
 				return Invalid("Issue", "title", "missing_field", "An issue needs a title.")
 			}
+			if err := fits("Issue", fit{"title", t, 1024}); err != nil {
+				return err
+			}
 			if t != i.Title {
 				changes["title"] = map[string]any{"from": i.Title}
 				a.addEvent(ctx, i, who, "renamed", "", map[string]any{"from": i.Title, "to": t})
@@ -267,6 +270,9 @@ func (a *Service) EditIssue(ctx context.Context, r *Repo, i *Issue, title, body 
 			}
 		}
 		if body != nil && *body != i.Body {
+			if err := fits("Issue", fit{"body", *body, maxBody}); err != nil {
+				return err
+			}
 			changes["body"] = map[string]any{"from": i.Body}
 			db.Insert(ctx, a.DB, &Edit{Kind: "issue", SubjectID: i.ID, EditorID: who.ID, Before: i.Body, CreatedAt: db.Now()})
 			i.Body, i.EditedAt = *body, db.Now()
@@ -462,8 +468,8 @@ func (a *Service) SaveLabel(ctx context.Context, r *Repo, l *Label) error {
 	if l.Color, ok = cleanColor(l.Color); !ok {
 		return Invalid("Label", "color", "invalid", "The color has to be six hex digits.")
 	}
-	if len(l.Desc) > 100 {
-		return Invalid("Label", "description", "too_long", "The description can have 100 characters.")
+	if err := fits("Label", fit{"name", l.Name, 100}, fit{"description", l.Desc, 100}); err != nil {
+		return err
 	}
 	l.Lower, l.RepoID = lower(l.Name), r.ID
 	if a.DB.Has(ctx, "SELECT 1 FROM labels WHERE repo_id=? AND lower_name=? AND id<>?", r.ID, l.Lower, l.ID) {
@@ -664,6 +670,9 @@ func (a *Service) SaveMilestone(ctx context.Context, r *Repo, m *Milestone) erro
 	}
 	if m.Title = strings.TrimSpace(m.Title); m.Title == "" {
 		return Invalid("Milestone", "title", "missing_field", "A milestone needs a title.")
+	}
+	if err := fits("Milestone", fit{"title", m.Title, 255}, fit{"description", m.Desc, maxBody}); err != nil {
+		return err
 	}
 	if a.DB.Has(ctx, "SELECT 1 FROM milestones WHERE repo_id=? AND LOWER(title)=? AND id<>?", r.ID, lower(m.Title), m.ID) {
 		return Invalid("Milestone", "title", "already_exists", "There is already a milestone with that title.")

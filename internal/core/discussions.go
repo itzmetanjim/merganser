@@ -66,6 +66,9 @@ func (a *Service) CreateDiscussion(ctx context.Context, r *Repo, n NewDiscussion
 	if n.Title = strings.TrimSpace(n.Title); n.Title == "" {
 		return nil, Invalid("Discussion", "title", "missing_field", "A discussion needs a title.")
 	}
+	if err := fits("Discussion", fit{"title", n.Title, 1024}, fit{"body", n.Body, maxBody}); err != nil {
+		return nil, err
+	}
 	if c.Format != "poll" {
 		n.Poll = nil
 	} else if n.Poll == nil || len(n.Poll.Options) < 2 || len(n.Poll.Options) > 8 {
@@ -162,8 +165,14 @@ func (a *Service) EditDiscussion(ctx context.Context, r *Repo, d *Discussion, ti
 	}
 	if title != nil && strings.TrimSpace(*title) != "" {
 		d.Title = strings.TrimSpace(*title)
+		if err := fits("Discussion", fit{"title", d.Title, 1024}); err != nil {
+			return err
+		}
 	}
 	if body != nil && *body != d.Body {
+		if err := fits("Discussion", fit{"body", *body, maxBody}); err != nil {
+			return err
+		}
 		db.Insert(ctx, a.DB, &Edit{Kind: "discussion", SubjectID: d.ID, EditorID: a.actor(ctx).ID, Before: d.Body, CreatedAt: db.Now()})
 		d.Body, d.EditedAt = *body, db.Now()
 	}

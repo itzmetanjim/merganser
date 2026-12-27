@@ -3,6 +3,8 @@ package web
 import (
 	"cmp"
 	"fmt"
+	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -489,6 +491,9 @@ func (w *Web) projectSettings(p *Page, x *core.Project) error {
 	return p.Render("projects/settings", M{"Title": "Settings of " + x.Title, "X": x, "Fields": fields, "Base": p.ProjectPath(x), "Links": links, "Archived": rows, "Colors": optionColors})
 }
 
+// reIssue is what names an issue rather than being the title of a draft.
+var reIssue = regexp.MustCompile(`^(?:[\w.-]+/[\w.-]+)?#\d+$`)
+
 func (w *Web) projectAct(p *Page, x *core.Project) error {
 	s, base := w.S, p.ProjectPath(x)
 	if err := s.NeedProject(p.Ctx, x, core.Read); err != nil {
@@ -505,11 +510,35 @@ func (w *Web) projectAct(p *Page, x *core.Project) error {
 	if err != nil {
 		return err
 	}
+	// Whoever works in one view stays there, and an open draft closes.
+	stay := func(msg ...string) error {
+		to := base
+		if u, err := url.Parse(p.referer()); err == nil && strings.HasPrefix(u.Path, base) && !strings.HasSuffix(u.Path, "/settings") {
+			q := u.Query()
+			q.Del("item")
+			if to = u.Path; len(q) > 0 {
+				to += "?" + q.Encode()
+			}
+		}
+		return p.Go(to, msg...)
+	}
 	switch p.V("act") {
 	case "add":
 		t := p.F("what")
 		var i *core.Issue
-		if strings.Contains(t, "#") || strings.HasPrefix(t, "http") {
+		if reIssue.MatchString(t) || strings.HasPrefix(t, s.Cfg.Instance.URL+"/") {
+			if t[0] == '#' {
+				// The number alone is enough when there is one repository.
+				l, _ := db.Vals[int64](p.Ctx, s.DB, "SELECT repo_id FROM project_repos WHERE project_id=?", x.ID)
+				var r *core.Repo
+				if len(l) == 1 {
+					r, _ = s.RepoByID(p.Ctx, l[0])
+				}
+				if r == nil {
+					return core.Bad(422, "Say which repository as well, as in owner/name%s.", t)
+				}
+				t = r.Full() + t
+			}
 			if i, err = p.findIssue(t); err != nil {
 				return err
 			}
@@ -560,6 +589,38 @@ func (w *Web) projectAct(p *Page, x *core.Project) error {
 		if err := s.MoveItem(p.Ctx, x, it, p.FN("after")); err != nil {
 			return err
 		}
+	case "card":
+		// The menu of a card does what dragging does, for a phone and the keyboard.
+		it, err := item()
+		if err != nil {
+			return err
+		}
+		do := p.F("do")
+		lane, ok := strings.CutPrefix(do, "to:")
+		switch {
+		case ok:
+			f := fieldOf(fields, p.FN("field"))
+			if f == nil {
+				return core.ErrNotFound
+			}
+			var v any = lane
+			if lane == "" {
+				v = nil
+			}
+			err = s.SetItem(p.Ctx, x, it, f, v)
+		case do == "archive":
+			if err = s.ArchiveItem(p.Ctx, x, it, true); err == nil {
+				return stay("Archived. You find it in the settings of the project.")
+			}
+		case do == "remove":
+			err = s.DeleteItem(p.Ctx, x, it)
+		default:
+			return core.ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		return stay()
 	case "draft":
 		it, err := item()
 		if err != nil {
@@ -574,11 +635,14 @@ func (w *Web) projectAct(p *Page, x *core.Project) error {
 		if t := p.F("title"); t != "" {
 			it.Title = t
 		}
+		if len(it.Title) > 1024 {
+			return core.Bad(422, "The title is too long.")
+		}
 		it.Body, it.UpdatedAt = p.Text("body"), db.Now()
 		if err := db.Save(p.Ctx, s.DB, it, "title", "body", "updated_at"); err != nil {
 			return err
 		}
-		return p.Go(base)
+		return stay()
 	case "issue":
 		it, err := item()
 		if err != nil {
@@ -606,8 +670,11 @@ func (w *Web) projectAct(p *Page, x *core.Project) error {
 		if err != nil {
 			return err
 		}
-		if p.V("act") != "restore" {
-			return p.Go(base)
+		switch p.V("act") {
+		case "archive":
+			return stay("Archived. You find it in the settings of the project.")
+		case "remove":
+			return stay()
 		}
 	case "view":
 		v := &core.ProjectView{Layout: p.F("layout"), Name: p.F("name")}

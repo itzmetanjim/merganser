@@ -26,6 +26,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/ssh"
 
@@ -254,6 +255,26 @@ func Forbid(format string, args ...any) error {
 func Invalid(resource, field, code, format string, args ...any) error {
 	return &Err{Status: 422, Message: "Validation Failed", Fields: []FieldErr{{resource, field, code, fmt.Sprintf(format, args...)}}}
 }
+
+// fit is a text of somebody's and how many characters it can have.
+type fit struct {
+	field, text string
+	most        int
+}
+
+// fits says no to texts that are far longer than anybody would read.
+func fits(resource string, l ...fit) error {
+	for _, x := range l {
+		if n := utf8.RuneCountInString(x.text); n > x.most {
+			return Invalid(resource, x.field, "too_long", "%s is too long (maximum is %d characters, this has %d)", x.field, x.most, n)
+		}
+	}
+	return nil
+}
+
+// maxBody is how many characters a comment or another long text can have. It
+// is more than others allow, so that everything can be brought over.
+const maxBody = 262144
 
 // Bad reports a request that makes no sense.
 func Bad(status int, format string, args ...any) error {

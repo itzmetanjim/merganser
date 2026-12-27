@@ -86,8 +86,9 @@ func (w *Web) orgSettingsSave(p *Page) error {
 	switch p.V("part") {
 	case "general":
 		o.Name, o.Bio, o.Website, o.Location, o.Email, o.EmailPublic = p.F("name"), p.F("bio"), p.F("website"), p.F("location"), p.F("email"), p.F("email") != ""
-		if o.Website != "" && !strings.Contains(o.Website, "://") {
-			o.Website = "https://" + o.Website
+		var err error
+		if o.Website, err = webAddress(o.Website); err != nil {
+			return err
 		}
 		if err := s.SaveUser(p.Ctx, o, "name", "bio", "website", "location", "email", "email_public"); err != nil {
 			return err
@@ -185,10 +186,11 @@ func (w *Web) orgSettingsSave(p *Page) error {
 		if err != nil {
 			return core.Bad(404, "Nobody here is called %s.", p.F("login"))
 		}
-		if err := s.Block(p.Ctx, o.ID, x.ID, p.F("on") != "0"); err != nil {
+		on := p.F("on") != "0"
+		if err := s.Block(p.Ctx, o.ID, x.ID, on); err != nil {
 			return err
 		}
-		return p.Back()
+		return p.Back(blockedWords(x, on))
 	default:
 		return core.ErrNotFound
 	}
@@ -386,7 +388,7 @@ func (w *Web) adminSave(p *Page) error {
 				return err
 			}
 			s.Audit(p.Ctx, 0, 0, "user.create", map[string]any{"login": u.Login})
-			return p.Back()
+			return p.Back("Made the account " + u.Login + ".")
 		}
 		u, err := db.ByID[core.User](p.Ctx, s.DB, id)
 		if err != nil {
@@ -415,25 +417,28 @@ func (w *Web) adminSave(p *Page) error {
 			return p.Go("/admin/"+map[bool]string{true: "organizations", false: "people"}[u.IsOrg()], u.Login+" is deleted.")
 		}
 		s.Audit(p.Ctx, 0, 0, "admin.user_"+p.F("do"), map[string]any{"login": u.Login})
+		done := ""
 		switch p.F("do") {
 		case "activate":
-			u.Status = "active"
+			u.Status, done = "active", u.Login+" can sign in."
 			err = s.SaveUser(p.Ctx, u, "status")
 		case "suspend":
-			u.Status = "suspended"
+			u.Status, done = "suspended", u.Login+" can't sign in any more."
 			if err = s.SaveUser(p.Ctx, u, "status"); err == nil {
 				_, err = s.DB.Exec(p.Ctx, "DELETE FROM sessions WHERE user_id=?", u.ID)
 			}
 		case "admin", "no-admin":
 			u.Admin = p.F("do") == "admin"
+			done = map[bool]string{true: u.Login + " can run this instance now.", false: u.Login + " doesn't run this instance any more."}[u.Admin]
 			err = s.SaveUser(p.Ctx, u, "admin")
 		case "reset":
 			var l string
 			if l, err = s.ResetLink(p.Ctx, u); err == nil {
 				err = show("Send " + u.Login + " this address, good for a day: " + l)
 			}
+			done = "There is an address for a new password."
 		case "no-second":
-			err = s.DisableTOTP(p.Ctx, u)
+			err, done = s.DisableTOTP(p.Ctx, u), "Two-factor authentication is off for "+u.Login+"."
 		case "confirm":
 			var e *core.Email
 			if e, err = s.ConfirmEmail(p.Ctx, u, ""); err == nil {
@@ -445,6 +450,7 @@ func (w *Web) adminSave(p *Page) error {
 		if err != nil {
 			return err
 		}
+		return p.Back(done)
 	case "repositories":
 		r, err := s.RepoByID(p.Ctx, id)
 		if err != nil {
@@ -470,9 +476,14 @@ func (w *Web) adminSave(p *Page) error {
 			}
 			return p.Back()
 		}
-		if _, err := s.InviteUser(p.Ctx, p.F("email"), nil, ""); err != nil {
+		mail := p.F("email")
+		if _, err := s.InviteUser(p.Ctx, mail, nil, ""); err != nil {
 			return err
 		}
+		if mail != "" && s.Cfg.Mail.Host != "" {
+			return p.Back("The invitation is on its way to " + mail + ".")
+		}
+		return p.Back("Made an invitation. Copy its address below and pass it on.")
 	case "work":
 		if p.F("do") == "drop" {
 			if err := s.Drop(p.Ctx, id); err != nil {
@@ -487,5 +498,4 @@ func (w *Web) adminSave(p *Page) error {
 	default:
 		return core.ErrNotFound
 	}
-	return p.Back()
 }

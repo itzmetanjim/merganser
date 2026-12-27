@@ -177,30 +177,42 @@ func (w *Web) releaseFile(p *Page) error {
 	return core.ErrNotFound
 }
 
+// editedRelease is the release that somebody changes. A draft has no tag of
+// its own yet, so its address also has its number.
+func (w *Web) editedRelease(p *Page) (*core.Release, error) {
+	if id := whole(p.Q("draft")); id != 0 {
+		return w.S.Release(p.Ctx, p.Repo, id)
+	}
+	return w.S.ReleaseByTag(p.Ctx, p.Repo, p.V("tag"))
+}
+
 func (w *Web) releaseForm(p *Page) error {
 	if err := w.releasesOn(p); err != nil {
 		return err
 	}
 	x := &core.Release{Tag: p.Q("tag"), Name: p.Q("title"), Body: p.Q("body"), Target: p.Repo.Branch, Prerelease: p.Q("prerelease") == "1"}
+	if t := p.Q("target"); t != "" {
+		x.Target = t
+	}
 	d := M{"Tab": "code", "Title": "New release"}
+	if p.On("notes") && p.wantsJSON() {
+		if x.Tag == "" {
+			return core.Bad(422, "Say first which tag the release is for.")
+		}
+		name, body, err := w.S.Notes(p.Ctx, p.Repo, x.Tag, x.Target, p.Q("since"))
+		if err != nil {
+			return err
+		}
+		return p.JSON(200, M{"name": name, "body": body})
+	}
 	if t := p.V("tag"); t != "" {
-		y, err := w.S.ReleaseByTag(p.Ctx, p.Repo, t)
+		y, err := w.editedRelease(p)
 		if err != nil {
 			return err
 		}
 		x = y
 		d["Title"] = "Edit " + orTag(x)
 		d["Assets"], _ = w.S.Assets(p.Ctx, x.ID)
-	}
-	if p.Q("notes") != "" && x.Tag != "" {
-		name, body, err := w.S.Notes(p.Ctx, p.Repo, x.Tag, x.Target, p.Q("since"))
-		if err != nil {
-			return err
-		}
-		if x.Name == "" {
-			x.Name = name
-		}
-		x.Body = body
 	}
 	g := w.S.Git(p.Repo)
 	d["Tags"], _ = g.Refs(p.Ctx, "-creatordate", 200, "refs/tags/")
@@ -216,7 +228,7 @@ func (w *Web) releaseSave(p *Page) error {
 	r := p.Repo
 	x := &core.Release{}
 	if t := p.V("tag"); t != "" {
-		y, err := w.S.ReleaseByTag(p.Ctx, r, t)
+		y, err := w.editedRelease(p)
 		if err != nil {
 			return err
 		}
