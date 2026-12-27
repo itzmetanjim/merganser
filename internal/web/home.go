@@ -412,6 +412,14 @@ func (w *Web) noteTarget(p *Page, r *core.Repo, x *core.Notification) (to, icon,
 		if v, err := w.S.Release(p.Ctx, r, x.SubjectID); err == nil {
 			return base + "/releases/tag/" + escPath(v.Tag), "label", "good"
 		}
+	case "RepositoryVulnerabilityAlert":
+		if v, err := db.ByID[core.Alert](p.Ctx, w.S.DB, x.SubjectID); err == nil {
+			to = base + "/security/" + core.AlertParts[v.Kind]
+			if x.CommentID <= 1 { // or else it is about that many
+				to += "/" + itoa(v.Number)
+			}
+			return to, "shield-alert", map[bool]string{true: "bad", false: "dull"}[v.State == "open"]
+		}
 	case "CheckSuite":
 		if v, err := db.ByID[core.CheckSuite](p.Ctx, w.S.DB, x.SubjectID); err == nil {
 			return fmt.Sprintf("%s/actions/runs/%d", base, v.RunID), "play", tone(or(v.Conclusion, v.Status))

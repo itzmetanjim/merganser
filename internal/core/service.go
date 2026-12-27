@@ -403,6 +403,7 @@ type Event struct {
 	Facts          [][2]string    // to show in mails
 	Quiet          bool           // record it, but bother nobody
 	NoCI           bool           // made by a CI job, so it must not start another
+	Alerts         int            // how many findings came together; Alert is the worst
 }
 
 // On adds a handler for events.

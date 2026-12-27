@@ -248,10 +248,8 @@ func (x *Supply) run(ctx context.Context, r *core.Repo, n *sarifRun, commit, ref
 		return err
 	}
 	if ref == "refs/heads/"+r.Branch {
-		for _, a := range found {
-			if _, err := x.S.FoundAlert(ctx, r, a); err != nil {
-				return err
-			}
+		if err := x.S.FoundAlerts(ctx, r, found); err != nil {
+			return err
 		}
 		return x.S.FixAlerts(ctx, r, "code", there, func(a *core.Alert) bool {
 			return strings.HasPrefix(a.Key, d.Name+"\x1f"+category+"\x1f")

@@ -53,6 +53,7 @@ type note struct {
 	subject int64
 	title   string
 	comment int64
+	many    bool   // about several things at once
 	text    string // what somebody wrote
 	did     string // what they did
 	mark    string // that in a word, with its tone
@@ -252,10 +253,20 @@ func (a *Service) notify(ctx context.Context, e *Event) {
 		if e.Alert.Severity != "" {
 			n.facts = append(n.facts, [2]string{"Severity", strings.ToUpper(e.Alert.Severity[:1]) + e.Alert.Severity[1:]})
 		}
-		if e.Alert.Path != "" {
+		if e.Alert.Path != "" && e.Alerts < 2 {
 			n.facts = append(n.facts, [2]string{"File", e.Alert.Path})
 		}
-		n.url = fmt.Sprintf("%s/security/%s/%d", base, e.Alert.Kind, e.Alert.Number)
+		n.url = fmt.Sprintf("%s/security/%s/%d", base, AlertParts[e.Alert.Kind], e.Alert.Number)
+		if e.Alerts > 1 {
+			// The number goes with it, so that the page can tell the list from one.
+			n.title = fmt.Sprintf("%d %s", e.Alerts, map[string]string{"dependency": "new vulnerable dependencies", "code": "new code scanning alerts", "secret": "new leaked secrets"}[e.Alert.Kind])
+			n.comment, n.many = int64(e.Alerts), true
+			n.text, _ = e.Extra["text"].(string)
+			if len(n.facts) > 0 {
+				n.facts = n.facts[:1]
+			}
+			n.url = fmt.Sprintf("%s/security/%s", base, AlertParts[e.Alert.Kind])
+		}
 		us, _ := a.Collaborators(ctx, r, "all")
 		for _, u := range us {
 			if a.UserRole(ctx, u, r) >= Admin {
@@ -346,7 +357,7 @@ func (a *Service) mailNote(ctx context.Context, r *Repo, u *User, e *Event, n *n
 		h = map[string]string{"Message-ID": root, "List-ID": h["List-ID"], "X-Forge-Reason": why, "Auto-Submitted": "auto-generated"}
 	}
 	l := &Letter{About: strings.TrimSpace(r.Full() + " " + n.ref), AboutURL: a.Cfg.Instance.URL + "/" + r.Full(), Title: n.title, Did: n.did, Mark: n.mark, Tone: n.tone, Body: strings.TrimSpace(n.text), Repo: r.ID, For: u.ID, Facts: n.facts, URL: n.url,
-		Button: map[string]string{"Issue": "View the issue", "PullRequest": "View the pull request", "Discussion": "View the discussion", "Release": "View the release", "RepositoryVulnerabilityAlert": "View the alert", "CheckSuite": "View the run"}[n.kind]}
+		Button: map[string]string{"Issue": "View the issue", "PullRequest": "View the pull request", "Discussion": "View the discussion", "Release": "View the release", "RepositoryVulnerabilityAlert": map[bool]string{false: "View the alert", true: "View the alerts"}[n.many], "CheckSuite": "View the run"}[n.kind]}
 	if n.head != "" {
 		l.Title = n.head
 	}

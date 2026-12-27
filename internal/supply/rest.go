@@ -238,7 +238,7 @@ func (x *Supply) Compare(ctx context.Context, r *core.Repo, base, head string) (
 		return strings.Compare(a.Path+"\x00"+a.Name+"\x00"+a.Kind, b.Path+"\x00"+b.Name+"\x00"+b.Kind)
 	})
 	if x.S.Cfg.Dependencies.Database != "" && x.S.AlertsOn(r, "dependency") && len(fresh) > 0 {
-		if bad, err := x.weak(ctx, fresh); err == nil {
+		if bad, _, err := x.weak(ctx, fresh); err == nil {
 			for i := range out {
 				if out[i].Kind != "added" {
 					continue

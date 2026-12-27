@@ -3,8 +3,10 @@ package server
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -87,6 +89,131 @@ func TestDependencies(t *testing.T) {
 	f.want("turning it on", f.call("", "PUT", "/api/v3/repos/ada/quiet/vulnerability-alerts", nil, auth...), 204)
 	f.x.S.Quiet(f.ctx)
 	f.want("private alerts", f.call("", "GET", "/api/v3/repos/ada/quiet/dependabot/alerts", nil, auth...), 200, `"summary":"Something bad"`)
+}
+
+// The database holds entries of all kinds. None of them may hide the others or
+// break a page.
+func TestOddWeaknesses(t *testing.T) {
+	t.Parallel()
+	full := strings.Repeat("long ", 30000)
+	odd := map[string]M{
+		"GHSA-0000-0000-0001": {"summary": "Usual", "details": "# Impact\nBad <script>alert(1)</script>", "aliases": []string{"CVE-2026-1", "CVE-2026-2", "PYSEC-9"}, "severity": []M{{"type": "CVSS_V4", "score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"}}, "database_specific": M{"severity": "HIGH", "cwe_ids": []string{"CWE-79"}}},
+		"PYSEC-2":             {"details": "", "database_specific": nil, "severity": nil, "affected": nil, "references": nil},
+		"PYSEC-3":             {"details": strings.Repeat("無", 200), "aliases": nil},
+		"PYSEC-4":             {"details": strings.Repeat("https://example.com/", 40)},
+		"PYSEC-5":             {"summary": full, "details": full + full},
+		"PYSEC-6":             {"details": "Nul \x00 byte", "database_specific": M{"severity": []any{1, 2}, "cwe_ids": "none"}},
+		"PYSEC-7":             {"summary": "Withdrawn", "withdrawn": "2026-01-01T00:00:00Z"},
+		"MAL-8":               {"summary": "Malicious code", "database_specific": M{"malicious-packages-origins": []M{{"source": "x"}}}, "severity": []M{{"type": "CVSS_V3", "score": "CVSS:3.1/nonsense"}, {"type": "Ubuntu", "score": "medium"}}},
+		"RUSTSEC-9":           {"summary": "No fix", "database_specific": "a word", "affected": []M{{"package": M{"ecosystem": "npm", "name": "left"}, "ranges": []M{{"type": "SEMVER", "events": []M{{"introduced": "0.0.0-0"}}}, {"type": "GIT", "repo": "x", "events": []M{{"introduced": "0"}}}, {"type": "ECOSYSTEM"}}, "versions": []string{"1.1.3"}}}},
+		"GO-10":               {"summary": "Odd numbers", "affected": []M{{"package": M{"ecosystem": "npm", "name": "left"}, "ranges": []M{{"type": "SEMVER", "events": []M{{"introduced": "99999999999999999999999.x"}, {"last_affected": "banana"}, {"limit": "*"}}}}}}},
+	}
+	broken := true // two can't be read at first
+	osv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if id, ok := strings.CutPrefix(r.URL.Path, "/v1/vulns/"); ok {
+			switch v := odd[id]; {
+			case id == "BAD-1" && broken:
+				w.Write([]byte(`{"id":7,"summary":["not","text"]}`))
+			case id == "BAD-2" && broken:
+				http.Error(w, "gone", 404)
+			case v != nil:
+				v["id"] = id
+				json.NewEncoder(w).Encode(v)
+			default:
+				json.NewEncoder(w).Encode(M{"id": id, "summary": "Weakness " + id, "details": "Something"})
+			}
+			return
+		}
+		var in struct {
+			Queries []struct{ Version string }
+		}
+		json.NewDecoder(r.Body).Decode(&in)
+		out := []M{}
+		for _, q := range in.Queries {
+			l := []M{}
+			if q.Version == "1.1.3" {
+				for id := range odd {
+					l = append(l, M{"id": id})
+				}
+				for i := range 40 {
+					l = append(l, M{"id": fmt.Sprint("PYSEC-1", i)})
+				}
+				l = append(l, M{"id": "BAD-1"}, M{"id": "BAD-2"})
+			}
+			out = append(out, M{"vulns": l})
+		}
+		json.NewEncoder(w).Encode(M{"results": out})
+	}))
+	defer osv.Close()
+	f, box := withMail(t, func(c *config.Config) { c.Dependencies.Database = osv.URL })
+	auth := []string{"Authorization", "token " + f.key(f.u)}
+	lock := `{"lockfileVersion":3,"packages":{"":{"dependencies":{"left":"^1"}},"node_modules/left":{"version":"1.1.3"}}}`
+	r := f.repo("app", "sha1", "package-lock.json", lock, "site/package-lock.json", lock, "requirements.txt", "left==1.1.3\n")
+	look := func() int64 {
+		t.Helper()
+		f.x.Supply.Look(f.ctx, r)
+		f.x.S.Quiet(f.ctx)
+		n, err := f.x.S.DB.Int(f.ctx, "SELECT COUNT(*) FROM alerts WHERE repo_id=?", r.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := look(); n != 3*(9+40) {
+		t.Fatal(n, "alerts")
+	}
+	p := f.enter("ada")
+	// Many at once are one message, and it leads to the list.
+	l := box.take()
+	if len(l) != 1 || !strings.Contains(l[0].Subject, "147 new vulnerable dependencies") || l[0].Letter == nil || !strings.HasSuffix(l[0].Letter.URL, "/ada/app/security/dependencies") {
+		t.Errorf("%d mails: %+v", len(l), l)
+	}
+	p.see("/notifications", "147 new vulnerable dependencies", `href="/ada/app/security/dependencies"`)
+	// All of the pages, each finding, and the same through the API.
+	seen := 0
+	for i := 1; ; i++ {
+		b := p.see(f.path("/ada/app/security/dependencies?page=%d", i))
+		seen += strings.Count(b, `<h3><a href="/ada/app/security/dependencies/`)
+		if !strings.Contains(b, `rel="next"`) {
+			break
+		}
+	}
+	if seen != 3*49 {
+		t.Error(seen, "alerts on the pages")
+	}
+	for i := 1; i <= 3*49; i++ {
+		b := p.see(f.path("/ada/app/security/dependencies/%d", i))
+		if strings.Contains(b, "<script>alert") {
+			t.Error("an advisory runs a script")
+		}
+	}
+	p.see("/ada/app/security", "147 open")
+	p.see("/ada/app/security/dependencies?q=malicious", "Malicious code")
+	f.want("the list", f.call("", "GET", "/api/v3/repos/ada/app/dependabot/alerts?per_page=100", nil, auth...), 200, `"severity":"high"`, "Malicious code")
+	f.want("one", f.call("", "GET", "/api/v3/repos/ada/app/dependabot/alerts/7", nil, auth...), 200, `"number":7`)
+	p.send("/ada/app/security/dependencies/7", "state", "dismissed", "reason", "tolerable_risk", "comment", "Later")
+	p.see("/ada/app/security/dependencies/7", "Later", "tolerable risk")
+	p.see("/ada/app/security/dependencies?state=closed", "/ada/app/security/dependencies/7\"")
+	p.send("/ada/app/security/dependencies/7", "state", "open")
+	p.see("/ada/app/security", "147 open")
+	// What couldn't be read comes later, and nothing is lost meanwhile.
+	broken = false
+	if n := look(); n != 3*(9+42) {
+		t.Error(n, "alerts in the end")
+	}
+	// A few are told one by one, and lead to the alert.
+	box.take()
+	if _, err := f.x.S.FoundAlert(context.Background(), r, &core.Alert{Kind: "secret", Key: "k", Title: "A key", Severity: "critical", Path: "a.txt"}); err != nil {
+		t.Fatal(err)
+	}
+	f.x.S.Quiet(f.ctx)
+	if l := box.take(); len(l) != 1 || !strings.HasSuffix(l[0].Letter.URL, "/ada/app/security/secret-scanning/1") {
+		t.Errorf("%d mails: %+v", len(l), l)
+	} else {
+		p.see(strings.TrimPrefix(l[0].Letter.URL, f.url), "A key")
+	}
+	p.see("/notifications", `href="/ada/app/security/secret-scanning/1"`)
+	p.see("/ada/app/security", "153 open")
 }
 
 func TestCodeScanning(t *testing.T) {

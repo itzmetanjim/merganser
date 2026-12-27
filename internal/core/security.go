@@ -3,6 +3,9 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -55,17 +58,21 @@ func (a *Service) Alert(ctx context.Context, r *Repo, kind string, number int64)
 	return x, notFound(err)
 }
 
-// addAlert records a finding, or opens it again when it came back.
-func (a *Service) addAlert(ctx context.Context, r *Repo, x *Alert, quiet bool) (*Alert, error) {
+// AlertParts are the last parts of the addresses that lists of findings have.
+var AlertParts = map[string]string{"dependency": "dependencies", "code": "code-scanning", "secret": "secret-scanning"}
+
+// addAlert records a finding, or opens it again when it came back. It tells
+// programs about new ones, and leaves telling people to the caller.
+func (a *Service) addAlert(ctx context.Context, r *Repo, x *Alert) (got *Alert, fresh bool, err error) {
 	old, err := db.One[Alert](ctx, a.DB, "WHERE t.kind=? AND t.repo_id=? AND t.key=?", x.Kind, r.ID, x.Key)
 	if err == nil {
 		old.Path, old.Line, old.CommitID, old.UpdatedAt, old.Data = x.Path, x.Line, x.CommitID, db.Now(), x.Data
 		if old.State == "fixed" {
 			old.State, old.FixedAt = "open", 0
 		}
-		return old, db.Save(ctx, a.DB, old)
+		return old, false, db.Save(ctx, a.DB, old)
 	}
-	return x, a.DB.Tx(ctx, func(ctx context.Context) error {
+	return x, true, a.DB.Tx(ctx, func(ctx context.Context) error {
 		n, err := a.DB.Int(ctx, "SELECT COALESCE(MAX(number),0)+1 FROM alerts WHERE kind=? AND repo_id=?", x.Kind, r.ID)
 		if err != nil {
 			return err
@@ -78,14 +85,66 @@ func (a *Service) addAlert(ctx context.Context, r *Repo, x *Alert, quiet bool) (
 			return err
 		}
 		name := map[string]string{"secret": "secret_scanning_alert", "code": "code_scanning_alert", "dependency": "dependabot_alert"}[x.Kind]
-		a.Emit(ctx, &Event{Name: name, Action: "created", Repo: r, Alert: x, Sender: a.actor(ctx), Quiet: quiet})
+		a.Emit(ctx, &Event{Name: name, Action: "created", Repo: r, Alert: x, Sender: a.actor(ctx), Quiet: true})
 		return nil
 	})
 }
 
 // FoundAlert records what a component found.
 func (a *Service) FoundAlert(ctx context.Context, r *Repo, x *Alert) (*Alert, error) {
-	return a.addAlert(ctx, r, x, false)
+	y, _, err := a.addAlert(ctx, r, x)
+	if err == nil && y == x {
+		a.tellAlerts(ctx, r, []*Alert{x})
+	}
+	return y, err
+}
+
+// FoundAlerts records what was found at one time. A few are told one by one,
+// and many in one message.
+func (a *Service) FoundAlerts(ctx context.Context, r *Repo, l []*Alert) error {
+	var fresh []*Alert
+	var err error
+	for _, x := range l {
+		_, is, e := a.addAlert(ctx, r, x)
+		if e != nil {
+			err = errors.Join(err, e) // the others count all the same
+		} else if is {
+			fresh = append(fresh, x)
+		}
+	}
+	a.tellAlerts(ctx, r, fresh)
+	return err
+}
+
+// reMark is what means something in Markdown.
+var reMark = regexp.MustCompile("[\\\\`*_\\[\\]<>#&|~]")
+
+func (a *Service) tellAlerts(ctx context.Context, r *Repo, l []*Alert) {
+	if len(l) > 3 {
+		rank := map[string]int{"critical": 0, "high": 1, "medium": 2}
+		at := func(x *Alert) int {
+			if n, ok := rank[x.Severity]; ok {
+				return n
+			}
+			return 3
+		}
+		slices.SortStableFunc(l, func(x, y *Alert) int { return at(x) - at(y) })
+		var b strings.Builder
+		for i, x := range l {
+			if i == 10 {
+				fmt.Fprintf(&b, "- and %d more\n", len(l)-i)
+				break
+			}
+			fmt.Fprintf(&b, "- %s%s\n", reMark.ReplaceAllString(x.Title, `\$0`), map[bool]string{true: " (" + x.Severity + ")"}[x.Severity != ""])
+		}
+		e := &Event{Name: "alerts", Action: "created", Repo: r, Alert: l[0], Alerts: len(l), Sender: a.actor(ctx), Extra: map[string]any{"text": b.String()}}
+		db.After(ctx, func() { a.notify(db.Detach(ctx), e) })
+		return
+	}
+	for _, x := range l {
+		e := &Event{Name: "alerts", Action: "created", Repo: r, Alert: x, Alerts: 1, Sender: a.actor(ctx)}
+		db.After(ctx, func() { a.notify(db.Detach(ctx), e) })
+	}
 }
 
 // FixAlerts closes the findings of a kind that aren't there any more. mine
@@ -125,17 +184,16 @@ func (a *Service) secretAlerts(ctx context.Context, t *Task) error {
 	}
 	ctx = As(ctx, a.UserByID(ctx, p.User))
 	g := a.Git(r)
+	var l []*Alert
 	for _, f := range p.Found {
 		if _, err := g.Commit(f.Commit); err != nil {
 			continue // the push was refused after all
 		}
 		i := slices.IndexFunc(SecretTypes, func(s SecretType) bool { return s.ID == f.Type })
 		x := &Alert{Kind: "secret", Key: f.Key, Title: SecretTypes[i].Name, Severity: "critical", Path: f.Path, Line: f.Line, CommitID: f.Commit, Data: Data{V: map[string]any{"type": f.Type, "secret": f.Value, "bypassed": p.Bypass, "bypassed_by": p.User}}}
-		if _, err := a.addAlert(ctx, r, x, false); err != nil {
-			return err
-		}
+		l = append(l, x)
 	}
-	return nil
+	return a.FoundAlerts(ctx, r, l)
 }
 
 // ResolveAlert closes or opens a finding.

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"sort"
 	"strings"
@@ -87,15 +88,12 @@ func (x *Supply) task(ctx context.Context, t *core.Task) error {
 		return err
 	}
 	found, err := x.check(ctx, r)
-	if err != nil {
-		return err
-	}
 	if found {
 		// The database learns of new weaknesses every day.
 		day := time.Now().Add(24 * time.Hour)
 		x.S.Later(ctx, "dependencies", fmt.Sprint(id, "/", day.Format("2006-01-02")), id, 24*time.Hour)
 	}
-	return nil
+	return err
 }
 
 // at reads what a commit asks for.
@@ -189,6 +187,7 @@ type osvVuln struct {
 	Details   string    `json:"details"`
 	Aliases   []string  `json:"aliases"`
 	Withdrawn string    `json:"withdrawn"`
+	err       error     // why it couldn't be read
 	Severity  []osvRate `json:"severity"`
 	Affected  []struct {
 		Package struct{ Ecosystem, Name string } `json:"package"`
@@ -198,13 +197,35 @@ type osvVuln struct {
 		} `json:"ranges"`
 	} `json:"affected"`
 	References []struct{ Type, URL string } `json:"references"`
-	Specific   struct {
-		Severity string   `json:"severity"`
-		CWEs     []string `json:"cwe_ids"`
-	} `json:"database_specific"`
+	Specific   osvMore                      `json:"database_specific"`
 }
 
 type osvRate struct{ Type, Score string }
+
+// osvMore is what one database says in its own way. Others put something else
+// under the same names, which mustn't spoil the rest.
+type osvMore struct {
+	Severity string
+	CWEs     []string
+}
+
+func (m *osvMore) UnmarshalJSON(b []byte) error {
+	var l map[string]json.RawMessage
+	if json.Unmarshal(b, &l) == nil {
+		_ = json.Unmarshal(l["severity"], &m.Severity)
+		_ = json.Unmarshal(l["cwe_ids"], &m.CWEs)
+	}
+	return nil
+}
+
+// clean makes a text fit to be stored, whatever was sent.
+func clean(s string, most int) string {
+	s = strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\x00", "")
+	if len(s) > most {
+		s = strings.ToValidUTF8(s[:most], "") + "…"
+	}
+	return s
+}
 
 func (x *Supply) ask(ctx context.Context, method, path string, in, out any) error {
 	var body io.Reader
@@ -232,8 +253,9 @@ func (x *Supply) ask(ctx context.Context, method, path string, in, out any) erro
 	return json.NewDecoder(io.LimitReader(r.Body, 64<<20)).Decode(out)
 }
 
-// weak looks up a list of packages, and gives the weaknesses of each.
-func (x *Supply) weak(ctx context.Context, deps []Dep) (map[Dep][]*osvVuln, error) {
+// weak looks up a list of packages, and gives the weaknesses of each, and those
+// that couldn't be read.
+func (x *Supply) weak(ctx context.Context, deps []Dep) (found map[Dep][]*osvVuln, odd []*osvVuln, err error) {
 	type query struct {
 		Package struct {
 			Name string `json:"name"`
@@ -270,7 +292,7 @@ func (x *Supply) weak(ctx context.Context, deps []Dep) (map[Dep][]*osvVuln, erro
 			}
 		}
 		if err := x.ask(ctx, "POST", "/v1/querybatch", M{"queries": qs[:n]}, &a); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		var more []query
 		var moreOf []Dep
@@ -298,10 +320,21 @@ func (x *Supply) weak(ctx context.Context, deps []Dep) (map[Dep][]*osvVuln, erro
 			v := known[id]
 			if v == nil {
 				v = &osvVuln{}
-				if err := x.ask(ctx, "GET", "/v1/vulns/"+id, nil, v); err != nil {
-					return nil, err
-				}
 				known[id] = v
+				if err := x.ask(ctx, "GET", "/v1/vulns/"+url.PathEscape(id), nil, v); err != nil {
+					if ctx.Err() != nil {
+						return nil, nil, err
+					}
+					// One that can't be read doesn't hide all the others.
+					v.ID, v.err = id, err
+				}
+				if v.ID == "" {
+					v.ID = id
+				}
+			}
+			if v.err != nil {
+				odd = append(odd, v)
+				continue
 			}
 			// Several databases describe the same weakness.
 			dup := v.Withdrawn != "" || same[v.ID]
@@ -316,7 +349,7 @@ func (x *Supply) weak(ctx context.Context, deps []Dep) (map[Dep][]*osvVuln, erro
 			}
 		}
 	}
-	return out, nil
+	return out, odd, nil
 }
 
 func rank(id string) int {
@@ -443,10 +476,11 @@ func (x *Supply) check(ctx context.Context, r *core.Repo) (bool, error) {
 	if len(all) == 0 {
 		return false, x.S.FixAlerts(ctx, r, "dependency", nil, func(*core.Alert) bool { return true })
 	}
-	bad, err := x.weak(ctx, all)
+	bad, odd, err := x.weak(ctx, all)
 	if err != nil {
 		return false, err
 	}
+	var found []*core.Alert
 	there := map[string]bool{}
 	head, _ := x.S.Git(r).Branch(r.Branch)
 	for _, m := range ms {
@@ -457,7 +491,7 @@ func (x *Supply) check(ctx context.Context, r *core.Repo) (bool, error) {
 				a := &core.Alert{Kind: "dependency", Key: m.Path + "\x1f" + d.Name + "\x1f" + v.ID, Title: v.title(d), Severity: v.rate(), Path: m.Path, CommitID: head, Ref: "refs/heads/" + r.Branch}
 				rang, fixed := v.span(d)
 				ids := []any{v.ID}
-				data := M{"ecosystem": d.Eco, "package": d.Name, "version": d.Version, "range": rang, "patched": fixed, "description": v.Details, "scope": map[bool]string{false: "runtime", true: "development"}[d.Dev]}
+				data := M{"ecosystem": d.Eco, "package": d.Name, "version": d.Version, "range": rang, "patched": fixed, "description": clean(v.Details, 64<<10), "scope": map[bool]string{false: "runtime", true: "development"}[d.Dev]}
 				for _, id := range append([]string{v.ID}, v.Aliases...) {
 					if strings.HasPrefix(id, "GHSA-") && data["ghsa"] == nil {
 						data["ghsa"] = id
@@ -482,23 +516,29 @@ func (x *Supply) check(ctx context.Context, r *core.Repo) (bool, error) {
 					continue
 				}
 				there[a.Key] = true
-				if _, err := x.S.FoundAlert(ctx, r, a); err != nil {
-					return true, err
-				}
+				found = append(found, a)
 			}
 		}
 	}
-	return true, x.S.FixAlerts(ctx, r, "dependency", there, func(*core.Alert) bool { return true })
+	if err := x.S.FoundAlerts(ctx, r, found); err != nil {
+		return true, err
+	}
+	// Those that couldn't be read stay as they were, and are asked for again.
+	err = x.S.FixAlerts(ctx, r, "dependency", there, func(a *core.Alert) bool {
+		return !slices.ContainsFunc(odd, func(v *osvVuln) bool { return strings.HasSuffix(a.Key, "\x1f"+v.ID) })
+	})
+	if err == nil && len(odd) > 0 {
+		err = fmt.Errorf("%d of the known weaknesses couldn't be read, such as %s: %w", len(odd), odd[0].ID, odd[0].err)
+	}
+	return true, err
 }
 
 func (v *osvVuln) title(d Dep) string {
-	if v.Summary != "" {
-		return v.Summary
+	if s := clean(strings.TrimSpace(v.Summary), 500); s != "" {
+		return s
 	}
 	s, _, _ := strings.Cut(strings.TrimSpace(v.Details), "\n")
-	if len(s) > 160 {
-		s = s[:strings.LastIndex(s[:160], " ")] + "…"
-	}
+	s = clean(s, 160)
 	if s == "" {
 		s = "A known weakness in " + d.Name
 	}
