@@ -2,7 +2,10 @@
 # docker compose exec merganser merganser user add NAME --admin
 services:
   merganser:
-    build: .
+    build:
+      context: .
+      args:
+        VERSION: ${MERGANSER_VERSION:-0.1.0}
     restart: unless-stopped
     ports:
       - "3000:3000"     # put a proxy with TLS in front of this

@@ -3,7 +3,10 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/ ./cmd/...
+# The version reports the commit that was built: pass VERSION, for example
+# --build-arg VERSION=$(git describe --always --dirty).
+ARG VERSION=0.1.0
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/itzmetanjim/merganser/internal/brand.Version=${VERSION}" -o /out/ ./cmd/...
 
 # Debian with git, curl and certificates in it.
 FROM buildpack-deps:stable-scm

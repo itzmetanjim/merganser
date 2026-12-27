@@ -8,8 +8,11 @@
 - Go 1.27 to build the two programs. They don't need it afterwards.
 
 ```sh
-go build -o /usr/local/bin/ ./cmd/...
+go build -ldflags "-X github.com/itzmetanjim/merganser/internal/brand.Version=$(git describe --always --dirty)" -o /usr/local/bin/ ./cmd/...
 ```
+
+The build stamps the version with the commit, so `merganser --version` says
+what is running.
 
 ## First start
 
