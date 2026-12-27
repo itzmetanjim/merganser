@@ -53,7 +53,11 @@ type note struct {
 	subject int64
 	title   string
 	comment int64
-	text    string // body of the mail
+	text    string // what somebody wrote
+	did     string // what they did
+	mark    string // that in a word, with its tone
+	tone    string
+	facts   [][2]string
 	url     string
 	ref     string // #12
 	who     map[int64]string
@@ -121,14 +125,14 @@ func (a *Service) notify(ctx context.Context, e *Event) {
 		switch e.Action {
 		case "opened":
 			call(i.Body)
-			n.text = i.Body
+			n.text, n.did = i.Body, "opened this "+map[bool]string{true: "pull request", false: "issue"}[i.IsPull]
 		case "assigned":
 			if e.User == nil {
 				return
 			}
 			n.add(e.User.ID, "assign", true)
 			a.Subscribe(ctx, e.User.ID, "issue", i.ID, "assign")
-			n.text, sub = "You were assigned.", ""
+			n.did, sub = "assigned this to you", ""
 		case "review_requested":
 			if e.User != nil {
 				n.add(e.User.ID, "review_requested", true)
@@ -139,44 +143,62 @@ func (a *Service) notify(ctx context.Context, e *Event) {
 					n.add(u.ID, "review_requested", true)
 				}
 			}
-			n.text, sub = "Your review was requested.", ""
+			n.did, sub = "asked for your review", ""
 		case "closed":
-			n.text = map[string]string{"": "Closed.", "completed": "Closed as completed.", "not_planned": "Closed as not planned.", "duplicate": "Closed as a duplicate."}[i.Reason]
+			n.did, n.mark, n.tone = "closed this", "Closed", "plum"
+			if s := map[string]string{"completed": " as completed", "not_planned": " as not planned", "duplicate": " as a duplicate"}[i.Reason]; s != "" {
+				n.did += s
+			}
+			if i.IsPull {
+				n.tone = "bad"
+			}
 			if e.Pull != nil && e.Pull.Merged() {
-				n.text = "Merged into " + e.Pull.BaseRef + "."
+				n.did, n.mark, n.tone = "merged this into "+e.Pull.BaseRef, "Merged", "plum"
 			}
 		case "reopened":
-			n.text = "Reopened."
+			n.did, n.mark, n.tone = "reopened this", "Open", "good"
 		default:
 			return
 		}
 	case e.Name == "issue_comment" && e.Action == "created":
 		issue(e.Issue)
-		n.comment, n.text = e.Comment.ID, e.Comment.Body
+		n.comment, n.text, n.did = e.Comment.ID, e.Comment.Body, "commented"
 		n.url += fmt.Sprintf("#comment-%d", e.Comment.ID)
 		call(e.Comment.Body)
 	case e.Name == "pull_request_review" && e.Action == "submitted":
 		issue(e.Issue)
-		if e.Review.State == "COMMENTED" && strings.TrimSpace(e.Review.Body) == "" {
-			// Its comments tell the story.
-			cs, _ := db.Many[Comment](ctx, a.DB, "WHERE t.review_id=? ORDER BY t.id", e.Review.ID)
-			for _, c := range cs {
-				n.text += "On " + c.Path + ":\n" + c.Body + "\n\n"
-				call(c.Body)
+		n.text, n.did = e.Review.Body, "reviewed this"
+		switch e.Review.State {
+		case "APPROVED":
+			n.did, n.mark, n.tone = "approved these changes", "Approved", "good"
+		case "CHANGES_REQUESTED":
+			n.did, n.mark, n.tone = "asked for changes", "Changes wanted", "bad"
+		}
+		call(e.Review.Body)
+		cs, _ := db.Many[Comment](ctx, a.DB, "WHERE t.review_id=? ORDER BY t.id", e.Review.ID)
+		for _, c := range cs {
+			if c.ReplyTo != 0 {
+				continue // an answer goes out by itself
 			}
-		} else {
-			n.text = map[string]string{"APPROVED": "Approved these changes.\n\n", "CHANGES_REQUESTED": "Requested changes.\n\n"}[e.Review.State] + e.Review.Body
-			call(e.Review.Body)
+			at := "`" + c.Path + "`"
+			if c.Line > 0 {
+				at += fmt.Sprintf(", line %d", c.Line)
+			}
+			n.text += "\n\n**On " + at + "**\n\n" + c.Body
+			call(c.Body)
+		}
+		if n.mark == "" && strings.TrimSpace(n.text) == "" {
+			return
 		}
 		n.url += fmt.Sprintf("#review-%d", e.Review.ID)
 	case e.Name == "pull_request_review_comment" && e.Action == "created" && e.Comment.ReplyTo != 0:
 		issue(e.Issue)
-		n.comment, n.text = e.Comment.ID, e.Comment.Body
+		n.comment, n.text, n.did = e.Comment.ID, e.Comment.Body, "answered"
 		n.url += fmt.Sprintf("#comment-%d", e.Comment.ID)
 		call(e.Comment.Body)
 	case e.Name == "release" && e.Action == "published":
 		x := e.Release
-		n.kind, n.subject, n.title, n.text = "Release", x.ID, x.Name, x.Body
+		n.kind, n.subject, n.title, n.text, n.did = "Release", x.ID, x.Name, x.Body, "published "+x.Tag
 		if n.title == "" {
 			n.title = x.Tag
 		}
@@ -189,15 +211,21 @@ func (a *Service) notify(ctx context.Context, e *Event) {
 	case (e.Name == "discussion" && e.Action == "created" || e.Name == "discussion_comment" && e.Action == "created") && e.Discussion != nil:
 		d := e.Discussion
 		n.kind, n.subject, n.title, n.text, sub, n.ref = "Discussion", d.ID, d.Title, d.Body, "discussion", fmt.Sprintf("#%d", d.Number)
-		n.url = fmt.Sprintf("%s/discussions/%d", base, d.Number)
+		n.url, n.did = fmt.Sprintf("%s/discussions/%d", base, d.Number), "started this discussion"
 		if e.Comment != nil {
-			n.text, n.comment = e.Comment.Body, e.Comment.ID
+			n.text, n.comment, n.did = e.Comment.Body, e.Comment.ID, "commented"
 			n.url += fmt.Sprintf("#comment-%d", e.Comment.ID)
 		}
 		call(n.text)
 	case e.Alert != nil && e.Action == "created":
 		n.kind, n.subject, n.title = "RepositoryVulnerabilityAlert", e.Alert.ID, e.Alert.Title
-		n.text = "A new security alert was opened."
+		n.mark, n.tone = "Security alert", "bad"
+		if e.Alert.Severity != "" {
+			n.facts = append(n.facts, [2]string{"Severity", strings.ToUpper(e.Alert.Severity[:1]) + e.Alert.Severity[1:]})
+		}
+		if e.Alert.Path != "" {
+			n.facts = append(n.facts, [2]string{"File", e.Alert.Path})
+		}
 		n.url = fmt.Sprintf("%s/security/%s/%d", base, e.Alert.Kind, e.Alert.Number)
 		us, _ := a.Collaborators(ctx, r, "all")
 		for _, u := range us {
@@ -211,7 +239,11 @@ func (a *Service) notify(ctx context.Context, e *Event) {
 		}
 		n.kind, n.subject = "CheckSuite", e.CheckSuite.ID
 		n.title = fmt.Sprintf("%v failed on %s", e.Extra["title"], e.CheckSuite.HeadBranch)
-		n.text = "The run ended with " + strings.ReplaceAll(e.CheckSuite.Conclusion, "_", " ") + "."
+		n.mark, n.tone = map[string]string{"failure": "Failed", "timed_out": "Took too long", "startup_failure": "Didn't start", "action_required": "Waits for you"}[e.CheckSuite.Conclusion], "bad"
+		if n.mark == "" {
+			n.mark = strings.ReplaceAll(e.CheckSuite.Conclusion, "_", " ")
+		}
+		n.facts = [][2]string{{"Branch", e.CheckSuite.HeadBranch}, {"Commit", e.CheckSuite.HeadID[:min(10, len(e.CheckSuite.HeadID))]}}
 		n.url = fmt.Sprintf("%s/workflows/runs/%d", base, e.CheckSuite.RunID)
 		n.add(e.Sender.ID, "ci_activity", true)
 	default:
@@ -281,10 +313,6 @@ func (a *Service) notify(ctx context.Context, e *Event) {
 }
 
 func (a *Service) mailNote(ctx context.Context, r *Repo, u *User, e *Event, n *note, why string) {
-	from := "Someone"
-	if e.Sender != nil {
-		from = e.Sender.Login
-	}
 	subject := fmt.Sprintf("[%s] %s", r.Full(), n.title)
 	if n.ref != "" {
 		subject += " (" + n.ref + ")"
@@ -294,8 +322,25 @@ func (a *Service) mailNote(ctx context.Context, r *Repo, u *User, e *Event, n *n
 	if e.Action == "opened" || e.Action == "published" || e.Name == "discussion" {
 		h = map[string]string{"Message-ID": root, "List-ID": h["List-ID"], "X-Forge-Reason": why, "Auto-Submitted": "auto-generated"}
 	}
-	a.SendMail(ctx, &Mail{To: u.Email, Subject: subject, Text: fmt.Sprintf("%s:\n\n%s\n\n--\n%s\nYou get this because of: %s. Change what you get at %s/settings/notifications\n", from, strings.TrimSpace(n.text), n.url, strings.ReplaceAll(why, "_", " "), a.Cfg.Instance.URL), Headers: h})
+	l := &Letter{About: strings.TrimSpace(r.Full() + " " + n.ref), AboutURL: a.Cfg.Instance.URL + "/" + r.Full(), Title: n.title, Did: n.did, Mark: n.mark, Tone: n.tone, Body: strings.TrimSpace(n.text), Repo: r.ID, For: u.ID, Facts: n.facts, URL: n.url,
+		Button: map[string]string{"Issue": "View the issue", "PullRequest": "View the pull request", "Discussion": "View the discussion", "Release": "View the release", "RepositoryVulnerabilityAlert": "View the alert", "CheckSuite": "View the run"}[n.kind]}
+	if n.did != "" {
+		if l.By = "Somebody"; e.Sender != nil {
+			l.By = e.Sender.Login
+		}
+	}
+	if l.Why = reasonText[why]; l.Why == "" {
+		l.Why = "of this: " + strings.ReplaceAll(why, "_", " ")
+	}
+	if why == "subscribed" {
+		l.Why = "you watch " + r.Full()
+	}
+	a.SendMail(ctx, &Mail{To: u.Email, Subject: subject, Letter: l, Headers: h})
 }
+
+// reasonText ends "You get this because".
+var reasonText = map[string]string{"mention": "you were mentioned", "team_mention": "a team of yours was mentioned", "assign": "this is assigned to you", "review_requested": "you were asked for a review", "security_alert": "you look after this repository",
+	"ci_activity": "you started this run", "author": "you started this", "comment": "you took part in this", "manual": "you follow this", "state_change": "you changed this"}
 
 // NoteFilter picks inbox entries.
 type NoteFilter struct {

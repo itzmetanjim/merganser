@@ -906,7 +906,10 @@ func (a *Service) SetCollaborator(ctx context.Context, r *Repo, u *User, l Level
 		return nil, err
 	}
 	a.Audit(ctx, 0, r.ID, "repo.add_member", map[string]any{"user": u.Login, "permission": l.String()})
-	a.SendMail(ctx, &Mail{To: u.Email, Subject: "You're invited to " + r.Full(), Text: fmt.Sprintf("%s invited you to work on %s.\n\nAccept or decline: %s/%s/invitations\n", From(ctx).User.Login, r.Full(), a.Cfg.Instance.URL, r.Full())})
+	a.SendLetter(ctx, u.Email, "You're invited to "+r.Full(), &Letter{Title: "Work on " + r.Full(), Hello: u.Display(),
+		Text:   []string{a.actor(ctx).Login + " invited you to work on " + r.Full() + "."},
+		Facts:  [][2]string{{"Access", strings.ToUpper(l.String()[:1]) + l.String()[1:]}},
+		Button: "Accept or decline", URL: a.Cfg.Instance.URL + "/" + r.Full() + "/invitations"})
 	return in, nil
 }
 

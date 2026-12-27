@@ -148,6 +148,12 @@ moves, and nothing changes on disk.
 Without `[mail] host` no mail goes out: notifications stay in the inbox on the
 web, and lost passwords are set with `merganser user reset-link NAME`.
 
+Each mail has a laid out part and a plain text with the same contents. The name,
+the `accent` colour and the `logo` of `[instance]` appear in it: the colour when
+it is written as `#rrggbb`, the logo when it is a PNG, JPEG or GIF file of up to
+200 KB, because programs for mail show no SVG. Mails load nothing from anywhere
+and don't tell whether they were read. Pictures in comments become links.
+
 ## Files
 
 Attachments, release files, packages, large files, logs and artifacts go to the

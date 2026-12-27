@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"mime"
@@ -25,6 +26,14 @@ type Mail struct {
 	Text    string
 	HTML    string
 	Headers map[string]string
+	Letter  *Letter    `json:",omitempty"` // laid out when the mail goes out
+	Files   []MailFile `json:"-"`
+}
+
+// MailFile is a picture that the HTML shows as cid:ID.
+type MailFile struct {
+	ID, Name, Type string
+	Data           []byte
 }
 
 // SendMail queues a message. Without a mail server it does nothing.
@@ -39,6 +48,15 @@ func (a *Service) mailTask(ctx context.Context, t *Task) error {
 	var m Mail
 	if err := json.Unmarshal([]byte(t.Payload), &m); err != nil {
 		return nil
+	}
+	if m.Letter != nil {
+		m.Text = m.Letter.plain(a.Cfg.Instance.Name, a.Cfg.Instance.URL)
+		if a.Dress != nil {
+			if err := a.Dress(ctx, &m); err != nil {
+				a.Log.Error("mail", "error", err) // the text goes out alone
+				m.HTML, m.Files = "", nil
+			}
+		}
 	}
 	return a.Mailer(ctx, &m)
 }
@@ -69,6 +87,9 @@ func (m *Mail) Bytes(from mail.Address, host string) []byte {
 	if m.Headers["Message-ID"] == "" {
 		head("Message-ID", "<"+RandHex(16)+"@"+host+">")
 	}
+	if m.Headers["Auto-Submitted"] == "" {
+		head("Auto-Submitted", "auto-generated")
+	}
 	for k, v := range m.Headers {
 		head(k, v)
 	}
@@ -83,8 +104,24 @@ func (m *Mail) Bytes(from mail.Address, host string) []byte {
 	head("Content-Type", "multipart/alternative; boundary="+w.Boundary())
 	b.WriteString("\r\n")
 	part(w, "text/plain", m.Text)
-	if m.HTML != "" {
+	switch {
+	case m.HTML != "" && len(m.Files) == 0:
 		part(w, "text/html", m.HTML)
+	case m.HTML != "":
+		var in bytes.Buffer
+		r := multipart.NewWriter(&in)
+		part(r, "text/html", m.HTML)
+		for _, f := range m.Files {
+			p, _ := r.CreatePart(textproto.MIMEHeader{"Content-Type": {f.Type + "; name=" + strconv.Quote(f.Name)}, "Content-Transfer-Encoding": {"base64"}, "Content-ID": {"<" + f.ID + ">"}, "Content-Disposition": {"inline; filename=" + strconv.Quote(f.Name)}})
+			for s := base64.StdEncoding.EncodeToString(f.Data); s != ""; {
+				n := min(len(s), 76)
+				p.Write([]byte(s[:n] + "\r\n"))
+				s = s[n:]
+			}
+		}
+		r.Close()
+		p, _ := w.CreatePart(textproto.MIMEHeader{"Content-Type": {`multipart/related; type="text/html"; boundary=` + r.Boundary()}})
+		p.Write(in.Bytes())
 	}
 	w.Close()
 	return b.Bytes()

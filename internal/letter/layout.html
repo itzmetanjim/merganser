@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<meta name="x-apple-disable-message-reformatting">
+<meta name="format-detection" content="telephone=no,date=no,address=no,email=no,url=no">
+<title>{{.Subject}}</title>
+{{.OldOutlook}}
+<style>
+:root{color-scheme:light dark;supported-color-schemes:light dark}
+a:hover{text-decoration:underline!important}
+@media (max-width:520px){
+.out{padding:0 0 28px!important}.card{border-radius:0!important;border-left:0!important;border-right:0!important}.top{border-radius:0!important}.pad{padding-left:20px!important;padding-right:20px!important}.go{width:100%!important}.go a{display:block!important}
+}
+</style>
+<style>
+@media (prefers-color-scheme:dark){
+.bg{background-color:#0f1513!important}.card{background-color:#161e1b!important;border-color:#2b3732!important}.top{background-color:#0a100e!important}
+.ink{color:#e6ece7!important}.dim{color:#8a9992!important}.line{border-color:#2b3732!important}.sunk{background-color:#1e2824!important}
+.link{color:{{.C.DarkLink}}!important}.btn{background-color:{{.C.DarkFill}}!important}.btn a{color:{{.C.OnDarkFill}}!important}
+.good{background-color:#17342a!important;color:#5fc386!important}.bad{background-color:#3f211a!important;color:#ee8a70!important}.plum{background-color:#352340!important;color:#cf96e0!important}
+}
+</style>
+<style>
+[data-ogsb] .bg{background-color:#0f1513!important}[data-ogsb] .card{background-color:#161e1b!important}[data-ogsb] .top{background-color:#0a100e!important}[data-ogsb] .sunk{background-color:#1e2824!important}
+[data-ogsc] .ink{color:#e6ece7!important}[data-ogsc] .dim{color:#8a9992!important}[data-ogsc] .link{color:{{.C.DarkLink}}!important}[data-ogsb] .btn{background-color:{{.C.DarkFill}}!important}[data-ogsc] .btn a{color:{{.C.OnDarkFill}}!important}
+</style>
+</head>
+<body class="bg" style="margin:0;padding:0;background-color:#f4f5f1;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%">
+<div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;font-size:1px;line-height:1px;color:#f4f5f1">{{.Preview}}{{.Blank}}</div>
+<table role="presentation" class="bg" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f4f5f1" style="background-color:#f4f5f1;border-collapse:collapse"><tr><td class="out" align="center" style="padding:28px 14px 36px">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;border-collapse:separate">
+<tr><td class="top pad" bgcolor="#12302a" style="background-color:#12302a;border-radius:10px 10px 0 0;padding:13px 32px"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+{{if .Logo}}<td width="30" style="width:30px;padding:0 11px 0 0;line-height:0"><img src="{{.Logo}}" width="30" height="30" alt="" style="display:block;width:30px;height:30px;border:0"></td>{{end}}
+<td style="font-family:{{.Sans}};font-size:16px;line-height:30px;font-weight:700;letter-spacing:-.2px"><a href="{{.Home}}" style="color:#eef4ef;text-decoration:none">{{.Name}}</a></td></tr></table></td></tr>
+<tr><td class="card pad ink" bgcolor="#ffffff" style="background-color:#ffffff;border:1px solid #d8ddd5;border-top:0;border-radius:0 0 10px 10px;padding:28px 32px 26px;font-family:{{.Sans}};font-size:15px;line-height:1.6;color:#16211d">
+{{with .L.About}}<p class="dim" style="margin:0 0 5px;font-size:13px;line-height:1.5;color:#64726b"><a class="dim" href="{{$.L.AboutURL}}" style="color:#64726b;text-decoration:none">{{.}}</a></p>{{end}}
+<h1 class="ink" style="margin:0 0 {{if .L.About}}14px{{else}}16px{{end}};font-family:{{.Sans}};font-size:{{if .L.About}}20px{{else}}23px{{end}};line-height:1.3;font-weight:700;letter-spacing:-.3px;color:#16211d;overflow-wrap:anywhere;word-break:break-word">{{.L.Title}}{{if and .L.Mark (not .L.By)}} {{template "mark" .}}{{end}}</h1>
+{{if .L.By}}<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 {{if .Body}}16px{{else}}4px{{end}}"><tr><td width="28" align="center" valign="middle" bgcolor="{{.Face}}" style="width:28px;height:28px;background-color:{{.Face}};border-radius:14px;font-family:{{.Sans}};font-size:13px;line-height:28px;font-weight:700;color:#ffffff">{{.Initial}}</td><td class="ink" style="padding:0 0 0 10px;font-family:{{.Sans}};font-size:15px;line-height:1.45;color:#16211d"><b>{{.L.By}}</b> {{.L.Did}}{{if .L.Mark}}&nbsp; {{template "mark" .}}{{end}}</td></tr></table>{{end}}
+{{with .L.Hello}}<p class="ink" style="margin:0 0 14px;color:#16211d">Hello {{.}},</p>{{end}}
+{{range .L.Text}}<p class="ink" style="margin:0 0 14px;color:#16211d;overflow-wrap:anywhere;word-break:break-word">{{.}}</p>{{end}}
+{{if .Body}}<div class="ink" style="color:#16211d;overflow-wrap:anywhere;word-break:break-word">{{.Body}}</div>{{end}}
+{{if .L.Facts}}<table role="presentation" class="sunk" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f1f3ee" style="width:100%;margin:4px 0 6px;background-color:#f1f3ee;border-radius:8px">{{range $n, $f := .L.Facts}}<tr><td class="dim" width="86" valign="top" style="width:86px;padding:{{if $n}}2px{{else}}11px{{end}} 10px {{if last $n $.L.Facts}}11px{{else}}2px{{end}} 14px;font-family:{{$.Sans}};font-size:13px;line-height:1.55;color:#64726b">{{index $f 0}}</td><td class="ink" valign="top" style="padding:{{if $n}}2px{{else}}11px{{end}} 14px {{if last $n $.L.Facts}}11px{{else}}2px{{end}} 0;font-family:{{$.Sans}};font-size:14px;line-height:1.5;color:#16211d;overflow-wrap:anywhere;word-break:break-word">{{index $f 1}}</td></tr>{{end}}</table>{{end}}
+<table role="presentation" class="go" cellpadding="0" cellspacing="0" border="0" style="margin:20px 0 0;border-collapse:separate"><tr><td class="btn" bgcolor="{{.C.Fill}}" align="center" style="background-color:{{.C.Fill}};border-radius:7px"><a href="{{.L.URL}}" style="display:inline-block;padding:11px 22px;font-family:{{.Sans}};font-size:15px;line-height:1.35;font-weight:700;color:{{.C.OnFill}};text-decoration:none;border-radius:7px">{{.L.Button}}</a></td></tr></table>
+{{range .L.After}}<p class="dim" style="margin:18px 0 0;font-size:14px;line-height:1.55;color:#64726b">{{.}}</p>{{end}}
+<p class="dim line" style="margin:22px 0 0;padding:14px 0 0;border-top:1px solid #d8ddd5;font-size:12.5px;line-height:1.55;color:#64726b">If the button doesn't work, open this address:<br><a class="link" href="{{.L.URL}}" style="color:{{.C.Link}};text-decoration:none;overflow-wrap:anywhere;word-break:break-all">{{.L.URL}}</a></p>
+</td></tr>
+<tr><td class="pad dim" align="center" style="padding:18px 32px 0;font-family:{{.Sans}};font-size:12.5px;line-height:1.6;color:#64726b">{{with .L.Why}}You get this because {{.}}. <a class="dim" href="{{$.Home}}/settings/notifications" style="color:#64726b;text-decoration:underline">Change what you get</a><br>{{end}}{{.Name}}, <a class="dim" href="{{.Home}}" style="color:#64726b;text-decoration:none">{{.Host}}</a></td></tr>
+</table>
+</td></tr></table>
+</body>
+</html>
+{{define "mark"}}<span class="{{.Tone}}" style="display:inline-block;padding:1px 9px;border-radius:10px;font-size:12px;line-height:18px;font-weight:700;letter-spacing:0;white-space:nowrap;vertical-align:middle;{{.ToneStyle}}">{{.L.Mark}}</span>{{end}}

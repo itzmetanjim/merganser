@@ -19,6 +19,7 @@ import (
 	"github.com/itzmetanjim/merganser/internal/fed"
 	"github.com/itzmetanjim/merganser/internal/graphql"
 	"github.com/itzmetanjim/merganser/internal/importer"
+	"github.com/itzmetanjim/merganser/internal/letter"
 	"github.com/itzmetanjim/merganser/internal/registry"
 	"github.com/itzmetanjim/merganser/internal/sites"
 	"github.com/itzmetanjim/merganser/internal/supply"
@@ -60,6 +61,7 @@ func New(c *config.Config, log *slog.Logger) (*Server, error) {
 		return nil, err
 	}
 	x := &Server{S: s, API: api.New(s), Git: &transport.HTTP{S: s}}
+	letter.New(s)
 	if c.Components.SSH {
 		if x.SSH, err = transport.NewSSH(s); err != nil {
 			s.Close()

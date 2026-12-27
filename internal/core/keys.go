@@ -130,7 +130,11 @@ func (a *Service) AddSSHKey(ctx context.Context, k *SSHKey) error {
 	a.Audit(ctx, 0, k.RepoID, map[bool]string{true: "deploy_key.create", false: "public_key.create"}[k.RepoID != 0], map[string]any{"title": k.Title, "fingerprint": k.Fingerprint})
 	if k.UserID != 0 && k.Use == "auth" {
 		u := a.UserByID(ctx, k.UserID)
-		a.SendMail(ctx, &Mail{To: u.Email, Subject: "A new SSH key was added to your account", Text: fmt.Sprintf("The key \"%s\" (%s) can now be used to push and pull as %s.\n\nIf this wasn't you, remove it at %s/settings/keys and change your password.\n", k.Title, k.Fingerprint, u.Login, a.Cfg.Instance.URL)})
+		a.SendLetter(ctx, u.Email, "A new SSH key was added to your account", &Letter{Title: "A new SSH key", Hello: u.Display(),
+			Text:   []string{"A key was added to your account " + u.Login + ". Whoever has it can push and pull as you."},
+			Facts:  [][2]string{{"Name", k.Title}, {"Fingerprint", k.Fingerprint}},
+			Button: "Look at your keys", URL: a.Cfg.Instance.URL + "/settings/keys",
+			After: []string{"If this wasn't you, remove the key there and change your password."}})
 	}
 	return nil
 }

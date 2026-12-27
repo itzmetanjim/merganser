@@ -61,6 +61,8 @@ type Service struct {
 
 	// Mailer sends a message. Tests replace it.
 	Mailer func(ctx context.Context, m *Mail) error
+	// Dress gives a mail its HTML from its letter.
+	Dress func(ctx context.Context, m *Mail) error
 }
 
 // New opens the database and prepares the data directory.

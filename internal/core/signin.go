@@ -91,7 +91,14 @@ func (a *Service) InviteUser(ctx context.Context, email string, org *User, role 
 		return nil, err
 	}
 	if email != "" {
-		a.SendMail(ctx, &Mail{To: email, Subject: "You're invited to " + a.Cfg.Instance.Name, Text: fmt.Sprintf("%s invited you to %s.\n\nMake an account: %s/invite/%s\n", v.User.Display(), a.Cfg.Instance.Name, a.Cfg.Instance.URL, x.Code)})
+		who, name := a.actor(ctx).Display(), a.Cfg.Instance.Name
+		text := who + " invited you to " + name + ", where people keep code and work on it together."
+		if org != nil {
+			text = who + " invited you to join the organization " + org.Login + " on " + name + "."
+		}
+		a.SendLetter(ctx, email, "You're invited to "+name, &Letter{Title: "You're invited to " + name, Text: []string{text},
+			Button: "Make an account", URL: a.Cfg.Instance.URL + "/invite/" + x.Code,
+			After: []string{"The invitation is for one account. If you don't know who sent it, you can ignore it."}})
 	}
 	return x, nil
 }
@@ -113,7 +120,10 @@ func (a *Service) StartReset(ctx context.Context, email string) error {
 	if err := a.Set(ctx, "reset:"+HashToken(code), strconv.FormatInt(u.ID, 10), time.Hour); err != nil {
 		return err
 	}
-	return a.SendMail(ctx, &Mail{To: email, Subject: "Choose a new password", Text: fmt.Sprintf("Hello %s,\n\nchoose a new password here within the next hour:\n\n%s/password/reset/%s\n\nIf you didn't ask for this, you can ignore it. Your password stays as it is.\n", u.Display(), a.Cfg.Instance.URL, code)})
+	return a.SendLetter(ctx, email, "Choose a new password", &Letter{Title: "Choose a new password", Hello: u.Display(),
+		Text:   []string{"Somebody asked for a new password for your account " + u.Login + ". If that was you, choose one within the next hour. The link works once."},
+		Button: "Choose a new password", URL: a.Cfg.Instance.URL + "/password/reset/" + code,
+		After: []string{"If it wasn't you, you can ignore this. Your password stays as it is."}})
 }
 
 // ResetLink makes such a link for an administrator to pass on.

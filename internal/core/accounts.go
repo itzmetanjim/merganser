@@ -201,7 +201,10 @@ func (a *Service) CreateUser(ctx context.Context, n NewUser) (*User, error) {
 }
 
 func (a *Service) sendVerify(ctx context.Context, u *User, e *Email) error {
-	return a.SendMail(ctx, &Mail{To: e.Email, Subject: "Confirm your email address", Text: fmt.Sprintf("Hello %s,\n\nplease confirm that this address is yours:\n\n%s/account/verify/%s\n\nIf you didn't ask for this, you can ignore it.\n", u.Display(), a.Cfg.Instance.URL, e.Token)})
+	return a.SendLetter(ctx, e.Email, "Confirm your email address", &Letter{Title: "Confirm your email address", Hello: u.Display(),
+		Text:   []string{"Please confirm that " + e.Email + " is yours, so that " + a.Cfg.Instance.Name + " can use it for your account " + u.Login + "."},
+		Button: "Confirm this address", URL: a.Cfg.Instance.URL + "/account/verify/" + e.Token,
+		After: []string{"If you didn't ask for this, you can ignore it."}})
 }
 
 // VerifyEmail confirms an address by the code that was sent to it.

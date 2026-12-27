@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -116,7 +115,10 @@ func (a *Service) SetMember(ctx context.Context, org, u *User, role string, dire
 		}
 		a.Audit(ctx, org.ID, 0, "org.invite_member", map[string]any{"user": u.Login, "role": role})
 		if m.State == "pending" {
-			a.SendMail(ctx, &Mail{To: u.Email, Subject: "You're invited to " + org.Login, Text: fmt.Sprintf("%s invited you to the organization %s.\n\nAccept or decline: %s/orgs/%s/invitation\n", From(ctx).User.Login, org.Login, a.Cfg.Instance.URL, org.Login)})
+			as := map[string]string{"admin": "an owner", "member": "a member"}[role]
+			a.SendLetter(ctx, u.Email, "You're invited to "+org.Login, &Letter{Title: "Join " + org.Login, Hello: u.Display(),
+				Text:   []string{a.actor(ctx).Login + " invited you to be " + as + " of the organization " + org.Login + "."},
+				Button: "Accept or decline", URL: a.Cfg.Instance.URL + "/orgs/" + org.Login + "/invitation"})
 		} else {
 			a.Emit(ctx, &Event{Name: "organization", Action: "member_added", Org: org, User: u, Sender: From(ctx).User})
 		}
