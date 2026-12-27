@@ -159,3 +159,63 @@ func TestCopyMissingColumn(t *testing.T) {
 		t.Fatalf("got %v, want the missing-column error", err)
 	}
 }
+
+// The number of an account that was deleted last must not come back for
+// somebody else after a copy, whichever way it goes.
+func TestCopyKeepsCounting(t *testing.T) {
+	open := func(u string) *db.DB {
+		t.Helper()
+		d, err := db.Open(u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { d.Close() })
+		if err := core.Migrate(context.Background(), d); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	pairs := map[string]func() (*db.DB, *db.DB){
+		"sqlite to sqlite": func() (*db.DB, *db.DB) { return open(sqliteFile(t)), open(sqliteFile(t)) },
+	}
+	if dbtest.URL(t) != "" {
+		pairs["sqlite to postgres"] = func() (*db.DB, *db.DB) { return open(sqliteFile(t)), open(dbtest.URL(t)) }
+		pairs["postgres to sqlite"] = func() (*db.DB, *db.DB) { return open(dbtest.URL(t)), open(sqliteFile(t)) }
+	}
+	for name, make := range pairs {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			src, dst := make()
+			add := func(d *db.DB, login string) int64 {
+				t.Helper()
+				if _, err := d.Exec(ctx, "INSERT INTO users (login, lower_login, kind, created_at, updated_at) VALUES (?, ?, 'user', 1, 1)", login, login); err != nil {
+					t.Fatal(err)
+				}
+				id, err := d.Int(ctx, "SELECT id FROM users WHERE login=?", login)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return id
+			}
+			for _, l := range []string{"mira", "jonas", "tess"} {
+				add(src, l)
+			}
+			if _, err := src.Exec(ctx, "DELETE FROM users WHERE id>1"); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Copy(ctx, src, dst, nil); err != nil {
+				t.Fatal(err)
+			}
+			if id := add(dst, "oyelaran"); id != 4 {
+				t.Errorf("the next account is number %d, not 4", id)
+			}
+			// A table that never held anything starts at 1.
+			if _, err := dst.Exec(ctx, "INSERT INTO replies (user_id, title, body) VALUES (1, 'a', 'b')"); err != nil {
+				t.Fatal(err)
+			}
+			if id, _ := dst.Int(ctx, "SELECT id FROM replies"); id != 1 {
+				t.Errorf("the first reply is number %d", id)
+			}
+		})
+	}
+}

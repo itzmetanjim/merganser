@@ -103,7 +103,7 @@
 {{if lt .Page .Last}}<a rel="next" href="{{.Link (int (add .Page 1))}}">Next {{icon "chevron-right"}}</a>{{else}}<span>Next {{icon "chevron-right"}}</span>{{end}}
 </nav>{{end}}{{end}}
 
-{{define "user"}}{{if .}}<a class="user" href="{{if .Remote}}{{or .ActorURL "#"}}{{else}}/{{.Login}}{{end}}">{{.Login}}</a>{{if eq .Kind "bot"}}<span class="tag">bot</span>{{end}}{{else}}<span class="user">ghost</span>{{end}}{{end}}
+{{define "user"}}{{if and . .ID}}<a class="user" href="{{if .Remote}}{{or .ActorURL "#"}}{{else}}/{{.Login}}{{end}}">{{.Login}}</a>{{if eq .Kind "bot"}}<span class="tag">bot</span>{{end}}{{else}}<span class="user">ghost</span>{{end}}{{end}}
 
 {{define "blank"}}<div class="blank">{{icon .Icon}}<h2>{{.Title}}</h2>{{with .Text}}<p>{{.}}</p>{{end}}{{if .Href}}<a class="btn main" href="{{.Href}}">{{.Link}}</a>{{end}}</div>{{end}}
 

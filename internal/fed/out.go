@@ -114,6 +114,16 @@ func (x *Fed) called(ctx context.Context, s string) []*core.User {
 	return l
 }
 
+// goodbyeTask tells those elsewhere who know an account that it is deleted.
+func (x *Fed) goodbyeTask(ctx context.Context, t *core.Task) error {
+	var g core.Goodbye
+	if json.Unmarshal([]byte(t.Payload), &g) != nil {
+		return nil
+	}
+	id := x.userID(g.User)
+	return x.Send(ctx, id, M{"type": "Delete", "object": id, "to": []any{all}}, g.Inboxes...)
+}
+
 func (x *Fed) tellTask(ctx context.Context, t *core.Task) error {
 	var p told
 	if json.Unmarshal([]byte(t.Payload), &p) != nil {

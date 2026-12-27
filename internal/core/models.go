@@ -1300,6 +1300,7 @@ func (Property) Table() string { return "properties" }
 type Audit struct {
 	ID        int64  `db:"id"`
 	ActorID   int64  `db:"actor_id"`
+	Actor     string `db:"actor"` // the name, once the account is deleted
 	OrgID     int64  `db:"org_id"`
 	RepoID    int64  `db:"repo_id"`
 	Action    string `db:"action"`

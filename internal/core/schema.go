@@ -368,4 +368,6 @@ CREATE TABLE replies (id {id}, user_id BIGINT NOT NULL, title TEXT NOT NULL, bod
 CREATE TABLE autolinks (id {id}, repo_id BIGINT NOT NULL, prefix TEXT NOT NULL, template TEXT NOT NULL, alphanumeric BIGINT NOT NULL, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL);
 CREATE TABLE properties (id {id}, org_id BIGINT NOT NULL, name TEXT NOT NULL, value_type TEXT NOT NULL, required BIGINT NOT NULL, default_value TEXT, description TEXT, allowed TEXT, editable_by TEXT);
 CREATE UNIQUE INDEX properties_name ON properties (org_id, name)
+`, `
+ALTER TABLE audit ADD COLUMN actor TEXT NOT NULL DEFAULT ''
 `}

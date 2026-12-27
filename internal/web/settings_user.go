@@ -83,6 +83,10 @@ func (w *Web) userSettings(p *Page) error {
 		d["Social"] = so[:4]
 		return p.Settings("user", "settings/profile", "Profile", d)
 	case "account":
+		d, err := w.farewell(p, u)
+		if err != nil {
+			return err
+		}
 		return p.Settings("user", "settings/account", "Account", d)
 	case "appearance":
 		return p.Settings("user", "settings/appearance", "Look", d)
@@ -258,6 +262,9 @@ func (w *Web) userSettingsSave(p *Page) error {
 			return err
 		}
 	case "delete":
+		if !strings.EqualFold(p.F("confirm"), u.Login) {
+			return core.Bad(422, "Type %s to confirm.", u.Login)
+		}
 		if err := p.sure(); err != nil {
 			return err
 		}

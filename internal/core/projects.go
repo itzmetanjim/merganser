@@ -155,6 +155,10 @@ func (a *Service) DeleteProject(ctx context.Context, p *Project) error {
 	if err := a.NeedProject(ctx, p, Admin); err != nil {
 		return err
 	}
+	return a.dropProject(ctx, p)
+}
+
+func (a *Service) dropProject(ctx context.Context, p *Project) error {
 	return a.DB.Tx(ctx, func(ctx context.Context) error {
 		for _, t := range []string{"project_items", "project_fields", "project_views", "project_repos"} {
 			if _, err := a.DB.Exec(ctx, "DELETE FROM "+t+" WHERE project_id=?", p.ID); err != nil {

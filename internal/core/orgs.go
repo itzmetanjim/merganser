@@ -204,13 +204,16 @@ func (a *Service) DeleteOrg(ctx context.Context, org *User) error {
 			return err
 		}
 	}
+	if err := a.dropOwned(ctx, org.ID); err != nil {
+		return err
+	}
 	return a.DB.Tx(ctx, func(ctx context.Context) error {
 		for _, q := range []string{
 			"DELETE FROM team_members WHERE team_id IN (SELECT id FROM teams WHERE org_id=?)",
 			"DELETE FROM team_repos WHERE team_id IN (SELECT id FROM teams WHERE org_id=?)",
-			"DELETE FROM teams WHERE org_id=?", "DELETE FROM org_members WHERE org_id=?", "DELETE FROM issue_types WHERE owner_id=?",
-			"DELETE FROM issue_fields WHERE owner_id=?", "DELETE FROM hooks WHERE org_id=?", "DELETE FROM rulesets WHERE owner_id=?",
-			"DELETE FROM properties WHERE org_id=?", "DELETE FROM users WHERE id=?"} {
+			"DELETE FROM teams WHERE org_id=?", "DELETE FROM org_members WHERE org_id=?", "DELETE FROM hooks WHERE org_id=?",
+			"DELETE FROM properties WHERE org_id=?", "DELETE FROM invites WHERE org_id=? AND used_by=0", "DELETE FROM redirects WHERE kind='user' AND target_id=?",
+			"DELETE FROM follows WHERE target_id=?", "DELETE FROM blocks WHERE user_id=?", "DELETE FROM users WHERE id=?"} {
 			if _, err := a.DB.Exec(ctx, q, org.ID); err != nil {
 				return err
 			}

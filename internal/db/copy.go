@@ -18,8 +18,9 @@ import (
 // has and lets the destination fill the rest with its defaults.
 //
 // Both kinds of database hold the same values: BIGINT, TEXT and BLOB, and
-// nothing refers to anything else, so the rows go over as they are. In
-// PostgreSQL the sequences of id columns are set past what was copied.
+// nothing refers to anything else, so the rows go over as they are. The ids
+// go on where the source would have gone on: the id of something that was
+// deleted never comes back for something else.
 //
 // Copy is for a stopped server: nothing keeps the source from changing
 // while it runs.
@@ -84,8 +85,12 @@ func Copy(ctx context.Context, src, dst *DB, log func(table string, n int64)) er
 		if err != nil {
 			return fmt.Errorf("%s: %w", t, err)
 		}
-		if dst.PG && slices.ContainsFunc(cols, func(c column) bool { return c.name == "id" }) {
-			if err := setSequence(ctx, dst, t); err != nil {
+		if slices.ContainsFunc(cols, func(c column) bool { return c.name == "id" }) {
+			last, err := src.lastID(ctx, t)
+			if err == nil {
+				err = dst.setLastID(ctx, t, last)
+			}
+			if err != nil {
 				return fmt.Errorf("%s: %w", t, err)
 			}
 		}
@@ -176,17 +181,53 @@ func clean(s string, toPG bool) string {
 	return s
 }
 
-// setSequence moves the id sequence of a table past what was copied, so that
-// the next INSERT doesn't reuse a number.
-func setSequence(ctx context.Context, d *DB, t string) error {
+// sequence names the PostgreSQL sequence behind the id column of a table.
+func (d *DB) sequence(ctx context.Context, t string) (string, error) {
 	var seq sql.NullString
-	if err := d.on(ctx).QueryRowContext(ctx, "SELECT pg_get_serial_sequence($1, 'id')", t).Scan(&seq); err != nil {
-		return err
+	err := d.on(ctx).QueryRowContext(ctx, "SELECT pg_get_serial_sequence($1, 'id')", t).Scan(&seq)
+	return seq.String, err
+}
+
+// lastID is the highest id that a table has given out, also when its row is
+// gone since.
+func (d *DB) lastID(ctx context.Context, t string) (int64, error) {
+	last, err := d.Int(ctx, "SELECT COALESCE(MAX(id), 0) FROM "+quote(t))
+	if err != nil {
+		return 0, err
 	}
-	if !seq.Valid || seq.String == "" {
+	q, args := "SELECT seq FROM sqlite_sequence WHERE name=?", []any{t}
+	if d.PG {
+		seq, err := d.sequence(ctx, t)
+		if err != nil || seq == "" {
+			return last, err
+		}
+		q, args = "SELECT last_value FROM "+seq+" WHERE is_called", nil
+	}
+	given, err := d.Int(ctx, q, args...)
+	return max(last, given), err
+}
+
+// setLastID makes the next INSERT take the number after n.
+func (d *DB) setLastID(ctx context.Context, t string, n int64) error {
+	if n == 0 {
 		return nil
 	}
-	_, err := d.Exec(ctx, "SELECT setval('"+seq.String+"', GREATEST((SELECT COALESCE(MAX(id), 0) FROM "+quote(t)+"), 1))")
+	if d.PG {
+		seq, err := d.sequence(ctx, t)
+		if err != nil || seq == "" {
+			return err
+		}
+		_, err = d.Exec(ctx, "SELECT setval('"+seq+"', "+strconv.FormatInt(n, 10)+")")
+		return err
+	}
+	var auto string
+	if err := d.on(ctx).QueryRowContext(ctx, "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", t).Scan(&auto); err != nil || !strings.Contains(strings.ToUpper(auto), "AUTOINCREMENT") {
+		return err
+	}
+	if _, err := d.Exec(ctx, "DELETE FROM sqlite_sequence WHERE name=?", t); err != nil {
+		return err
+	}
+	_, err := d.Exec(ctx, "INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)", t, n)
 	return err
 }
 

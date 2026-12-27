@@ -325,6 +325,37 @@ func (w *Web) admin(p *Page) error {
 	return core.ErrNotFound
 }
 
+// adminDelete shows what goes with an account before it is deleted.
+func (w *Web) adminDelete(p *Page) error {
+	part := p.V("part")
+	u, err := w.S.UserByLogin(p.Ctx, p.V("login"))
+	if err != nil {
+		return err
+	}
+	if part != map[bool]string{true: "organizations", false: "people"}[u.IsOrg()] {
+		return core.ErrNotFound
+	}
+	d, err := w.farewell(p, u)
+	if err != nil {
+		return err
+	}
+	d["Part"], d["Own"] = part, u.ID == p.User.ID
+	return p.Settings("admin", "settings/farewell", "Delete "+u.Login, d)
+}
+
+// farewell is what the pages for deleting an account show.
+func (w *Web) farewell(p *Page, u *core.User) (M, error) {
+	f, err := w.S.Farewell(p.Ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	d := M{"U": u, "F": f}
+	if err := f.Stop(u); err != nil {
+		d["Stop"] = err.Error()
+	}
+	return d, nil
+}
+
 func (w *Web) adminSave(p *Page) error {
 	s := w.S
 	id := p.FN("id")
@@ -352,6 +383,20 @@ func (w *Web) adminSave(p *Page) error {
 		if u.ID == p.User.ID && slices.Contains([]string{"suspend", "delete", "no-admin"}, p.F("do")) {
 			return core.Bad(422, "You can't do that to yourself.")
 		}
+		if p.F("do") == "delete" {
+			if !strings.EqualFold(p.F("confirm"), u.Login) {
+				return core.Bad(422, "Type %s to confirm.", u.Login)
+			}
+			if u.IsOrg() {
+				err = s.DeleteOrg(p.Ctx, u)
+			} else {
+				err = s.DeleteUser(p.Ctx, u)
+			}
+			if err != nil {
+				return err
+			}
+			return p.Go("/admin/"+map[bool]string{true: "organizations", false: "people"}[u.IsOrg()], u.Login+" is deleted.")
+		}
 		s.Audit(p.Ctx, 0, 0, "admin.user_"+p.F("do"), map[string]any{"login": u.Login})
 		switch p.F("do") {
 		case "activate":
@@ -372,12 +417,6 @@ func (w *Web) adminSave(p *Page) error {
 			}
 		case "no-second":
 			err = s.DisableTOTP(p.Ctx, u)
-		case "delete":
-			if u.IsOrg() {
-				err = s.DeleteOrg(p.Ctx, u)
-			} else {
-				err = s.DeleteUser(p.Ctx, u)
-			}
 		default:
 			return core.ErrNotFound
 		}

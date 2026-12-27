@@ -97,6 +97,10 @@ func (a *Service) DeleteApp(ctx context.Context, x *App) error {
 	if err := a.needApp(ctx, x); err != nil {
 		return err
 	}
+	return a.dropApp(ctx, x)
+}
+
+func (a *Service) dropApp(ctx context.Context, x *App) error {
 	return a.DB.Tx(ctx, func(ctx context.Context) error {
 		for _, q := range []string{"DELETE FROM tokens WHERE app_id=?", "DELETE FROM grants WHERE app_id=?", "DELETE FROM installation_repos WHERE installation_id IN (SELECT id FROM installations WHERE app_id=?)", "DELETE FROM installations WHERE app_id=?", "DELETE FROM hooks WHERE app_id=?", "DELETE FROM apps WHERE id=?"} {
 			if _, err := a.DB.Exec(ctx, q, x.ID); err != nil {
@@ -482,6 +486,10 @@ func (a *Service) Uninstall(ctx context.Context, in *Installation) error {
 			return err
 		}
 	}
+	return a.dropInstallation(ctx, in)
+}
+
+func (a *Service) dropInstallation(ctx context.Context, in *Installation) error {
 	a.DB.Exec(ctx, "DELETE FROM tokens WHERE installation_id=?", in.ID)
 	a.DB.Exec(ctx, "DELETE FROM installation_repos WHERE installation_id=?", in.ID)
 	_, err := a.DB.Exec(ctx, "DELETE FROM installations WHERE id=?", in.ID)

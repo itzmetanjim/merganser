@@ -204,6 +204,10 @@ func (a *Service) DeleteSnippet(ctx context.Context, s *Snippet) error {
 			return err
 		}
 	}
+	return a.dropSnippet(ctx, s)
+}
+
+func (a *Service) dropSnippet(ctx context.Context, s *Snippet) error {
 	return a.DB.Tx(ctx, func(ctx context.Context) error {
 		a.DB.Exec(ctx, "DELETE FROM comments WHERE kind='snippet' AND subject_id=?", s.ID)
 		a.DB.Exec(ctx, "DELETE FROM snippet_stars WHERE snippet_id=?", s.ID)

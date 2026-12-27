@@ -87,6 +87,26 @@ func (a *API) orgs() {
 		}
 		return c.JSON(201, c.r().Org(o))
 	})
+	// And it deletes accounts at this one.
+	a.handle("DELETE", "/admin/users/{username}", func(c *Ctx) error {
+		if c.Viewer().User == nil {
+			return core.ErrLogin
+		}
+		if !c.Viewer().SiteAdmin() {
+			return core.ErrNotFound
+		}
+		u, err := c.S.UserByLogin(c.Ctx, c.P["username"])
+		if err != nil || u.IsOrg() || !strings.EqualFold(u.Login, c.P["username"]) { // an old name isn't enough here
+			return core.ErrNotFound
+		}
+		if c.Viewer().Is(u.ID) {
+			return core.Forbid("You can't delete your own account here. Another administrator can, or you do it in your settings.")
+		}
+		if err := c.S.DeleteUser(c.Ctx, u); err != nil {
+			return err
+		}
+		return c.None()
+	})
 	a.org("PATCH", "", "admin", func(c *Ctx, o *core.User) error {
 		m, err := c.Map()
 		if err != nil {
@@ -586,6 +606,9 @@ func (a *API) orgs() {
 			m := M{"@timestamp": x.CreatedAt * 1000, "_document_id": node.ID("AUD", x.ID), "action": x.Action, "created_at": x.CreatedAt * 1000, "org": o.Login, "org_id": o.ID, "actor_ip": null(x.IP)}
 			if u := c.S.UserByID(c.Ctx, x.ActorID); x.ActorID != 0 && u != nil {
 				m["actor"], m["actor_id"] = u.Login, u.ID
+				if x.Actor != "" {
+					m["actor"] = x.Actor
+				}
 			}
 			if r, err := c.S.RepoByID(c.Ctx, x.RepoID); x.RepoID != 0 && err == nil {
 				m["repo"], m["repo_id"] = r.Full(), r.ID

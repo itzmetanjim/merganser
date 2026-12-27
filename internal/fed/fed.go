@@ -102,6 +102,8 @@ func New(s *core.Service, w *web.Web) (*Fed, error) {
 	s.Handle("fed-tell", x.tellTask)
 	s.Handle("fed-take", x.takeTask)
 	s.Handle("fed-copy", x.copyTask)
+	s.Handle("fed-goodbye", x.goodbyeTask)
+	s.Handle("fed-gone", x.goneTask)
 	x.pages()
 	return x, nil
 }
@@ -340,6 +342,11 @@ func host(address string) string {
 
 // raw gets a document. What it says about itself has to come from the server
 // that it was read from.
+// deleted is the answer about something that was there and never comes back.
+type deleted struct{ error }
+
+func (e deleted) Unwrap() error { return e.error }
+
 func (x *Fed) raw(ctx context.Context, address, want string) (M, string, error) {
 	address, _, _ = strings.Cut(address, "#")
 	for range 4 {
@@ -374,7 +381,11 @@ func (x *Fed) raw(ctx context.Context, address, want string) (M, string, error) 
 			continue
 		}
 		if r.StatusCode != 200 || len(b) > most {
-			return nil, "", core.Bad(map[bool]int{true: 404, false: 502}[r.StatusCode == 404 || r.StatusCode == 410], "%s answered %d.", u.Host, r.StatusCode)
+			err := core.Bad(map[bool]int{true: 404, false: 502}[r.StatusCode == 404 || r.StatusCode == 410], "%s answered %d.", u.Host, r.StatusCode)
+			if r.StatusCode == http.StatusGone {
+				err = deleted{err}
+			}
+			return nil, "", err
 		}
 		var m M
 		if err := json.Unmarshal(b, &m); err != nil {

@@ -30,6 +30,10 @@ servers" without a restart.
 
 Only public repositories and public accounts take part.
 
+When an account is deleted, its server tells those that know it. They ask back
+whether that is true, and then what the account wrote there stays under the name
+`ghost`.
+
 ## Using it
 
 Paste the address of a repository, an issue or a person of the other instance

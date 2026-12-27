@@ -260,6 +260,42 @@ func TestFederation(t *testing.T) {
 			if b.x.S.DB.Has(b.ctx, "SELECT 1 FROM follows WHERE target_id=?", b.u.ID) {
 				t.Error("somebody still follows")
 			}
+
+			// Anybody can say that somebody is gone, so their server is asked.
+			gone := func() (n int) {
+				for _, k := range []string{"SELECT author_id FROM issues WHERE repo_id=? AND number=1", "SELECT author_id FROM issues WHERE repo_id=? AND number=2"} {
+					if id, _ := b.x.S.DB.Int(b.ctx, k, r.ID); id == core.Gone {
+						n++
+					}
+				}
+				return n
+			}
+			me.send("/remote/do", "do", "follow", "uri", who)
+			quietAll()
+			act := fmt.Sprintf(`{"type":"Delete","actor":"%[1]s/_fed/users/%[2]d","object":"%[1]s/_fed/users/%[2]d"}`, a.url, a.u.ID)
+			if q, err := http.Post(b.url+"/_fed/inbox", "application/activity+json", strings.NewReader(act)); err != nil || q.StatusCode != 202 {
+				t.Fatal(q, err)
+			}
+			quietAll()
+			if n := gone(); n != 0 || !b.x.S.DB.Has(b.ctx, "SELECT 1 FROM follows WHERE target_id=?", b.u.ID) {
+				t.Errorf("a stranger made ada disappear from %d places", n)
+			}
+			next, _ := testkit.User(t, a.x.S, "bea")
+			next.Admin = true
+			if err := a.x.S.SaveUser(a.ctx, next, "admin"); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.x.S.DeleteUser(a.ctx, a.u); err != nil {
+				t.Fatal(err)
+			}
+			quietAll()
+			if gone() != 2 || b.x.S.DB.Has(b.ctx, "SELECT 1 FROM users WHERE host=?", hostA) || b.x.S.DB.Has(b.ctx, "SELECT 1 FROM follows WHERE target_id=?", b.u.ID) {
+				t.Errorf("the other side didn't notice, %d", gone())
+			}
+			if q, err := http.Get(fmt.Sprintf("%s/_fed/users/%d", a.url, a.u.ID)); err != nil || q.StatusCode != 410 {
+				t.Error("the old address:", q, err)
+			}
+			you.see("/ada/tide/pull/2", "Say when", "ghost")
 		})
 	}
 }

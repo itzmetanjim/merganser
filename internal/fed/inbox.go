@@ -3,6 +3,7 @@ package fed
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"regexp"
@@ -92,7 +93,11 @@ func (x *Fed) receive(ctx context.Context, r *http.Request) error {
 		return core.Bad(403, "This server doesn't take anything from %s.", host(from))
 	}
 	if is(act, "Delete") && ref(act["object"]) == from {
-		return nil // an account is gone, so its key is too
+		// An account is gone, so its key is too. Its own server knows.
+		if !x.known(ctx, from) {
+			return nil
+		}
+		return x.S.Later(ctx, "fed-gone", from, from, 0)
 	}
 	u, doc, err := x.verify(ctx, r, body)
 	if err != nil {
@@ -129,6 +134,35 @@ func (x *Fed) receive(ctx context.Context, r *http.Request) error {
 		return err
 	}
 	return nil
+}
+
+// known reports whether anything here comes from an address.
+func (x *Fed) known(ctx context.Context, address string) bool {
+	return x.S.DB.Has(ctx, "SELECT 1 FROM users WHERE actor_url=? AND host<>''", address) || x.S.DB.Has(ctx, "SELECT 1 FROM fed_follows WHERE actor_url=?", address)
+}
+
+// goneTask asks the server of an account whether it is deleted, and then
+// deletes what stands for it here. Anything but a clear yes changes nothing,
+// as anybody can say that somebody is gone.
+func (x *Fed) goneTask(ctx context.Context, t *core.Task) error {
+	var address string
+	if json.Unmarshal([]byte(t.Payload), &address) != nil || !x.known(ctx, address) {
+		return nil
+	}
+	_, _, err := x.raw(ctx, address, accept)
+	var yes deleted
+	if !errors.As(err, &yes) {
+		if core.StatusOf(err) >= 500 {
+			return err
+		}
+		return nil
+	}
+	x.S.DB.Exec(ctx, "DELETE FROM fed_follows WHERE actor_url=?", address)
+	u, err := db.One[core.User](ctx, x.S.DB, "WHERE t.actor_url=? AND t.host<>''", address)
+	if err != nil {
+		return nil
+	}
+	return x.S.DeleteUser(ctx, u)
 }
 
 func (x *Fed) takeTask(ctx context.Context, t *core.Task) error {

@@ -916,7 +916,7 @@ func (w *Web) auditPage(p *Page, where, cond string, args ...any) error {
 		if u, err := w.S.UserByLogin(p.Ctx, q); err == nil {
 			cond, args = cond+" AND t.actor_id=?", append(args, u.ID)
 		} else {
-			cond, args = cond+" AND t.action LIKE ?", append(args, "%"+strings.ToLower(strings.NewReplacer("%", "", "_", "").Replace(q))+"%")
+			cond, args = cond+" AND (t.action LIKE ? OR LOWER(t.actor)=?)", append(args, "%"+strings.ToLower(strings.NewReplacer("%", "", "_", "").Replace(q))+"%", strings.ToLower(q))
 		}
 	}
 	n, err := w.S.DB.Int(p.Ctx, "SELECT COUNT(*) FROM audit t WHERE "+cond, args...)

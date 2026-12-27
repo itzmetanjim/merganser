@@ -203,9 +203,44 @@ the server is well.
 | Command | |
 | --- | --- |
 | `merganser user list` | Accounts |
-| `merganser user suspend NAME` | Lock somebody out |
+| `merganser user suspend NAME` | Lock somebody out; `activate` lets them in again |
+| `merganser user delete NAME` | Delete an account with everything it owns, after asking; `--yes` doesn't ask |
 | `merganser user drop-two-factor NAME` | For a lost phone |
 | `merganser token NAME --scopes repo` | A token for a script |
+
+### Deleting an account
+
+There are four ways, and all of them do the same:
+
+- an administrator, under Administration, People, in the menu of the person, or
+  from a link on their profile;
+- people themselves, in their settings under Account, with their password;
+- `DELETE /api/v3/admin/users/NAME` with the token of an administrator that has
+  the scope `site_admin`, as on GitHub Enterprise Server, or
+  `merg api -X DELETE admin/users/NAME`;
+- `merganser user delete NAME` on the server.
+
+| Goes with the account | Stays |
+| --- | --- |
+| Repositories with everything in them, wikis and sites | Issues, pull requests, reviews and comments in places of others, under the name `ghost` |
+| Packages, snippets, projects, apps, and secrets and runners of the account | Commits, with the name that is written in them |
+| Sessions, tokens, SSH and GPG keys, passkeys, links for a new password | Deploy keys that they added to repositories of others |
+| Memberships, stars, reactions, votes, reviews that weren't sent, unused invitations | The log of what happened, with their name |
+
+Pull requests that they told to merge by themselves wait for somebody else, and
+an environment that only they could open stays shut until it gets another
+reviewer. The name and the email address are free at once, but no number of an
+account is ever used twice. There is no way back, so locking somebody out is
+often the better choice.
+
+Two accounts can't go: the only owner of an organization, until it has another
+one or is deleted, and the last administrator. With federation, servers that
+know the account are told.
+
+Builds from before 27 December 2026, and taking an account out of the database
+by hand, left things behind. The server clears those away once, after it was
+upgraded, apart from repositories: it names them in its log, and they can be
+deleted under Administration, Repositories.
 
 ## What this was tested with
 

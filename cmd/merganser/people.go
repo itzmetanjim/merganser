@@ -121,10 +121,56 @@ func userCmd(o *options) *cobra.Command {
 			u.Status = "active"
 			return s.SaveUser(ctx, u, "status")
 		}),
+		deleteCmd(o),
 		set("drop-two-factor", "Remove the second step of somebody who lost it", func(ctx context.Context, s *core.Service, u *core.User) error {
 			return s.DisableTOTP(ctx, u)
 		}),
 	)
+	return c
+}
+
+// deleteCmd removes an account after the name was typed again.
+func deleteCmd(o *options) *cobra.Command {
+	var yes bool
+	c := &cobra.Command{Use: "delete <login>", Aliases: []string{"rm"}, Short: "Delete an account with everything it owns, for good",
+		Long: `Delete an account with everything it owns, for good: repositories, packages,
+snippets, projects, apps, runners, keys and tokens. What the person wrote in
+places of others stays, under the name ghost. The name and the email address
+are free again at once.
+
+"merganser user suspend" only locks somebody out, and can be undone.`,
+		Args: cobra.ExactArgs(1), RunE: with(o, func(ctx context.Context, s *core.Service, a []string) error {
+			u, err := s.UserByLogin(ctx, a[0])
+			if err != nil {
+				return fmt.Errorf("%s: %w", a[0], err)
+			}
+			if !strings.EqualFold(u.Login, a[0]) {
+				return fmt.Errorf("%s is called %s now; give that name", a[0], u.Login)
+			}
+			if u.IsOrg() {
+				return fmt.Errorf("%s is an organization; its owners delete it in its settings", u.Login)
+			}
+			f, err := s.Farewell(ctx, u)
+			if err != nil {
+				return err
+			}
+			if err := f.Stop(u); err != nil {
+				return err
+			}
+			if !yes {
+				fmt.Fprintf(os.Stderr, "This deletes %s with %d repositories, %d packages, %d snippets, %d projects and %d apps, for good.\nType the name to go on: ", u.Login, f.Repos, f.Packages, f.Snippets, f.Projects, f.Apps)
+				l, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+				if !strings.EqualFold(strings.TrimSpace(l), u.Login) {
+					return fmt.Errorf("that isn't %s, so nothing was deleted", u.Login)
+				}
+			}
+			if err := s.DeleteUser(ctx, u); err != nil {
+				return err
+			}
+			fmt.Printf("Deleted %s\n", u.Login)
+			return nil
+		})}
+	c.Flags().BoolVarP(&yes, "yes", "y", false, "don't ask")
 	return c
 }
 

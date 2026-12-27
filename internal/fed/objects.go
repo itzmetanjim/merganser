@@ -39,7 +39,7 @@ func (x *Fed) who(ctx context.Context, id int64) string {
 	if u.Remote() {
 		return u.ActorURL
 	}
-	return x.userID(id)
+	return x.userID(u.ID) // of the ghost, when it was deleted
 }
 
 func when(t int64) string { return time.Unix(t, 0).UTC().Format(time.RFC3339) }
@@ -238,7 +238,10 @@ func (x *Fed) serve(ctx context.Context, r *http.Request) (M, int, error) {
 		return x.instanceDoc(), 200, nil
 	case "users":
 		u := x.S.UserByID(ctx, id)
-		if u == nil || u.ID != id || id == 0 || u.Remote() || u.Status != "active" {
+		if u.ID != id {
+			return nil, 0, core.Bad(http.StatusGone, "This account is deleted.")
+		}
+		if u.Remote() || u.Status != "active" {
 			return nil, 0, core.ErrNotFound
 		}
 		if len(l) == 3 {

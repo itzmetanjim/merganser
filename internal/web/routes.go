@@ -88,6 +88,7 @@ func (w *Web) register() {
 	w.get("/admin", Admin(w.admin))
 	w.get("/admin/{part}", Admin(w.admin))
 	w.post("/admin/{part}", Admin(w.adminSave))
+	w.get("/admin/{part}/{login}/delete", Admin(w.adminDelete))
 	w.get("/admin/hooks/{id}", Admin(w.hookForm))
 	w.post("/admin/hooks/{id}", Admin(w.hookSave))
 	w.get("/admin/hooks/{id}/{sent}", Admin(w.hookSent))

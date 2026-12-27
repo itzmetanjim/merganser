@@ -522,8 +522,9 @@ var repoTables = strings.Fields(`agent_runs collaborators repo_invites stars wat
 func (a *Service) DeleteRepo(ctx context.Context, r *Repo) error {
 	a.Owner(ctx, r)
 	blobs := []string{}
-	for _, t := range []string{"assets", "uploads", "artifacts", "caches"} {
-		l, _ := db.Vals[string](ctx, a.DB, "SELECT blob FROM "+t+" WHERE repo_id=?", r.ID)
+	for _, tc := range []string{"assets.blob", "uploads.blob", "artifacts.blob", "caches.blob", "sites.dir"} {
+		t, c, _ := strings.Cut(tc, ".")
+		l, _ := db.Vals[string](ctx, a.DB, "SELECT "+c+" FROM "+t+" WHERE repo_id=? AND "+c+"<>''", r.ID)
 		blobs = append(blobs, l...)
 	}
 	err := a.DB.Tx(ctx, func(ctx context.Context) error {
@@ -536,7 +537,8 @@ func (a *Service) DeleteRepo(ctx context.Context, r *Repo) error {
 			"UPDATE pulls SET head_repo_id=0 WHERE head_repo_id=?",
 			"UPDATE repos SET fork_of=0 WHERE fork_of=?",
 			"UPDATE packages SET repo_id=0 WHERE repo_id=?",
-			"DELETE FROM redirects WHERE kind='repo' AND target_id=?"} {
+			"DELETE FROM redirects WHERE kind='repo' AND target_id=?",
+			"DELETE FROM fed_follows WHERE kind='repo' AND local_id=?"} {
 			if _, err := a.DB.Exec(ctx, q, r.ID); err != nil {
 				return err
 			}

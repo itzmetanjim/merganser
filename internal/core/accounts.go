@@ -26,7 +26,7 @@ import (
 
 // reserved names are paths of the site itself, so nobody can own them.
 var reserved = strings.Fields(`about account admin api apps archive assets avatars blog code collections contact copilot customer-stories dashboard
-developer discover discussions docs events explore features federation files followers following forks gist gists graphql healthz help home hooks
+developer discover discussions docs events explore features federation files followers following forks ghost gist gists graphql healthz help home hooks
 inbox integrations invitations issues join journal labels login logout marketplace me members merge-queue milestones mirrors network new nodeinfo
 notifications oauth open-source org organizations orgs packages pages passkeys password privacy projects pulls raw recover register remote repositories
 readme releases search security session sessions settings setup signup snippets sponsors stars static status support team teams terms topics
@@ -59,7 +59,7 @@ type cachedUser struct {
 
 // UserByID loads an account. A missing one is the ghost.
 func (a *Service) UserByID(ctx context.Context, id int64) *User {
-	if id == 0 {
+	if id <= 0 {
 		return Ghost
 	}
 	if c, ok := a.users.Load(id); ok && time.Since(c.(cachedUser).at) < 10*time.Second {
@@ -576,35 +576,6 @@ func (a *Service) ViewerByToken(ctx context.Context, s string) (*Viewer, error) 
 		a.DB.Exec(ctx, "UPDATE tokens SET used_at=? WHERE id=?", now, t.ID)
 	}
 	return v, nil
-}
-
-// DeleteUser removes a person. What they wrote stays, under the ghost.
-func (a *Service) DeleteUser(ctx context.Context, u *User) error {
-	repos, err := db.Many[Repo](ctx, a.DB, "WHERE t.owner_id=?", u.ID)
-	if err != nil {
-		return err
-	}
-	if ids, _ := db.Vals[int64](ctx, a.DB, `SELECT org_id FROM org_members m WHERE m.user_id=? AND m.role='admin' AND m.state='active'
-		AND NOT EXISTS (SELECT 1 FROM org_members n WHERE n.org_id=m.org_id AND n.user_id<>m.user_id AND n.role='admin' AND n.state='active')`, u.ID); len(ids) > 0 {
-		return Bad(422, "%s is the only owner of %s. Give it another owner or delete it first.", u.Login, a.UserByID(ctx, ids[0]).Login)
-	}
-	for _, r := range repos {
-		if err := a.DeleteRepo(ctx, r); err != nil {
-			return err
-		}
-	}
-	return a.DB.Tx(ctx, func(ctx context.Context) error {
-		for _, t := range []string{"sessions", "tokens", "emails", "ssh_keys", "gpg_keys", "passkeys", "identities", "org_members", "team_members", "collaborators", "stars", "watches", "follows", "blocks", "notifications", "subscriptions", "issue_assignees", "review_requests", "grants", "replies"} {
-			if _, err := a.DB.Exec(ctx, "DELETE FROM "+t+" WHERE user_id=?", u.ID); err != nil {
-				return err
-			}
-		}
-		a.DB.Exec(ctx, "DELETE FROM follows WHERE target_id=?", u.ID)
-		a.Audit(ctx, 0, 0, "user.delete", map[string]any{"login": u.Login})
-		_, err := a.DB.Exec(ctx, "DELETE FROM users WHERE id=?", u.ID)
-		a.users.Delete(u.ID)
-		return err
-	})
 }
 
 // RenameUser changes a login and keeps the old one as a redirect.

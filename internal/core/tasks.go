@@ -34,6 +34,7 @@ func (a *Service) registerTasks() {
 	a.Handle("merge-queue", a.runQueueFor)
 	a.Handle("secret-alerts", a.secretAlerts)
 	a.Handle("tidy", a.tidy)
+	a.Handle("strays", a.strays)
 }
 
 // seed makes the records that every instance needs.
@@ -58,6 +59,9 @@ func (a *Service) seed(ctx context.Context) error {
 		}
 	}
 	a.Later(ctx, "tidy", "tidy", nil, time.Minute)
+	if a.Get(ctx, "strays") == "" {
+		a.Later(ctx, "strays", "strays", nil, 0)
+	}
 	rows, _ := db.Many[Repo](ctx, a.DB, "WHERE t.mirror LIKE '{%'")
 	for _, r := range rows {
 		a.Later(ctx, "mirror", fmt.Sprint(r.ID), r.ID, time.Minute)

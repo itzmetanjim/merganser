@@ -39,6 +39,9 @@ func (a *API) me(method, pattern, scope, perm string, h func(c *Ctx, u *core.Use
 func (a *API) person(pattern string, h func(c *Ctx, u *core.User) error) {
 	a.handle("GET", "/users/{username}"+pattern, func(c *Ctx) error {
 		u, err := c.S.UserByLogin(c.Ctx, c.P["username"])
+		if err != nil && pattern == "" && c.P["username"] == core.Ghost.Login {
+			u, err = core.Ghost, nil // the address in what deleted accounts wrote
+		}
 		if err != nil {
 			return err
 		}

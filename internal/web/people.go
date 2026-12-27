@@ -17,6 +17,9 @@ func (w *Web) profile(p *Page) error {
 	login := p.V("owner")
 	u, err := w.S.UserByLogin(p.Ctx, login)
 	if err != nil {
+		if login == core.Ghost.Login {
+			return p.Render("people/ghost", M{"Title": login})
+		}
 		return err
 	}
 	if u.Login != login {
