@@ -99,9 +99,9 @@
 {{define "repo-tags"}}<span class="tag">{{if .Private}}{{icon "lock" "tiny"}}{{end}}{{cap .Visibility}}{{if .Archived}} archive{{end}}{{if .Template}} template{{end}}</span>{{if eq (print .Format) "sha256"}}<span class="tag fmt" title="Objects are named with SHA-256">SHA-256</span>{{end}}{{if .Mirror.V}}<span class="tag">{{icon "refresh" "tiny"}}Mirror</span>{{end}}{{end}}
 
 {{define "pager"}}{{if gt .Last 1}}<nav class="pager" aria-label="Pages">
-{{if gt .Page 1}}<a rel="prev" href="{{.Link (int (sub .Page 1))}}">{{icon "chevron-left"}} Previous</a>{{else}}<span>{{icon "chevron-left"}} Previous</span>{{end}}
+{{if gt .Page 1}}<a rel="prev" href="{{.Link (sub .Page 1)}}">{{icon "chevron-left"}} Previous</a>{{else}}<span>{{icon "chevron-left"}} Previous</span>{{end}}
 {{range .Nums}}{{if eq . 0}}<span class="gap">…</span>{{else if eq . $.Page}}<b aria-current="page">{{.}}</b>{{else}}<a href="{{$.Link .}}">{{.}}</a>{{end}}{{end}}
-{{if lt .Page .Last}}<a rel="next" href="{{.Link (int (add .Page 1))}}">Next {{icon "chevron-right"}}</a>{{else}}<span>Next {{icon "chevron-right"}}</span>{{end}}
+{{if lt .Page .Last}}<a rel="next" href="{{.Link (add .Page 1)}}">Next {{icon "chevron-right"}}</a>{{else}}<span>Next {{icon "chevron-right"}}</span>{{end}}
 </nav>{{end}}{{end}}
 
 {{define "user"}}{{if and . .ID}}<a class="user" href="{{if .Remote}}{{or .ActorURL "#"}}{{else}}/{{.Login}}{{end}}">{{.Login}}</a>{{if eq .Kind "bot"}}<span class="tag">bot</span>{{end}}{{else}}<span class="user">ghost</span>{{end}}{{end}}

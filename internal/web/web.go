@@ -696,8 +696,9 @@ func (p *Page) pager(per, total int) *Pager { return &Pager{p.Num(), per, total,
 // Last is the number of the last page.
 func (x *Pager) Last() int { return max(1, (x.Total+x.Per-1)/x.Per) }
 
-// Link is the address of a page.
-func (x *Pager) Link(n int) string { return x.p.With("page", n) }
+// Link is the address of a page. Sums in a template are an int64, counters are
+// an int; it takes both.
+func (x *Pager) Link(n any) string { return x.p.With("page", n) }
 
 // Nums are the pages to offer, with 0 for a gap.
 func (x *Pager) Nums() []int {
