@@ -477,7 +477,7 @@ func (c *Ctx) fail(err error) {
 	code := core.StatusOf(err)
 	out := M{"message": err.Error(), "documentation_url": c.docs(), "status": strconv.Itoa(code)}
 	if e := (*core.Err)(nil); errors.As(err, &e) {
-		out["message"] = e.Message
+		out["message"] = e.Message + e.More
 		if len(e.Fields) > 0 {
 			out["errors"] = e.Fields
 		}

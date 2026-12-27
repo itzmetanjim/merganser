@@ -297,6 +297,11 @@ func (x *Fed) Star(ctx context.Context, doc M, on bool) error {
 	if err != nil {
 		return err
 	}
+	if on {
+		if err := x.S.NeedAddress(ctx); err != nil {
+			return err
+		}
+	}
 	return x.tie(ctx, u, doc, "star", "Like", "", on)
 }
 
@@ -325,6 +330,9 @@ func (x *Fed) Open(ctx context.Context, doc M, title, body string) error {
 	if err != nil {
 		return err
 	}
+	if err := x.S.NeedAddress(ctx); err != nil {
+		return err
+	}
 	n, err := x.note(ctx, u, doc, title, body)
 	if err != nil {
 		return err
@@ -348,6 +356,9 @@ func (x *Fed) note(ctx context.Context, u *core.User, repo M, title, body string
 func (x *Fed) Say(ctx context.Context, ticket M, body string) error {
 	u, err := x.need(ctx)
 	if err != nil {
+		return err
+	}
+	if err := x.S.NeedAddress(ctx); err != nil {
 		return err
 	}
 	if body = strings.TrimSpace(body); body == "" {
@@ -468,6 +479,9 @@ func (x *Fed) copyTask(ctx context.Context, t *core.Task) error {
 func (x *Fed) Propose(ctx context.Context, r *core.Repo, b string, doc M, base, title, body string) error {
 	u, err := x.need(ctx)
 	if err != nil {
+		return err
+	}
+	if err := x.S.NeedAddress(ctx); err != nil {
 		return err
 	}
 	if err := x.S.Need(ctx, r, core.Write, "contents"); err != nil {

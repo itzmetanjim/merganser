@@ -24,6 +24,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -78,8 +79,9 @@ type Service struct {
 	afterInfo []func(ctx context.Context, r *Repo, head string)
 	tasks     map[string]func(context.Context, *Task) error
 	wake      chan struct{}
-	users     sync.Map // id to cachedUser
-	locks     sync.Map // name to *sync.Mutex
+	users     sync.Map     // id to cachedUser
+	spared    atomic.Int64 // accounts up to this ID needn't confirm an address, see Held
+	locks     sync.Map     // name to *sync.Mutex
 	stop      context.CancelFunc
 	wg        sync.WaitGroup
 	jobs      crowd
@@ -185,6 +187,7 @@ func newDir() string {
 func (a *Service) Start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	a.stop = cancel
+	a.startHolding(ctx)
 	a.wg.Add(1)
 	go func() { defer a.wg.Done(); a.runQueue(ctx) }()
 }
@@ -216,7 +219,8 @@ type Err struct {
 	Message string
 	Fields  []FieldErr
 	Doc     string
-	Sure    bool // goes away once they confirm that it's them, see Sure
+	More    string // follows the message where there is no page around it
+	Sure    bool   // goes away once they confirm that it's them, see Sure
 }
 
 // FieldErr says what is wrong with one input.
@@ -231,7 +235,7 @@ func (e *Err) Error() string {
 	if len(e.Fields) > 0 && e.Fields[0].Message != "" {
 		return e.Fields[0].Message
 	}
-	return e.Message
+	return e.Message + e.More
 }
 
 // Common errors.

@@ -531,6 +531,11 @@ func (c *CI) trigger(ctx context.Context, h *happening) error {
 	if h.commit == "" || h.skip && (h.event == "push" || h.event == "pull_request") {
 		return nil
 	}
+	// The merge queue belongs to the repository, so it goes on.
+	if h.event != "merge_group" && c.S.Held(ctx, h.who) {
+		c.log().Info("no workflows, as whoever this comes from didn't confirm an email address", "repo", h.repo.Full(), "event", h.event, "who", h.who.Login)
+		return nil
+	}
 	r := h.repo
 	g := c.S.Git(r)
 	off := map[string]bool{}

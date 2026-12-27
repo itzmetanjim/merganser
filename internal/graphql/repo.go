@@ -200,7 +200,7 @@ func init() {
 		},
 		"viewerDefaultCommitEmail": func(e *E) any {
 			if u := e.viewer(); u != nil {
-				return e.S.CommitPerson(u).Email
+				return e.S.CommitPerson(e.ctx, u).Email
 			}
 			return nil
 		},

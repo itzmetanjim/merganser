@@ -130,8 +130,8 @@ func (x Render) FullUser(u *core.User, private bool) M {
 			tw = s[strings.LastIndex(s, "/")+1:]
 		}
 	}
-	mail := any(nil)
-	if u.EmailPublic || private {
+	mail := null(x.S.PublicEmail(ctx, u))
+	if private {
 		mail = null(u.Email)
 	}
 	for k, v := range (M{

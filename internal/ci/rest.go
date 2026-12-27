@@ -26,6 +26,9 @@ func (c *CI) Dispatch(ctx context.Context, r *core.Repo, w *core.Workflow, ref s
 	if err := c.S.Need(ctx, r, core.Write, "actions"); err != nil {
 		return nil, err
 	}
+	if err := c.S.NeedAddress(ctx); err != nil {
+		return nil, err
+	}
 	if !c.On(r) {
 		return nil, core.Bad(422, "Workflows are turned off in this repository.")
 	}
@@ -70,6 +73,9 @@ func (c *CI) Approve(ctx context.Context, r *core.Repo, run *core.Run) error {
 	if err := c.S.Need(ctx, r, core.Write, "actions"); err != nil {
 		return err
 	}
+	if err := c.S.NeedAddress(ctx); err != nil {
+		return err
+	}
 	if run.Status != "action_required" {
 		return core.Bad(403, "This run doesn't wait for approval.")
 	}
@@ -109,6 +115,11 @@ func (c *CI) MayGate(ctx context.Context, r *core.Repo, run *core.Run, e *core.E
 // Gate answers for environments that wait for a review.
 func (c *CI) Gate(ctx context.Context, r *core.Repo, run *core.Run, envs []int64, ok bool, comment string) error {
 	u := core.From(ctx).User
+	if ok {
+		if err := c.S.NeedAddress(ctx); err != nil {
+			return err
+		}
+	}
 	unlock := c.S.Lock(fmt.Sprintf("run:%d", run.ID))
 	js, err := c.jobsOf(ctx, run)
 	if err != nil {
@@ -781,6 +792,9 @@ func One(x *core.Job) func(*core.Job) bool { return func(j *core.Job) bool { ret
 // Rerun runs a run again.
 func (c *CI) Rerun(ctx context.Context, r *core.Repo, run *core.Run, only func(*core.Job) bool, debug bool) error {
 	if err := c.S.Need(ctx, r, core.Write, "actions"); err != nil {
+		return err
+	}
+	if err := c.S.NeedAddress(ctx); err != nil {
 		return err
 	}
 	if !c.On(r) {

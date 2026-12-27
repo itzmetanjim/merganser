@@ -116,7 +116,7 @@ func (a *Service) SetMember(ctx context.Context, org, u *User, role string, dire
 		a.Audit(ctx, org.ID, 0, "org.invite_member", map[string]any{"user": u.Login, "role": role})
 		if m.State == "pending" {
 			as := map[string]string{"admin": "an owner", "member": "a member"}[role]
-			a.SendLetter(ctx, u.Email, "You're invited to "+org.Login, &Letter{Title: "Join " + org.Login, Hello: u.Display(),
+			a.SendLetter(ctx, a.address(ctx, u), "You're invited to "+org.Login, &Letter{Title: "Join " + org.Login, Hello: u.Display(),
 				Text:   []string{a.actor(ctx).Login + " invited you to be " + as + " of the organization " + org.Login + "."},
 				Button: "Accept or decline", URL: a.Cfg.Instance.URL + "/orgs/" + org.Login + "/invitation"})
 		} else {
@@ -157,6 +157,9 @@ func (a *Service) AnswerInvite(ctx context.Context, org *User, accept bool) (*Or
 	if !accept {
 		_, err := a.DB.Exec(ctx, "DELETE FROM org_members WHERE id=?", m.ID)
 		return m, err
+	}
+	if err := a.NeedAddress(ctx); err != nil {
+		return nil, err
 	}
 	m.State = "active"
 	if err := db.Save(ctx, a.DB, m, "state"); err != nil {

@@ -110,7 +110,8 @@ type Email struct {
 	Lower    string `db:"lower_email"`
 	Verified bool   `db:"verified"`
 	Main     bool   `db:"main"`
-	Token    string `db:"token"`
+	Token    string `db:"token"`   // hash of the code in the last link
+	SentAt   int64  `db:"sent_at"` // when that went out
 }
 
 func (Email) Table() string { return "emails" }

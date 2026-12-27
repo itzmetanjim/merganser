@@ -337,7 +337,7 @@ func (w *Web) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 
 // open lists the pages of a private instance that work without signing in.
 func open(pattern string) bool {
-	for _, s := range []string{"/login", "/join", "/password", "/assets/", "/avatars/", "/verify/", "/emoji/", "/logo", "/manifest.webmanifest", "/robots.txt", "/invite/"} {
+	for _, s := range []string{"/login", "/join", "/password", "/assets/", "/avatars/", "/account/verify/", "/emoji/", "/logo", "/manifest.webmanifest", "/robots.txt", "/invite/"} {
 		if strings.HasPrefix(pattern, s) {
 			return true
 		}
@@ -469,6 +469,11 @@ func (p *Page) Is(level string) bool {
 // Off reports that a component is switched off.
 func (p *Page) Off(name string) bool { return !p.S.Cfg.Components.Map()[name] }
 
+// Held says that the viewer still has to confirm an address, see core.Held.
+func (p *Page) Held() bool {
+	return memo(p, "held", func() bool { return p.S.Held(p.Ctx, p.User) })
+}
+
 // U finds an account by ID, remembering it for the page.
 func (p *Page) U(id int64) *core.User {
 	if u := p.users[id]; u != nil {
@@ -578,6 +583,9 @@ func (p *Page) fail(err error) {
 	}
 	var e *core.Err
 	sure := errors.As(err, &e) && e.Sure
+	if e != nil {
+		msg = strings.TrimSuffix(msg, e.More)
+	}
 	if p.wantsJSON() {
 		m := M{"error": msg}
 		if sure {

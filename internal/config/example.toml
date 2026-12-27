@@ -48,7 +48,7 @@ tls = "starttls"                   # starttls, tls or none
 
 [accounts]
 registration = "open"              # open, approval, invite or closed
-verify_email = false
+verify_email = false               # new accounts confirm an address before they make things; needs [mail]
 require_two_factor = false
 session_days = 30
 default_private_repositories = false

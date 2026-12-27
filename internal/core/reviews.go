@@ -605,7 +605,7 @@ func (a *Service) ApplySuggestions(ctx context.Context, r *Repo, p *Pull, ids []
 		}
 		files[e.path] = slices.Concat(l[:e.from-1], with, l[e.to:])
 		if e.by.ID != a.actor(ctx).ID {
-			w := a.CommitPerson(e.by)
+			w := a.CommitPerson(ctx, e.by)
 			co[fmt.Sprintf("Co-authored-by: %s <%s>", w.Name, w.Email)] = true
 		}
 	}

@@ -364,7 +364,7 @@ func (a *Service) mailNote(ctx context.Context, r *Repo, u *User, e *Event, n *n
 	if e.Run != nil && e.Run.Event == "schedule" && e.Run.Attempt == 1 {
 		l.Why = "the schedule of this workflow runs in your name"
 	}
-	a.SendMail(ctx, &Mail{To: u.Email, Subject: subject, Letter: l, Headers: h})
+	a.SendMail(ctx, &Mail{To: a.address(ctx, u), Subject: subject, Letter: l, Headers: h})
 }
 
 // reasonText ends "You get this because".

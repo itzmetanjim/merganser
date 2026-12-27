@@ -83,13 +83,23 @@ func userCmd(o *options) *cobra.Command {
 				return err
 			}
 			w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-			fmt.Fprintln(w, "LOGIN\tKIND\tSTATUS\tADMIN\tSEEN")
+			fmt.Fprintln(w, "LOGIN\tKIND\tSTATUS\tADMIN\tSEEN\tADDRESS")
+			open, err := s.DB.Pairs(ctx, "SELECT t.id, 1 FROM users t WHERE "+core.Unconfirmed)
+			if err != nil {
+				return err
+			}
 			for _, u := range l {
 				seen := "never"
 				if u.SeenAt > 0 {
 					seen = time.Unix(u.SeenAt, 0).Format("2006-01-02")
 				}
-				fmt.Fprintf(w, "%s\t%s\t%s\t%v\t%s\n", u.Login, u.Kind, u.Status, u.Admin, seen)
+				address := "confirmed"
+				if u.Kind != core.KindUser {
+					address = ""
+				} else if open[u.ID] != 0 {
+					address = "not confirmed"
+				}
+				fmt.Fprintf(w, "%s\t%s\t%s\t%v\t%s\t%s\n", u.Login, u.Kind, u.Status, u.Admin, seen, address)
 			}
 			return w.Flush()
 		})},
@@ -121,6 +131,18 @@ func userCmd(o *options) *cobra.Command {
 			u.Status = "active"
 			return s.SaveUser(ctx, u, "status")
 		}),
+		&cobra.Command{Use: "confirm <login> [address]", Short: "Confirm an email address of somebody without a mail, by default the main one", Args: cobra.RangeArgs(1, 2), RunE: with(o, func(ctx context.Context, s *core.Service, a []string) error {
+			u, err := s.UserByLogin(ctx, a[0])
+			if err != nil {
+				return fmt.Errorf("%s: %w", a[0], err)
+			}
+			e, err := s.ConfirmEmail(ctx, u, strings.Join(a[1:], ""))
+			if err != nil {
+				return err
+			}
+			fmt.Printf("%s of %s is confirmed\n", e.Email, u.Login)
+			return nil
+		})},
 		deleteCmd(o),
 		set("drop-two-factor", "Remove the second step of somebody who lost it", func(ctx context.Context, s *core.Service, u *core.User) error {
 			return s.DisableTOTP(ctx, u)

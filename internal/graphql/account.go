@@ -325,8 +325,11 @@ func init() {
 	def[*core.User]("User Organization", map[string]any{
 		"name": "Name", "location": "Location", "websiteUrl": "Website",
 		"email": func(e *E, u *core.User) any {
-			if u.EmailPublic || u.ID == e.me() {
+			if u.ID == e.me() {
 				return kept(u.Email)
+			}
+			if s := e.S.PublicEmail(e.ctx, u); s != "" {
+				return kept(s)
 			}
 			return kept("")
 		},

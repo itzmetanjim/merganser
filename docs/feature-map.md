@@ -81,6 +81,7 @@ gaps in the notes. Notes also say what was only tried against a stand-in.
 | Personal tokens with scopes, tokens limited to repositories | Core | done | |
 | OAuth apps, device flow | Component `apps` | done | Needed for `gh auth login` in a browser |
 | Installable apps with short-lived tokens | Component `apps` | done | |
+| Confirming an email address before making things | `verify_email` | done | Off by default. Holds back what GitHub holds back. See [Confirmed addresses](setup.md#confirmed-addresses) |
 | Deleting an account, one's own or as an administrator | Core | done | On the web, over the API and on the command line. Unlike at GitHub, only the last owner of an organization has to hand it over first |
 | Audit log | Core | done | |
 | SAML, SCIM, managed users | Left out for now | | OpenID Connect covers self-hosted needs |

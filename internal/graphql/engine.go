@@ -320,7 +320,7 @@ func (e *E) report(f *ast.Field, path []any, err error) {
 		x.Type, x.Message, x.Extensions = g.Type, g.Message, g.Extensions
 	case errors.As(err, &c):
 		x.Type = map[int]string{404: "NOT_FOUND", 403: "FORBIDDEN", 401: "FORBIDDEN", 422: "UNPROCESSABLE", 409: "UNPROCESSABLE"}[c.Status]
-		x.Message = c.Message
+		x.Message = c.Message + c.More
 		if len(c.Fields) > 0 {
 			l := []string{}
 			for _, y := range c.Fields {

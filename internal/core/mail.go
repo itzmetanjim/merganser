@@ -145,37 +145,49 @@ func (m *Mail) Bytes(from mail.Address, host string) []byte {
 	return b.Bytes()
 }
 
-func (a *Service) sendSMTP(ctx context.Context, m *Mail) error {
+// dialMail reaches the mail server and signs in there.
+func (a *Service) dialMail(ctx context.Context) (*smtp.Client, error) {
 	c := a.Cfg.Mail
 	addr := net.JoinHostPort(c.Host, strconv.Itoa(c.Port))
 	d := &net.Dialer{Timeout: 20 * time.Second}
 	var conn net.Conn
 	var err error
 	if c.TLS == "tls" {
-		conn, err = tls.DialWithDialer(d, "tcp", addr, &tls.Config{ServerName: c.Host})
+		conn, err = (&tls.Dialer{NetDialer: d, Config: &tls.Config{ServerName: c.Host}}).DialContext(ctx, "tcp", addr)
 	} else {
 		conn, err = d.DialContext(ctx, "tcp", addr)
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
+	defer context.AfterFunc(ctx, func() { conn.Close() })() // a silent server doesn't hold up the end
 	conn.SetDeadline(time.Now().Add(time.Minute))
 	s, err := smtp.NewClient(conn, c.Host)
 	if err != nil {
 		conn.Close()
-		return err
+		return nil, err
 	}
-	defer s.Close()
 	if c.TLS == "starttls" {
 		if err := s.StartTLS(&tls.Config{ServerName: c.Host}); err != nil {
-			return fmt.Errorf("the mail server doesn't take TLS: %w", err)
+			s.Close()
+			return nil, fmt.Errorf("the mail server doesn't take TLS: %w", err)
 		}
 	}
 	if c.User != "" {
 		if err := s.Auth(smtp.PlainAuth("", c.User, c.Password, c.Host)); err != nil {
-			return err
+			s.Close()
+			return nil, err
 		}
 	}
+	return s, nil
+}
+
+func (a *Service) sendSMTP(ctx context.Context, m *Mail) error {
+	s, err := a.dialMail(ctx)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
 	from := a.from()
 	if err := s.Mail(from.Address); err != nil {
 		return err

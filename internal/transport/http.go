@@ -75,6 +75,9 @@ func target(ctx context.Context, s *core.Service, name string, write bool) (core
 			if err := s.NeedSnippet(ctx, x); err != nil {
 				return t, err
 			}
+			if err := s.NeedAddress(ctx); err != nil {
+				return t, err
+			}
 		}
 		t.Snippet = x
 		return t, nil

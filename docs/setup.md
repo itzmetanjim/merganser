@@ -187,6 +187,47 @@ and don't tell whether they were read. Pictures in comments become links.
 - **Links in mails** are stored as hashes, and mails that wait to be sent are
   encrypted with `secret.key`.
 
+### Confirmed addresses
+
+With a mail server, everybody who joins gets a mail with a link that confirms the
+address. An address that isn't confirmed never counts for the commits of
+somebody, for a new password or for an invitation. By default that is all.
+
+```toml
+[accounts]
+verify_email = true
+```
+
+With this, new accounts have to confirm an address before they make things.
+GitHub [holds the same things back](https://docs.github.com/en/account-and-profile/reference/email-addresses-reference).
+
+| Until an address is confirmed | |
+| --- | --- |
+| Can't | make, fork or import repositories; open issues, pull requests and discussions; comment and review, on snippets as well; give stars; make or change projects and snippets; make access tokens; let programs and devices in or install apps; start workflows, by hand or by a push; join organizations; get mail about what happens |
+| Can | sign in; look around; make an organization; change settings, SSH keys included; accept an invitation to a repository, pull from it and push to it; follow, watch and react |
+
+It is the same on the web, in both APIs and with git. The answer is `403` with the
+reason. What such an account commits on the web has its `noreply` address.
+
+- **Nobody is locked out by turning it on.** It is for accounts made after the
+  start that first had the setting. Older ones go on as before, and so do those
+  that run the instance, and bots. Turning it off and on again draws the line
+  anew. Without `[mail] host` it does nothing, and the log and Administration say
+  so. When the mail server can't be reached at the start, the log says that too.
+- **People** see a note on each page, can have the mail sent again and can use
+  another address when they mistyped it: the first one that is confirmed becomes
+  the main one. Five mails in 15 minutes are the limit.
+- **A link** works for a day. Whoever is signed in to the account only opens it.
+  Anywhere else it shows a button, because programs that look through mail open
+  links too.
+- **No need to confirm** have accounts that an administrator makes, those whose
+  sign-in provider says that the address is right (`email_verified`), and people
+  who join by the link in a mail with an invitation, with the address that it
+  went to. When the link of the invitation was passed on in another way, they
+  confirm it like others.
+- **By hand**, without a mail: Administration, People, *Confirm their address*,
+  with a filter for those who didn't, or `merganser user confirm NAME`.
+
 ## Files
 
 Attachments, release files, packages, large files, logs and artifacts go to the
@@ -233,6 +274,13 @@ bucket.
 Stop the server, take a backup as above, replace the program and start it again.
 The start brings the database up to date, and there is no way back.
 
+Coming from a build in which `verify_email` did nothing:
+
+- If your configuration has `verify_email = true`, it works from the first start
+  on, for accounts made after it. See [Confirmed addresses](#confirmed-addresses).
+- The link that confirms an address works for a day. Those that are on their way
+  get a day from the first start on.
+
 Coming from a build from before the evening of 27 December 2026:
 
 - SSH keys that were added in the settings but didn't show there show now.
@@ -267,6 +315,7 @@ the server is well.
 | Command | |
 | --- | --- |
 | `merganser user list` | Accounts |
+| `merganser user confirm NAME` | Confirm the email address of somebody without a mail |
 | `merganser user suspend NAME` | Lock somebody out; `activate` lets them in again |
 | `merganser user delete NAME` | Delete an account with everything it owns, after asking; `--yes` doesn't ask |
 | `merganser user drop-two-factor NAME` | For a lost phone |

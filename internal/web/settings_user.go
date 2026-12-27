@@ -313,11 +313,14 @@ func (w *Web) userSettingsSave(p *Page) error {
 		switch p.F("do") {
 		case "add":
 			if _, err = s.AddEmail(p.Ctx, u, mail); err == nil && s.Cfg.Mail.Host != "" {
-				return p.Back("A mail to confirm the address is on its way.")
+				return p.Back("A mail to confirm the address is on its way to " + mail + ".")
 			}
 		case "main":
 			err = s.SetMainEmail(p.Ctx, u, mail)
 		case "again":
+			if mail == "" {
+				mail = u.Email
+			}
 			if err = s.VerifyAgain(p.Ctx, u, mail); err == nil {
 				return p.Back("A new mail is on its way to " + mail + ". The link in an older one no longer works.")
 			}
@@ -625,6 +628,9 @@ var finePerms = [][3]string{{"metadata", "Basics", "See the repository"}, {"cont
 	{"members", "Members", "Members and teams of organizations"}, {"organization_administration", "Organization settings", "Settings of organizations"}, {"organization_projects", "Projects", "Projects of organizations"}, {"organization_hooks", "Organization webhooks", "Webhooks of organizations"}}
 
 func (w *Web) tokenForm(p *Page) error {
+	if err := w.S.NeedAddress(p.Ctx); err != nil {
+		return err
+	}
 	if err := w.S.Sure(p.Ctx); err != nil {
 		return err // better now than once the form is filled in
 	}
@@ -674,6 +680,9 @@ func scopeTree(on string) []scopeNode {
 }
 
 func (w *Web) tokenCreate(p *Page) error {
+	if err := w.S.NeedAddress(p.Ctx); err != nil {
+		return err
+	}
 	if err := w.S.Sure(p.Ctx); err != nil {
 		return err
 	}

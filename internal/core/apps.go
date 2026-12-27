@@ -222,6 +222,9 @@ func (a *Service) Authorize(ctx context.Context, x *App, scopes []string, redire
 	if v.User == nil || v.Token != nil {
 		return "", ErrLogin
 	}
+	if err := a.NeedAddress(ctx); err != nil {
+		return "", err
+	}
 	a.recordGrant(ctx, x, v.User, scopes)
 	code := RandHex(20)
 	b, _ := json.Marshal(oauthCode{x.ID, v.User.ID, scopes, redirect, challenge})
@@ -349,6 +352,11 @@ func (a *Service) AnswerDevice(ctx context.Context, code string, allow bool) err
 	if v.User == nil || v.Token != nil {
 		return ErrLogin
 	}
+	if allow {
+		if err := a.NeedAddress(ctx); err != nil {
+			return err
+		}
+	}
 	d, x, err := a.FindDevice(ctx, code)
 	if err != nil {
 		return err
@@ -451,6 +459,9 @@ func (a *Service) ViewerByJWT(ctx context.Context, s string) (*Viewer, error) {
 // Install puts an app on an account. Without repos it gets all of them.
 func (a *Service) Install(ctx context.Context, x *App, owner *User, repos []int64) (*Installation, error) {
 	if err := a.NeedOwner(ctx, owner); err != nil {
+		return nil, err
+	}
+	if err := a.NeedAddress(ctx); err != nil {
 		return nil, err
 	}
 	if x.Kind != AppInstallable || !x.Public && x.OwnerID != owner.ID {

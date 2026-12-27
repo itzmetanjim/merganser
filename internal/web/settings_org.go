@@ -235,6 +235,10 @@ func (w *Web) admin(p *Page) error {
 		if s.Cfg.Mail.Host == "" {
 			warn = append(warn, "No mail server is set up, so nobody gets mail and lost passwords can only be reset here.")
 		}
+		warn = append(warn, s.Cfg.Warnings()...)
+		if l, _ := db.Vals[string](p.Ctx, s.DB, "SELECT error FROM queue WHERE kind='mail' AND tries>0 ORDER BY id DESC LIMIT 1"); len(l) > 0 && s.Holding() {
+			warn = append(warn, "Some mail can't be sent at the moment ("+l[0]+"), so new people may not get the link that confirms their address. You can confirm it for them under People.")
+		}
 		if strings.HasPrefix(s.Cfg.Instance.URL, "http://") && !strings.Contains(s.Cfg.Instance.URL, "localhost") && !strings.Contains(s.Cfg.Instance.URL, "127.0.0.1") {
 			warn = append(warn, "The address starts with http://, so passwords and tokens travel in the open.")
 		}
@@ -248,7 +252,9 @@ func (w *Web) admin(p *Page) error {
 		c, a := like("(t.lower_login || ' ' || LOWER(t.name) || ' ' || LOWER(t.email))")
 		c = "t.kind=? AND t.host=''" + c
 		a = append([]any{kind}, a...)
-		if x := p.Q("status"); x != "" {
+		if x := p.Q("status"); x == "unconfirmed" {
+			c += " AND " + core.Unconfirmed
+		} else if x != "" {
 			c, a = c+" AND t.status=?", append(a, x)
 		}
 		total := n("SELECT COUNT(*) FROM users t WHERE "+c, a...)
@@ -262,6 +268,11 @@ func (w *Web) admin(p *Page) error {
 		}
 		d["L"], d["Pager"], d["Kind"], d["Q"] = l, p.pager(per, int(total)), kind, p.Q("q")
 		d["Repos"], _ = s.DB.Pairs(p.Ctx, "SELECT owner_id, COUNT(*) FROM repos GROUP BY owner_id")
+		var ids []int64
+		for _, u := range l {
+			ids = append(ids, u.ID)
+		}
+		d["Unconfirmed"], _ = s.DB.Pairs(p.Ctx, "SELECT t.id, 1 FROM users t WHERE t.id IN (?) AND "+core.Unconfirmed, ids)
 		if v := s.Take(p.Ctx, "admin-show:"+itoa(p.User.ID)); v != "" {
 			d["Secret"], _ = s.Unseal(v)
 		}
@@ -423,6 +434,11 @@ func (w *Web) adminSave(p *Page) error {
 			}
 		case "no-second":
 			err = s.DisableTOTP(p.Ctx, u)
+		case "confirm":
+			var e *core.Email
+			if e, err = s.ConfirmEmail(p.Ctx, u, ""); err == nil {
+				return p.Back(e.Email + " is confirmed.")
+			}
 		default:
 			return core.ErrNotFound
 		}

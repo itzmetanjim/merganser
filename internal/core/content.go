@@ -113,7 +113,7 @@ func (a *Service) webPeople(ctx context.Context, au, co *git.Person) (author, co
 			u = a.CIBot(ctx)
 		}
 	}
-	author, committer = a.CommitPerson(u), a.WebCommitter()
+	author, committer = a.CommitPerson(ctx, u), a.WebCommitter()
 	sign = a.SignCommit
 	if au != nil {
 		author = *au

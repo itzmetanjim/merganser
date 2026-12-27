@@ -47,6 +47,9 @@ func (a *Service) CreateSnippet(ctx context.Context, desc string, public bool, f
 	if err != nil {
 		return nil, err
 	}
+	if err := a.NeedAddress(ctx); err != nil {
+		return nil, err
+	}
 	if !a.Cfg.Components.Snippets {
 		return nil, ErrNotFound
 	}
@@ -152,6 +155,9 @@ func (a *Service) EditSnippet(ctx context.Context, s *Snippet, desc *string, pub
 	if err := a.NeedSnippet(ctx, s); err != nil {
 		return err
 	}
+	if err := a.NeedAddress(ctx); err != nil {
+		return err
+	}
 	defer a.Lock("snippet:" + s.UID)()
 	if len(files) > 0 {
 		if err := a.writeSnippet(ctx, s, a.SnippetGit(s), files); err != nil {
@@ -225,6 +231,9 @@ func (a *Service) ForkSnippet(ctx context.Context, s *Snippet) (*Snippet, error)
 	if err != nil {
 		return nil, err
 	}
+	if err := a.NeedAddress(ctx); err != nil {
+		return nil, err
+	}
 	if have, err := db.One[Snippet](ctx, a.DB, "WHERE t.owner_id=? AND t.fork_of=?", u.ID, s.ID); err == nil {
 		return have, nil
 	}
@@ -245,6 +254,9 @@ func (a *Service) StarSnippet(ctx context.Context, s *Snippet, on bool) error {
 		return err
 	}
 	if on {
+		if err := a.NeedAddress(ctx); err != nil {
+			return err
+		}
 		_, err = a.DB.Exec(ctx, "INSERT INTO snippet_stars (user_id,snippet_id,created_at) VALUES (?,?,?) ON CONFLICT DO NOTHING", u.ID, s.ID, db.Now())
 	} else {
 		_, err = a.DB.Exec(ctx, "DELETE FROM snippet_stars WHERE user_id=? AND snippet_id=?", u.ID, s.ID)
@@ -296,6 +308,9 @@ func (a *Service) Snippets(ctx context.Context, f SnippetFilter) ([]*Snippet, in
 func (a *Service) AddSnippetComment(ctx context.Context, s *Snippet, body string) (*Comment, error) {
 	u, err := NeedScope(ctx, "gist", "gists", true)
 	if err != nil {
+		return nil, err
+	}
+	if err := a.NeedAddress(ctx); err != nil {
 		return nil, err
 	}
 	if a.Blocked(ctx, s.OwnerID, u.ID) {

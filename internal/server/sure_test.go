@@ -25,9 +25,10 @@ import (
 // in as sub, and notes what it was asked.
 type provider struct {
 	*httptest.Server
-	key   *rsa.PrivateKey
-	sub   string
-	asked url.Values
+	key    *rsa.PrivateKey
+	sub    string
+	unsure bool // it doesn't vouch for the address
+	asked  url.Values
 }
 
 func newProvider(t *testing.T) *provider {
@@ -55,7 +56,7 @@ func newProvider(t *testing.T) *provider {
 	})
 	m.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
 		head, _ := json.Marshal(map[string]string{"alg": "RS256", "kid": "k", "typ": "JWT"})
-		body, _ := json.Marshal(map[string]any{"iss": p.URL, "aud": "forge", "sub": p.sub, "nonce": p.asked.Get("nonce"), "iat": time.Now().Unix(), "exp": time.Now().Add(time.Hour).Unix(), "email": p.sub + "@example.net", "email_verified": true, "preferred_username": "out-" + p.sub})
+		body, _ := json.Marshal(map[string]any{"iss": p.URL, "aud": "forge", "sub": p.sub, "nonce": p.asked.Get("nonce"), "iat": time.Now().Unix(), "exp": time.Now().Add(time.Hour).Unix(), "email": p.sub + "@example.net", "email_verified": !p.unsure, "preferred_username": "out-" + p.sub})
 		s := b64(head) + "." + b64(body)
 		sum := sha256.Sum256([]byte(s))
 		sig, _ := rsa.SignPKCS1v15(rand.Reader, k, crypto.SHA256, sum[:])

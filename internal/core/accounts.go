@@ -137,8 +137,8 @@ func (a *Service) Noreply(u *User) string {
 }
 
 // CommitPerson is the name and address for commits made on the web.
-func (a *Service) CommitPerson(u *User) git.Person {
-	e := u.Email
+func (a *Service) CommitPerson(ctx context.Context, u *User) git.Person {
+	e := a.address(ctx, u)
 	if u.Prefs.V.KeepEmailPrivate || e == "" {
 		e = a.Noreply(u)
 	}
@@ -156,6 +156,7 @@ type NewUser struct {
 	Admin                        bool
 	Verified                     bool   // the address is known to be right
 	Status                       string // defaults to active
+	Proof                        string // from the mail with the invitation, see provenInvite
 }
 
 // CreateUser makes an account for a person. The first one runs the instance.
@@ -199,104 +200,6 @@ func (a *Service) CreateUser(ctx context.Context, n NewUser) (*User, error) {
 		return nil
 	})
 	return u, err
-}
-
-// sendVerify mails a link that shows that an address is theirs. Only its hash
-// is kept. An older link stops working.
-func (a *Service) sendVerify(ctx context.Context, u *User, e *Email) error {
-	code := RandToken(32)
-	e.Token = HashToken(code)
-	if err := db.Save(ctx, a.DB, e, "token"); err != nil {
-		return err
-	}
-	return a.SendLetter(ctx, e.Email, "Confirm your email address", &Letter{Title: "Confirm your email address", Hello: u.Display(),
-		Text:   []string{"Please confirm that " + e.Email + " is yours, so that " + a.Cfg.Instance.Name + " can use it for your account " + u.Login + "."},
-		Button: "Confirm this address", URL: a.Cfg.Instance.URL + "/account/verify/" + code,
-		After: []string{"If you didn't ask for this, you can ignore it."}})
-}
-
-// VerifyEmail confirms an address by the code that was sent to it.
-func (a *Service) VerifyEmail(ctx context.Context, token string) error {
-	if token == "" {
-		return ErrNotFound
-	}
-	n, err := a.DB.Exec(ctx, "UPDATE emails SET verified=1, token='' WHERE token=?", HashToken(token))
-	if err == nil && n == 0 {
-		return ErrNotFound
-	}
-	return err
-}
-
-// VerifyAgain mails a new link for an address that isn't confirmed yet.
-func (a *Service) VerifyAgain(ctx context.Context, u *User, email string) error {
-	e, err := db.One[Email](ctx, a.DB, "WHERE t.user_id=? AND t.lower_email=? AND t.verified=0", u.ID, lower(email))
-	if err != nil {
-		return notFound(err)
-	}
-	if a.Cfg.Mail.Host == "" {
-		return Bad(422, "This instance can't send mail.")
-	}
-	if a.tooMany(ctx, fmt.Sprintf("verify:%d", u.ID), 5) {
-		return errTries
-	}
-	return a.sendVerify(ctx, u, e)
-}
-
-// AddEmail adds an address to an account.
-func (a *Service) AddEmail(ctx context.Context, u *User, email string) (*Email, error) {
-	if err := a.Sure(ctx); err != nil {
-		return nil, err
-	}
-	m, err := mail.ParseAddress(email)
-	if err != nil {
-		return nil, Invalid("UserEmail", "email", "invalid", "That isn't an email address.")
-	}
-	if a.DB.Has(ctx, "SELECT 1 FROM emails WHERE lower_email=?", lower(m.Address)) {
-		return nil, Invalid("UserEmail", "email", "already_exists", "That email address is already in use.")
-	}
-	e := &Email{UserID: u.ID, Email: m.Address, Lower: lower(m.Address), Verified: a.Cfg.Mail.Host == ""}
-	if err := db.Insert(ctx, a.DB, e); err != nil {
-		return nil, err
-	}
-	if !e.Verified {
-		err = a.sendVerify(ctx, u, e)
-	}
-	return e, err
-}
-
-// RemoveEmail removes an address, but never the main one.
-func (a *Service) RemoveEmail(ctx context.Context, u *User, email string) error {
-	e, err := db.One[Email](ctx, a.DB, "WHERE t.user_id=? AND t.lower_email=?", u.ID, lower(email))
-	if err != nil {
-		return notFound(err)
-	}
-	if e.Main {
-		return Invalid("UserEmail", "email", "custom", "Choose another main address first.")
-	}
-	_, err = a.DB.Exec(ctx, "DELETE FROM emails WHERE id=?", e.ID)
-	return err
-}
-
-// SetMainEmail picks the address for mail and commits.
-func (a *Service) SetMainEmail(ctx context.Context, u *User, email string) error {
-	if err := a.Sure(ctx); err != nil {
-		return err
-	}
-	e, err := db.One[Email](ctx, a.DB, "WHERE t.user_id=? AND t.lower_email=? AND t.verified=1", u.ID, lower(email))
-	if err != nil {
-		return notFound(err)
-	}
-	return a.DB.Tx(ctx, func(ctx context.Context) error {
-		a.DB.Exec(ctx, "UPDATE emails SET main=0 WHERE user_id=?", u.ID)
-		a.DB.Exec(ctx, "UPDATE emails SET main=1 WHERE id=?", e.ID)
-		u.Email = e.Email
-		return a.SaveUser(ctx, u, "email")
-	})
-}
-
-// Emails lists the addresses of a user, main one first.
-func (a *Service) Emails(ctx context.Context, id int64) ([]*Email, error) {
-	return db.Many[Email](ctx, a.DB, "WHERE t.user_id=? ORDER BY t.main DESC, t.id", id)
 }
 
 // How passwords are stored: Argon2id with these costs. Raise them here, and
@@ -383,7 +286,13 @@ func (a *Service) SignIn(ctx context.Context, who, password string) (*User, erro
 	}
 	var u *User
 	if strings.Contains(who, "@") {
-		u = a.UserByEmail(ctx, who)
+		if u = a.UserByEmail(ctx, who); u == nil {
+			// One that isn't confirmed will do as well, as the password
+			// decides.
+			if ids, _ := db.Vals[int64](ctx, a.DB, "SELECT user_id FROM emails WHERE lower_email=?", lower(who)); len(ids) > 0 {
+				u, _ = db.ByID[User](ctx, a.DB, ids[0])
+			}
+		}
 	} else {
 		u, _ = db.One[User](ctx, a.DB, "WHERE t.lower_login=?", lower(who))
 	}

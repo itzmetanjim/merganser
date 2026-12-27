@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -134,14 +135,18 @@ func (w *Web) joinForm(p *Page) error {
 }
 
 func (w *Web) join(p *Page) error {
-	u, err := w.S.Join(p.Ctx, core.NewUser{Login: p.F("login"), Name: p.F("name"), Email: p.F("email"), Password: p.R.FormValue("password")}, p.V("code"))
+	u, err := w.S.Join(p.Ctx, core.NewUser{Login: p.F("login"), Name: p.F("name"), Email: p.F("email"), Password: p.R.FormValue("password"), Proof: p.Q("proof")}, p.V("code"))
 	if err != nil {
 		return err
 	}
-	if u.Status == "pending" {
-		return p.Go("/login", "Your account was made. An administrator has to approve it before you can sign in.")
+	mailed := ""
+	if !w.S.DB.Has(p.Ctx, "SELECT 1 FROM emails WHERE user_id=? AND verified=1", u.ID) {
+		mailed = " A mail to confirm your address is on its way to " + u.Email + "."
 	}
-	p.flash("ok", "Welcome, "+u.Display()+".")
+	if u.Status == "pending" {
+		return p.Go("/login", "Your account was made. An administrator has to approve it before you can sign in."+mailed)
+	}
+	p.flash("ok", "Welcome, "+u.Display()+"."+mailed)
 	return w.enter(p, u, "/")
 }
 
@@ -171,11 +176,39 @@ func (w *Web) reset(p *Page) error {
 	return p.Go("/login", "If the address is known here, a mail with a link is on its way.")
 }
 
+// verify is where the link in a mail leads. Whoever is signed in to the account
+// is done at once. Everybody else presses a button first, since programs that
+// look through mail open the links in it as well.
 func (w *Web) verify(p *Page) error {
-	if err := w.S.VerifyEmail(p.Ctx, p.V("code")); err != nil {
-		return core.Bad(404, "This link was used already.")
+	e, err := w.S.LinkedEmail(p.Ctx, p.V("code"))
+	d := M{"Title": "Email address", "E": e, "Old": errors.Is(err, core.ErrLinkOld)}
+	mine := false
+	if e != nil {
+		d["For"], mine = p.U(e.UserID), p.User != nil && p.User.ID == e.UserID
 	}
-	return p.Go("/", "Thank you, the address is confirmed.")
+	d["Mine"] = mine
+	switch {
+	case errors.Is(err, core.ErrLinkOld), errors.Is(err, core.ErrLinkGone):
+		if p.wantsJSON() {
+			return err
+		}
+		return p.render(core.StatusOf(err), "auth/address", d)
+	case err != nil:
+		return err
+	case !e.Verified && !mine && p.R.Method != "POST":
+		d["Ask"] = true
+		return p.Render("auth/address", d)
+	}
+	msg := "Thank you, " + e.Email + " is confirmed."
+	if e.Verified {
+		msg = e.Email + " is confirmed already."
+	} else if _, err := w.S.VerifyEmail(p.Ctx, p.V("code")); err != nil {
+		return err
+	}
+	if p.User == nil {
+		return p.Go("/login", msg)
+	}
+	return p.Go("/", msg)
 }
 
 func (w *Web) passkeyAsk(p *Page) error {
@@ -310,6 +343,9 @@ func (w *Web) oauthForm(p *Page) error {
 	// Those who said yes to the same before go straight on.
 	if w.S.Granted(p.Ctx, x, p.User.ID, scopes) && q.Get("prompt") != "consent" && x.Kind == core.AppOAuth && !x.PublicOnly {
 		return w.oauthCode(p, x, scopes, to, d["Challenge"].(string), q.Get("state"))
+	}
+	if err := w.S.NeedAddress(p.Ctx); err != nil {
+		return err
 	}
 	if err := w.S.Sure(p.Ctx); err != nil {
 		return err

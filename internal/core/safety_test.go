@@ -203,24 +203,24 @@ func TestHiddenCodes(t *testing.T) {
 	first := link("ada@example.com", "/account/verify/")
 	ok(t, a.VerifyAgain(ctx, ada, "ada@example.com"))
 	second := link("ada@example.com", "/account/verify/")
-	fails(t, a.VerifyEmail(ctx, first), 404, "")
+	_, err := a.VerifyEmail(ctx, first)
+	fails(t, err, 404, "newer")
 	if a.UserByEmail(ctx, "ada@example.com") != nil {
 		t.Error("the address counts before it is confirmed")
 	}
-	ok(t, a.VerifyEmail(ctx, second))
-	fails(t, a.VerifyEmail(ctx, second), 404, "")
-	fails(t, a.VerifyAgain(ctx, ada, "ada@example.com"), 404, "")
+	must1(a.VerifyEmail(ctx, second))(t)
+	fails(t, a.VerifyAgain(ctx, ada, "ada@example.com"), 422, "already")
 	if a.UserByEmail(ctx, "ada@example.com") == nil {
 		t.Error("the address isn't confirmed")
 	}
 
 	x := must1(a.InviteUser(root, "bo@example.com", nil, ""))(t)
-	code := link("bo@example.com", "/invite/")
+	code, _, _ := strings.Cut(link("bo@example.com", "/invite/"), "?")
 	if a.InviteLink(x) != "http://forge.test/invite/"+code {
 		t.Errorf("the page for administrators shows %s", a.InviteLink(x))
 	}
 	a.Cfg.Accounts.Registration = "invite"
-	_, err := a.Join(context.Background(), NewUser{Login: "bo", Email: "bo@example.com", Password: "a small boat"}, x.Code)
+	_, err = a.Join(context.Background(), NewUser{Login: "bo", Email: "bo@example.com", Password: "a small boat"}, x.Code)
 	fails(t, err, 404, "") // what is in the database is no invitation
 	must1(a.Join(context.Background(), NewUser{Login: "bo", Email: "bo@example.com", Password: "a small boat"}, code))(t)
 
@@ -247,7 +247,7 @@ func TestHiddenCodes(t *testing.T) {
 	if a.DB.Has(root, "SELECT 1 FROM emails WHERE token=?", oldLink) || a.DB.Has(root, "SELECT 1 FROM invites WHERE code=? OR sealed=?", oldInvite, oldInvite) {
 		t.Error("old codes are still readable")
 	}
-	ok(t, a.VerifyEmail(root, oldLink))
+	must1(a.VerifyEmail(root, oldLink))(t)
 	if y := must1(a.Invitation(root, oldInvite))(t); a.InviteLink(y) != "http://forge.test/invite/"+oldInvite {
 		t.Errorf("the old invitation leads to %s", a.InviteLink(y))
 	}

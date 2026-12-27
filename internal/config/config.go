@@ -99,7 +99,7 @@ type Mail struct {
 // Accounts says who can join and how sign-in works.
 type Accounts struct {
 	Registration   string   `toml:"registration"` // open, approval, invite or closed
-	VerifyEmail    bool     `toml:"verify_email"`
+	VerifyEmail    bool     `toml:"verify_email"` // see core.Held
 	RequireTwoStep bool     `toml:"require_two_factor"`
 	SessionDays    int      `toml:"session_days"`
 	DefaultPrivate bool     `toml:"default_private_repositories"`
@@ -416,6 +416,15 @@ func (c *Config) finish() error {
 		return fmt.Errorf("federation.mode must be open or allow, not %q", c.Federation.Mode)
 	}
 	return c.AI.check()
+}
+
+// Warnings are settings that don't work together.
+func (c *Config) Warnings() []string {
+	var out []string
+	if c.Accounts.VerifyEmail && c.Mail.Host == "" {
+		out = append(out, "accounts.verify_email is on, but there is no mail server in [mail], so nobody could confirm an address. Until there is one, new addresses count as confirmed and nothing is held back.")
+	}
+	return out
 }
 
 // Path is the file the configuration came from.

@@ -57,6 +57,9 @@ func (a *Service) NeedProject(ctx context.Context, p *Project, need Level) error
 	if p.Closed && need == Write {
 		return Bad(422, "This project is closed.")
 	}
+	if need == Write {
+		return a.NeedAddress(ctx)
+	}
 	return nil
 }
 
@@ -77,6 +80,9 @@ func (a *Service) CreateProject(ctx context.Context, owner *User, title string) 
 	}
 	if owner.ID != u.ID && !a.IsMember(ctx, owner.ID, u.ID) && !u.Admin {
 		return nil, ErrForbidden
+	}
+	if err := a.NeedAddress(ctx); err != nil {
+		return nil, err
 	}
 	if title = strings.TrimSpace(title); title == "" {
 		return nil, Invalid("ProjectV2", "title", "missing_field", "A project needs a title.")
@@ -140,6 +146,9 @@ func (a *Service) ProjectByID(ctx context.Context, id int64) (*Project, error) {
 // SaveProject stores changes to a project.
 func (a *Service) SaveProject(ctx context.Context, p *Project) error {
 	if err := a.NeedProject(ctx, p, Admin); err != nil {
+		return err
+	}
+	if err := a.NeedAddress(ctx); err != nil {
 		return err
 	}
 	if p.UpdatedAt = db.Now(); p.Closed && p.ClosedAt == 0 {
@@ -227,6 +236,9 @@ func (a *Service) CopyProject(ctx context.Context, src *Project, owner *User, ti
 // LinkProject ties a project to a repository, or unties it.
 func (a *Service) LinkProject(ctx context.Context, p *Project, r *Repo, on bool) error {
 	if err := a.NeedProject(ctx, p, Admin); err != nil {
+		return err
+	}
+	if err := a.NeedAddress(ctx); err != nil {
 		return err
 	}
 	if err := a.Need(ctx, r, Write, "metadata"); err != nil {

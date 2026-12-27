@@ -188,6 +188,9 @@ func configCmd(o *options) *cobra.Command {
 				}
 			}
 			fmt.Printf("on    %s\noff   %s\n", strings.Join(on, ", "), strings.Join(off, ", "))
+			for _, s := range c.Warnings() {
+				fmt.Printf("\nBut: %s\n", s)
+			}
 			return nil
 		}},
 		&cobra.Command{Use: "init [file]", Short: "Write a configuration to start from", Args: cobra.MaximumNArgs(1), RunE: func(cmd *cobra.Command, a []string) error {

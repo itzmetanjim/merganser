@@ -53,6 +53,9 @@ func (a *API) misc() {
 		if b.Payload == nil {
 			b.Payload = M{}
 		}
+		if err := c.S.NeedAddress(c.Ctx); err != nil {
+			return err
+		}
 		c.S.Emit(c.Ctx, &core.Event{Name: "repository_dispatch", Action: b.Type, Repo: r, Sender: c.Viewer().User, Extra: M{"branch": r.Branch, "client_payload": b.Payload}})
 		return c.None()
 	})

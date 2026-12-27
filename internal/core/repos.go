@@ -66,6 +66,9 @@ func (a *Service) mayCreate(ctx context.Context, owner *User, visibility string)
 	if v.User.Remote() {
 		return Forbid("Accounts of other instances can't own repositories here.")
 	}
+	if err := a.NeedAddress(ctx); err != nil {
+		return err
+	}
 	if owner.ID == v.User.ID || v.User.Admin {
 		if n := a.Cfg.Limits.ReposPerUser; n > 0 && !v.User.Admin && !owner.IsOrg() {
 			if have, _ := a.DB.Int(ctx, "SELECT COUNT(*) FROM repos WHERE owner_id=?", owner.ID); have >= int64(n) {
@@ -690,7 +693,7 @@ func (a *Service) Generate(ctx context.Context, src *Repo, to *User, n NewRepo, 
 		if err != nil {
 			return nil, err
 		}
-		id, err := g.CommitTree(ctx, c.Tree, nil, a.CommitPerson(From(ctx).User), a.WebCommitter(), "Initial commit", a.SignCommit)
+		id, err := g.CommitTree(ctx, c.Tree, nil, a.CommitPerson(ctx, From(ctx).User), a.WebCommitter(), "Initial commit", a.SignCommit)
 		if err != nil {
 			return nil, err
 		}
@@ -801,6 +804,11 @@ func (a *Service) Star(ctx context.Context, r *Repo, on bool) error {
 	if on && a.Blocked(ctx, r.OwnerID, u.ID) {
 		return ErrForbidden
 	}
+	if on {
+		if err := a.NeedAddress(ctx); err != nil {
+			return err
+		}
+	}
 	var n int64
 	if on {
 		n, err = a.DB.Exec(ctx, "INSERT INTO stars (user_id,repo_id,created_at) VALUES (?,?,?) ON CONFLICT DO NOTHING", u.ID, r.ID, db.Now())
@@ -906,7 +914,7 @@ func (a *Service) SetCollaborator(ctx context.Context, r *Repo, u *User, l Level
 		return nil, err
 	}
 	a.Audit(ctx, 0, r.ID, "repo.add_member", map[string]any{"user": u.Login, "permission": l.String()})
-	a.SendLetter(ctx, u.Email, "You're invited to "+r.Full(), &Letter{Title: "Work on " + r.Full(), Hello: u.Display(),
+	a.SendLetter(ctx, a.address(ctx, u), "You're invited to "+r.Full(), &Letter{Title: "Work on " + r.Full(), Hello: u.Display(),
 		Text:   []string{a.actor(ctx).Login + " invited you to work on " + r.Full() + "."},
 		Facts:  [][2]string{{"Access", strings.ToUpper(l.String()[:1]) + l.String()[1:]}},
 		Button: "Accept or decline", URL: a.Cfg.Instance.URL + "/" + r.Full() + "/invitations"})

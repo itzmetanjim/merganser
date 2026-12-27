@@ -43,6 +43,7 @@ func (w *Web) register() {
 	w.get("/password/reset/{code}", w.resetForm)
 	w.post("/password/reset/{code}", w.reset)
 	w.get("/account/verify/{code}", w.verify)
+	w.post("/account/verify/{code}", w.verify)
 	w.get("/login/oauth/authorize", Signed(w.oauthForm))
 	w.post("/login/oauth/authorize", Signed(w.oauth))
 	w.post("/login/oauth/access_token", w.oauthToken)

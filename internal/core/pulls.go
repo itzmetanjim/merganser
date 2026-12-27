@@ -907,7 +907,7 @@ func (a *Service) MergeMessage(ctx context.Context, r *Repo, p *Pull, method str
 		}
 	}
 	// Everyone who wrote part of it keeps the credit.
-	seen := map[string]bool{lower(a.CommitPerson(a.UserByID(ctx, i.AuthorID)).Email): true}
+	seen := map[string]bool{lower(a.CommitPerson(ctx, a.UserByID(ctx, i.AuthorID)).Email): true}
 	var co []string
 	for _, c := range cs {
 		for _, w := range append([]git.Person{c.Author}, c.CoAuthors()...) {
@@ -1063,7 +1063,7 @@ func (a *Service) build(ctx context.Context, r *Repo, g *git.Repo, p *Pull, onto
 			return "", &git.ErrConflict{Files: m.Conflicts}
 		}
 		if u := a.UserByID(ctx, p.Issue.AuthorID); u.ID != 0 {
-			author = a.CommitPerson(u)
+			author = a.CommitPerson(ctx, u)
 		}
 		return g.CommitTree(ctx, m.Tree, []string{onto}, author, committer, msg, sign)
 	}
@@ -1340,6 +1340,9 @@ func (a *Service) Advance(ctx context.Context, r *Repo, head string) {
 // Revert opens a pull request that undoes a merged one.
 func (a *Service) Revert(ctx context.Context, r *Repo, p *Pull, title, body string, draft bool) (*Pull, error) {
 	if err := a.Need(ctx, r, Write, "contents"); err != nil {
+		return nil, err
+	}
+	if err := a.NeedAddress(ctx); err != nil {
 		return nil, err
 	}
 	if !p.Merged() {

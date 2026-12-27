@@ -49,6 +49,9 @@ func (a *Service) Join(ctx context.Context, n NewUser, code string) (*User, erro
 	if n.Password == "" {
 		return nil, Invalid("User", "password", "missing_field", "Choose a password.")
 	}
+	if inv != nil && a.provenInvite(inv, n.Email, n.Proof) {
+		n.Verified = true
+	}
 	u, err := a.CreateUser(ctx, n)
 	if err != nil {
 		return nil, err
@@ -57,7 +60,11 @@ func (a *Service) Join(ctx context.Context, n NewUser, code string) (*User, erro
 		a.DB.Exec(ctx, "UPDATE invites SET used_by=? WHERE id=?", u.ID, inv.ID)
 		if inv.OrgID != 0 {
 			if o := a.UserByID(ctx, inv.OrgID); o.ID != 0 {
-				a.DB.Exec(ctx, "INSERT INTO org_members (org_id,user_id,role,state,invited_by,created_at) VALUES (?,?,?,'active',?,?) ON CONFLICT DO NOTHING", o.ID, u.ID, inv.Role, inv.InviterID, db.Now())
+				state := "active"
+				if a.Held(ctx, u) {
+					state = "pending" // they accept it once an address is confirmed
+				}
+				a.DB.Exec(ctx, "INSERT INTO org_members (org_id,user_id,role,state,invited_by,created_at) VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING", o.ID, u.ID, inv.Role, state, inv.InviterID, db.Now())
 			}
 		}
 	}
@@ -93,6 +100,10 @@ func (a *Service) hideCodes(ctx context.Context) error {
 		if err := db.Save(ctx, a.DB, e, "token"); err != nil {
 			return err
 		}
+	}
+	// Links that are on their way since before they ran out get a day from now.
+	if _, err := a.DB.Exec(ctx, "UPDATE emails SET sent_at=? WHERE sent_at=0 AND verified=0 AND token<>''", db.Now()); err != nil {
+		return err
 	}
 	xs, err := db.Many[Invite](ctx, a.DB, "WHERE t.sealed=''")
 	if err != nil {
@@ -136,7 +147,7 @@ func (a *Service) InviteUser(ctx context.Context, email string, org *User, role 
 			text = who + " invited you to join the organization " + org.Login + " on " + name + "."
 		}
 		a.SendLetter(ctx, email, "You're invited to "+name, &Letter{Title: "You're invited to " + name, Text: []string{text},
-			Button: "Make an account", URL: a.InviteLink(x),
+			Button: "Make an account", URL: a.InviteLink(x) + "?proof=" + a.proveInvite(x),
 			After: []string{"The invitation is for one account. If you don't know who sent it, you can ignore it."}})
 	}
 	return x, nil

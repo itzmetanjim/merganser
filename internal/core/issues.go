@@ -64,6 +64,9 @@ func (a *Service) mayTalk(ctx context.Context, r *Repo, i *Issue) error {
 			return err
 		}
 	}
+	if err := a.NeedAddress(ctx); err != nil {
+		return err
+	}
 	role := a.Role(ctx, v, r)
 	if role >= Triage {
 		return nil

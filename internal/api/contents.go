@@ -771,7 +771,7 @@ func (a *API) contents() {
 		}
 		p := b.Tagger.person()
 		if p == nil {
-			w := c.S.CommitPerson(c.Viewer().User)
+			w := c.S.CommitPerson(c.Ctx, c.Viewer().User)
 			p = &w
 		}
 		id, err := g.WriteObject(c.Ctx, "tag", []byte(fmt.Sprintf("object %s\ntype %s\ntag %s\ntagger %s\n\n%s\n", o.ID, o.Type, b.Tag, p.String(), strings.TrimRight(b.Message, "\n"))))
@@ -790,7 +790,7 @@ func (a *API) contents() {
 func (c *Ctx) address(s string) string {
 	if !strings.Contains(s, "@") {
 		if u, err := c.S.UserByLogin(c.Ctx, s); err == nil {
-			return "<" + c.S.CommitPerson(u).Email + ">"
+			return "<" + c.S.CommitPerson(c.Ctx, u).Email + ">"
 		}
 	}
 	return s
