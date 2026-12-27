@@ -780,7 +780,7 @@ func (a *Service) Generate(ctx context.Context, src *Repo, to *User, n NewRepo, 
 			return nil, err
 		}
 		g.DeleteRef(ctx, "refs/internal/template", "")
-		if err := a.MoveRef(ctx, r, "refs/heads/"+b.Short(), g.Zero(), id, "push"); err != nil {
+		if err := a.MoveRef(copying(ctx), r, "refs/heads/"+b.Short(), g.Zero(), id, "push"); err != nil {
 			return nil, err
 		}
 	}

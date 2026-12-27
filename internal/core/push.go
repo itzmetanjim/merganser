@@ -47,7 +47,7 @@ type pushSession struct {
 	snippet *Snippet
 	options []string
 	updates []RefUpdate
-	leak    *leak // credentials that may go in
+	leak    leak // credentials that may go in
 }
 
 type hookServer struct {
@@ -166,6 +166,10 @@ func (a *Service) checkPush(s *pushSession, env []string) error {
 		return err
 	}
 	s.leak, err = a.pushProtection(s.ctx, s.repo, g, s.updates, pass)
+	if e := (*Err)(nil); errors.As(err, &e) && e.Secrets != nil {
+		e.Message = heldList("This push", e.Secrets, true)
+		e.More = " If they are harmless, push again with: git push -o allow-secret\nThat lets them in and lists them under Security, with your name."
+	}
 	return err
 }
 
@@ -300,13 +304,19 @@ func (a *Service) ReceivePack(ctx context.Context, t PushTarget, in io.Reader, o
 func (a *Service) MoveRef(ctx context.Context, r *Repo, ref, old, id, via string) error {
 	g := a.Git(r)
 	u := RefUpdate{ref, old, id}
-	var found *leak
+	var found leak
 	var err error
 	if via != "pr_merge" && via != "merge_queue_merge" && via != "import" {
 		if err := a.CheckUpdate(ctx, r, g, u, via); err != nil {
 			return err
 		}
-		if found, err = a.pushProtection(ctx, r, g, []RefUpdate{u}, nil); err != nil {
+		pass, _ := ctx.Value(passKey{}).(*SecretPass)
+		if found, err = a.pushProtection(ctx, r, g, []RefUpdate{u}, pass); err != nil {
+			if e := (*Err)(nil); errors.As(err, &e) && e.Secrets != nil && From(ctx).Session == nil {
+				if herr := a.holdSecrets(ctx, r, e); herr != nil {
+					return herr
+				}
+			}
 			return err
 		}
 	}

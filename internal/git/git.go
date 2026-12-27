@@ -112,7 +112,30 @@ func Setup(dir, hooks string) error {
 		return fmt.Errorf("git 2.40 or newer is needed, found %s", strings.TrimSpace(string(out)))
 	}
 	Version = strings.TrimPrefix(strings.TrimSpace(string(out)), "git version ")
-	return os.WriteFile(globalConfig, []byte(cfg), 0o644)
+	return WriteWhole(globalConfig, []byte(cfg), 0o644)
+}
+
+// WriteWhole puts a file in place in one go. Commands start while a server
+// runs, and git there must never read half of a file.
+func WriteWhole(path string, b []byte, mode os.FileMode) error {
+	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, b) {
+		return os.Chmod(path, mode)
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".new-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if _, err = f.Write(b); err == nil {
+		err = f.Chmod(mode)
+	}
+	if e := f.Close(); err == nil {
+		err = e
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }
 
 // Version is the version of the git program in use.

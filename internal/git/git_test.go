@@ -1,9 +1,11 @@
 package git
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -169,5 +171,43 @@ func TestCleanPath(t *testing.T) {
 	}
 	if p, _ := CleanPath("../a/./b"); p != "a/b" {
 		t.Error(p)
+	}
+}
+
+// Commands start beside a running server, whose git reads the same files.
+func TestWriteWhole(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "gitconfig")
+	a, b := bytes.Repeat([]byte("a"), 9000), bytes.Repeat([]byte("b"), 5000)
+	if err := WriteWhole(p, a, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error)
+	go func() {
+		for i := range 400 {
+			if err := WriteWhole(p, [][]byte{b, a}[i%2], 0o755); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	for {
+		if got, err := os.ReadFile(p); err != nil || !bytes.Equal(got, a) && !bytes.Equal(got, b) {
+			t.Fatalf("read %d bytes in the middle: %v", len(got), err)
+		}
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+			if l, _ := os.ReadDir(filepath.Dir(p)); len(l) != 1 {
+				t.Errorf("%d files are left", len(l))
+			}
+			if s, _ := os.Stat(p); s.Mode().Perm() != 0o755 {
+				t.Errorf("the mode is %v", s.Mode())
+			}
+			return
+		default:
+		}
 	}
 }

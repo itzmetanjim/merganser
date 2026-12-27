@@ -52,7 +52,7 @@ main{flex:1;padding-block:1.4rem 3rem;width:100%}
 h1,h2,h3,h4,p,ul,ol,dl,dd,figure,fieldset{margin:0;padding:0}
 h1,h2,h3,h4{font-weight:680;line-height:1.25;letter-spacing:-.011em;text-wrap:balance}
 h1{font-size:1.6rem}h2{font-size:1.15rem}h3{font-size:1rem}
-ul,ol{list-style:none}fieldset{border:0;min-width:0}
+ul,ol{list-style:none}.bullets{list-style:disc;padding-left:1.3rem}fieldset{border:0;min-width:0}
 a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:.18em}
 small{font-size:.85em;color:var(--ink3)}
 img,svg,video{vertical-align:middle;max-width:100%}

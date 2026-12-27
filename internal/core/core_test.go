@@ -322,7 +322,7 @@ func TestMisc(t *testing.T) {
 
 	// Credentials don't get in unnoticed.
 	_, err = a.CommitFiles(ctx, r, FileCommit{Message: "oops", Changes: []git.Change{{Path: "key", Data: []byte("token = \"" + MakeToken(TokenPersonal) + "\"\n")}}})
-	fails(t, err, 422, "credentials")
+	fails(t, err, 409, "credentials")
 
 	// Releases with notes.
 	put(t, a, ctx, r, "feat", "main", "Feature", "f", "f\n")

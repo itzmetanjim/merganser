@@ -109,7 +109,9 @@ Tokens look different: they start with `mgp_`, `mgf_`, `mgo_`, `mgu_`, `mgi_`,
   under Security, with the name of whoever let them in, and the administrators
   of the repository hear of it. With a reason, as in
   `-o allow-secret=used_in_tests` or `=false_positive`, the alert is closed at
-  once, and `=will_fix_later` leaves it open.
+  once, and `=will_fix_later` leaves it open. The editor and the upload page ask
+  for the reason, and the API answers with a `placeholder_id` for each, as you
+  know it.
 - **CI is called Workflows** on the pages, and gists are snippets. The addresses
   and the API keep the old names.
 - `.forge/` is read before `.github/` for workflows, templates and code owners.

@@ -324,6 +324,9 @@ func (e *E) report(f *ast.Field, path []any, err error) {
 	case errors.As(err, &c):
 		x.Type = map[int]string{404: "NOT_FOUND", 403: "FORBIDDEN", 401: "FORBIDDEN", 422: "UNPROCESSABLE", 409: "UNPROCESSABLE"}[c.Status]
 		x.Message = c.Message + c.More
+		if l := api.Held(c); l != nil {
+			x.Extensions = map[string]any{"secret_scanning": map[string]any{"bypass_placeholders": l}}
+		}
 		if len(c.Fields) > 0 {
 			l := []string{}
 			for _, y := range c.Fields {

@@ -61,6 +61,7 @@ func (a *Service) SyncFork(ctx context.Context, r *Repo, branch string, discard 
 		branch = r.Branch
 	}
 	name := up.Owner.Login + ":" + branch
+	ctx = copying(ctx)
 	g := a.Git(r)
 	theirs, err := a.Git(up).Branch(branch)
 	if err != nil {

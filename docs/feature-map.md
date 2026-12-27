@@ -161,7 +161,7 @@ Complete: activity, codes-of-conduct, dependency-graph, emojis, gists, git, giti
 | packages | 24 of 27 | Conflicts from an old registry |
 | pulls | 34 of 41 | Artifacts and reviews of agents |
 | repos | 189 of 204 | Attestations, versions of rulesets and a log of what they stopped, checks by apps before a deployment |
-| secret-scanning | 5 of 23 | Patterns of one's own, settings for a whole organization |
+| secret-scanning | 6 of 23 | Patterns of one's own, settings for a whole organization |
 | security-advisories | 6 of 14 | One advisory of the worldwide list, comments, asking for a CVE |
 | users | 42 of 55 | Attestations, issue types and fields of a person |
 

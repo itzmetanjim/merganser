@@ -4,11 +4,14 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/itzmetanjim/merganser/internal/git"
 )
@@ -59,9 +62,11 @@ var SecretTypes = []SecretType{
 type Secret struct {
 	Type   *SecretType
 	Value  string
+	Body   string // what follows the first line of a private key
 	Path   string
 	Line   int64
 	Commit string
+	ID     string // lets it in later, see LetSecret
 }
 
 // FindSecrets looks for credentials in a line.
@@ -94,9 +99,12 @@ func (a *Service) ProtectionOn(r *Repo) bool {
 	return a.ScanningOn(r) && (s == nil || *s)
 }
 
-// scanChanges reads the lines that commits add.
+// scanChanges reads the lines that commits add, the oldest commit first. A
+// credential counts once for each file.
 func scanChanges(ctx context.Context, g *git.Repo, ids []string, found func(Secret) bool) error {
-	args := append([]string{"log", "-p", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--diff-filter=AM", "-m", "--first-parent", "--format=\x01%H", "--max-count=5000"}, ids...)
+	// A merge shows only what its author changed in it, since all the rest is
+	// in the commits that it brings together.
+	args := append([]string{"log", "-p", "-U0", "--reverse", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--diff-filter=AM", "--remerge-diff", "--format=\x01%H", "--max-count=5000"}, ids...)
 	args = append(args, "--not", "--all")
 	cmd := g.Cmd(ctx, args...)
 	pipe, err := cmd.StdoutPipe()
@@ -109,31 +117,86 @@ func scanChanges(ctx context.Context, g *git.Repo, ids []string, found func(Secr
 	defer cmd.Wait()
 	defer cmd.Process.Kill()
 	rd := bufio.NewReaderSize(io.LimitReader(pipe, 512<<20), 64<<10)
-	commit, path, line := "", "", int64(0)
+	commit, path := "", ""
+	var line, left int64 // where the next added line goes, and how many of them follow
+	var key *Secret      // a private key whose lines are still being read
+	var body strings.Builder
+	seen := map[[3]string]bool{}
+	tell := func(s Secret) bool {
+		k := [3]string{s.Path, s.Value, s.Body}
+		if seen[k] {
+			return true
+		}
+		seen[k] = true
+		return found(s)
+	}
+	end := func() bool {
+		k := key
+		key = nil
+		if k == nil || !reKeyBody.MatchString(body.String()) {
+			return true // only the words, as a program or a text about keys has them
+		}
+		k.Body = body.String()
+		return tell(*k)
+	}
 	for {
 		b, err := rd.ReadSlice('\n')
 		long := err == bufio.ErrBufferFull
 		if len(b) > 0 {
 			switch {
-			case b[0] == 1:
-				commit = string(bytes.TrimSpace(b[1:]))
-			case bytes.HasPrefix(b, []byte("+++ b/")):
-				path = string(bytes.TrimRight(b[6:], "\t\r\n"))
-			case bytes.HasPrefix(b, []byte("@@ ")):
-				if _, s, ok := strings.Cut(string(b), " +"); ok {
-					line = 0
-					fmt.Sscanf(s, "%d", &line)
-				}
-			case b[0] == '+':
-				if len(b) > 12 {
-					for _, s := range FindSecrets(string(b[1:])) {
-						s.Path, s.Line, s.Commit = path, line, commit
-						if !found(s) {
+			case left > 0 && b[0] == '+':
+				text := string(bytes.TrimRight(b[1:], "\r\n"))
+				if key != nil {
+					body.WriteString("\n" + text)
+					if strings.Contains(text, "-----END") || body.Len() > 32<<10 {
+						if !end() {
 							return nil
 						}
 					}
 				}
+				for _, s := range FindSecrets(text) {
+					s.Path, s.Line, s.Commit = path, line, commit
+					if s.Type.ID != "private_key" {
+						if !tell(s) {
+							return nil
+						}
+						continue
+					}
+					if !end() {
+						return nil
+					}
+					_, rest, _ := strings.Cut(text, s.Value)
+					key = &s
+					body.Reset()
+					body.WriteString(rest)
+					if strings.Contains(rest, "-----END") && !end() {
+						return nil
+					}
+				}
 				line++
+				if left--; left == 0 && !end() {
+					return nil
+				}
+			case left > 0:
+			case b[0] == 1:
+				commit = string(bytes.TrimSpace(b[1:]))
+			case bytes.HasPrefix(b, []byte("+++ ")):
+				path = string(bytes.TrimRight(b[4:], "\t\r\n"))
+				if strings.HasPrefix(path, `"`) {
+					if p, err := strconv.Unquote(path); err == nil {
+						path = p
+					}
+				}
+				path = strings.TrimPrefix(path, "b/")
+			case bytes.HasPrefix(b, []byte("@@ ")):
+				if _, s, ok := strings.Cut(string(b), " +"); ok {
+					s, _, _ = strings.Cut(s, " ")
+					from, n, many := strings.Cut(s, ",")
+					line, _ = strconv.ParseInt(from, 10, 64)
+					if left = 1; many {
+						left, _ = strconv.ParseInt(n, 10, 64)
+					}
+				}
 			}
 		}
 		for long {
@@ -147,9 +210,31 @@ func scanChanges(ctx context.Context, g *git.Repo, ids []string, found func(Secr
 	}
 }
 
+// reKeyBody is what a real private key has between its first and last line.
+var reKeyBody = regexp.MustCompile(`[A-Za-z0-9+/=]{32}`)
+
 // SecretPass lets credentials into a repository that refuses them. The reason
 // says why, in the words that GitHub's API has for it, and may be empty.
-type SecretPass struct{ Reason string }
+type SecretPass struct {
+	Reason string
+	copied bool // the commits come from another repository here, so that nobody brings them in
+}
+
+type passKey struct{}
+
+// PassSecrets lets the credentials in that a change on the web comes with.
+func PassSecrets(ctx context.Context, reason string) (context.Context, error) {
+	p, err := passFrom([]string{"allow-secret=" + reason})
+	if err != nil {
+		return ctx, err
+	}
+	return context.WithValue(ctx, passKey{}, p), nil
+}
+
+// copying is for commits that a repository on this server has already.
+func copying(ctx context.Context) context.Context {
+	return context.WithValue(ctx, passKey{}, &SecretPass{copied: true})
+}
 
 // passReasons are the reasons that a credential can come in for. All but the
 // last close the alert at once.
@@ -176,15 +261,11 @@ func passFrom(options []string) (*SecretPass, error) {
 }
 
 // leak is what a push that goes through has in it.
-type leak struct {
-	Found  []foundSecret
-	Bypass bool // the push would have been refused
-	Reason string
-}
+type leak []foundSecret
 
 // pushProtection refuses a push that carries credentials, unless somebody lets
 // them through. What it finds in a push that goes on is for recordLeak.
-func (a *Service) pushProtection(ctx context.Context, r *Repo, g *git.Repo, us []RefUpdate, pass *SecretPass) (*leak, error) {
+func (a *Service) pushProtection(ctx context.Context, r *Repo, g *git.Repo, us []RefUpdate, pass *SecretPass) (leak, error) {
 	if !a.ScanningOn(r) {
 		return nil, nil
 	}
@@ -192,50 +273,112 @@ func (a *Service) pushProtection(ctx context.Context, r *Repo, g *git.Repo, us [
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	var l []Secret
+	guard := a.ProtectionOn(r) && !(pass != nil && pass.copied)
+	var in leak
+	var held []Secret
 	scanChanges(ctx, g, ids, func(s Secret) bool {
-		if !a.knownSecret(ctx, r, s) {
-			l = append(l, s)
+		if a.knownSecret(ctx, r, s) {
+			return true
 		}
-		return len(l) < 200
+		f := foundSecret{Type: s.Type.ID, Value: a.Seal(s.Value), Key: a.secretKey(s), Path: s.Path, Commit: s.Commit, Line: s.Line}
+		if guard {
+			f.Bypass = true
+			if pass != nil {
+				f.Reason = pass.Reason
+			} else if f.Reason = a.Get(ctx, a.letKey(ctx, r, f.Key)); f.Reason == "" {
+				held = append(held, s)
+			}
+		}
+		in = append(in, f)
+		return len(in) < 200
 	})
-	if len(l) == 0 {
-		return nil, nil
+	if len(held) == 0 {
+		return in, nil
 	}
-	if !a.ProtectionOn(r) {
-		return &leak{Found: alertData(a, l)}, nil
-	}
-	if pass != nil {
-		return &leak{Found: alertData(a, l), Bypass: true, Reason: pass.Reason}, nil
-	}
+	return nil, &Err{Status: 409, Message: heldList("This", held, false), Secrets: held}
+}
+
+// heldList says what was refused, and in which commit if there are several.
+func heldList(what string, l []Secret, commits bool) string {
 	var b strings.Builder
-	b.WriteString("This push contains what looks like credentials:\n")
+	fmt.Fprintf(&b, "%s contains what looks like credentials:\n", what)
 	for i, s := range l {
 		if i == 10 {
 			fmt.Fprintf(&b, "  and %d more\n", len(l)-10)
 			break
 		}
-		fmt.Fprintf(&b, "  %s in %s:%d (commit %s)\n", s.Type.Name, s.Path, s.Line, s.Commit[:10])
+		fmt.Fprintf(&b, "  %s in %s:%d", s.Type.Name, s.Path, s.Line)
+		if commits {
+			fmt.Fprintf(&b, " (commit %s)", s.Commit[:10])
+		}
+		b.WriteString("\n")
 	}
-	b.WriteString("Remove them from the commits. If they are harmless, push again with: git push -o allow-secret\n")
-	b.WriteString("That lets them in and lists them under Security, with your name.")
-	return nil, &Err{Status: 422, Message: b.String()}
+	b.WriteString("Remove them" + map[bool]string{true: " from the commits"}[commits] + ".")
+	return b.String()
+}
+
+func (a *Service) letKey(ctx context.Context, r *Repo, key string) string {
+	return fmt.Sprintf("let-secret:%d:%d:%s", r.ID, a.actor(ctx).ID, key)
+}
+
+// passTime is how long somebody has for the change that was refused, once they
+// said that its credentials may go in.
+const passTime = 3 * time.Hour
+
+// heldSecret is a credential that was refused, for the person who sent it.
+type heldSecret struct {
+	Repo, User int64
+	Type, Key  string
+}
+
+// holdSecrets gives refused credentials an ID each, for programs. They have no
+// page where they could say that something may go in.
+func (a *Service) holdSecrets(ctx context.Context, r *Repo, e *Err) error {
+	for i := range e.Secrets {
+		s := &e.Secrets[i]
+		b, err := json.Marshal(heldSecret{r.ID, a.actor(ctx).ID, s.Type.ID, a.secretKey(*s)})
+		if err != nil {
+			return err
+		}
+		id := RandToken(27)
+		if err := a.Set(ctx, "held-secret:"+id, string(b), passTime); err != nil {
+			return err
+		}
+		s.ID = id
+	}
+	e.More = " If they are harmless, let each placeholder_id in with POST /repos/" + r.Full() + "/secret-scanning/push-protection-bypasses, and send this again."
+	return nil
+}
+
+// LetSecret lets a refused credential in, for the person it was refused to,
+// and says what kind it is and until when.
+func (a *Service) LetSecret(ctx context.Context, r *Repo, id, reason string) (string, int64, error) {
+	if !slices.Contains(passReasons, reason) {
+		return "", 0, Invalid("PushProtectionBypass", "reason", "invalid", "reason must be one of %s", strings.Join(passReasons, ", "))
+	}
+	var h heldSecret
+	if json.Unmarshal([]byte(a.Get(ctx, "held-secret:"+id)), &h) != nil || h.Repo != r.ID || h.User != a.actor(ctx).ID {
+		return "", 0, Bad(404, "No refused credential of yours has this placeholder_id. It works for three hours.")
+	}
+	return h.Type, time.Now().Add(passTime).Unix(), a.Set(ctx, a.letKey(ctx, r, h.Key), reason, passTime)
 }
 
 // recordLeak makes alerts out of the credentials that came in.
-func (a *Service) recordLeak(ctx context.Context, r *Repo, l *leak) {
-	if l == nil {
+func (a *Service) recordLeak(ctx context.Context, r *Repo, l leak) {
+	if len(l) == 0 {
 		return
 	}
-	if err := a.Later(ctx, "secret-alerts", "", map[string]any{"Repo": r.ID, "Found": l.Found, "Bypass": l.Bypass, "Reason": l.Reason, "User": From(ctx).ID()}, 0); err != nil {
+	if err := a.Later(ctx, "secret-alerts", "", map[string]any{"Repo": r.ID, "Found": l, "User": a.actor(ctx).ID}, 0); err != nil {
 		a.Log.Error("recording credentials", "repo", r.Full(), "error", err)
 	}
-	if l.Bypass {
-		a.Audit(ctx, 0, r.ID, "secret_scanning_push_protection.bypass", map[string]any{"number": len(l.Found), "reason": l.Reason})
+	if l[0].Bypass {
+		a.Audit(ctx, 0, r.ID, "secret_scanning_push_protection.bypass", map[string]any{"number": len(l), "reason": l[0].Reason})
 	}
 }
 
-func (a *Service) secretKey(s Secret) string { return a.mac("secret-alert", s.Type.ID+"\x00"+s.Value) }
+func (a *Service) secretKey(s Secret) string {
+	return a.mac("secret-alert", s.Type.ID+"\x00"+s.Value+s.Body)
+}
 
 func (a *Service) knownSecret(ctx context.Context, r *Repo, s Secret) bool {
 	return a.DB.Has(ctx, "SELECT 1 FROM alerts WHERE kind='secret' AND repo_id=? AND key=?", r.ID, a.secretKey(s))
@@ -244,12 +387,6 @@ func (a *Service) knownSecret(ctx context.Context, r *Repo, s Secret) bool {
 type foundSecret struct {
 	Type, Value, Key, Path, Commit string
 	Line                           int64
-}
-
-func alertData(a *Service, l []Secret) []foundSecret {
-	var out []foundSecret
-	for _, s := range l {
-		out = append(out, foundSecret{s.Type.ID, a.Seal(s.Value), a.secretKey(s), s.Path, s.Commit, s.Line})
-	}
-	return out
+	Bypass                         bool   // it would have been refused
+	Reason                         string // that it was let in for
 }

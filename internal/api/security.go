@@ -105,6 +105,22 @@ func (a *API) security() {
 			}
 			return List(c, l, func(x *core.Alert) any { return c.r().Alert(r, x) })
 		})
+		if kind == "secret" {
+			a.repo("POST", "/"+seg+"/push-protection-bypasses", core.Write, "contents", func(c *Ctx, r *core.Repo) error {
+				var b struct {
+					Reason string
+					ID     string `json:"placeholder_id"`
+				}
+				if err := c.Decode(&b); err != nil {
+					return err
+				}
+				what, until, err := c.S.LetSecret(c.Ctx, r, b.ID, b.Reason)
+				if err != nil {
+					return err
+				}
+				return c.OK(M{"reason": b.Reason, "expire_at": core.ISO(until), "token_type": what})
+			})
+		}
 		one := func(method, path string, h func(c *Ctx, r *core.Repo, x *core.Alert) error) {
 			a.repo(method, "/"+seg+"/alerts/{alert_number}"+path, core.Write, perm, func(c *Ctx, r *core.Repo) error {
 				x, err := c.S.Alert(c.Ctx, r, kind, c.Int("alert_number"))

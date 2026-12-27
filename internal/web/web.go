@@ -283,6 +283,14 @@ func (w *Web) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		ctx = context.WithoutCancel(ctx)
 	}
 	p.Ctx = core.With(ctx, v)
+	if why := r.Header.Get("X-Allow-Secret"); why != "" && r.Method == "POST" {
+		// They were asked about the credentials in this, see app.js.
+		var err error
+		if p.Ctx, err = core.PassSecrets(p.Ctx, why); err != nil {
+			p.fail(err)
+			return
+		}
+	}
 	h := rw.Header()
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
@@ -627,6 +635,13 @@ func (p *Page) fail(err error) {
 		m := M{"error": msg}
 		if sure {
 			m["sure"] = true // the script asks for it and then tries again
+		}
+		if e != nil && e.Secrets != nil {
+			l := []M{} // the script asks whether they may stay
+			for _, s := range e.Secrets {
+				l = append(l, M{"name": s.Type.Name, "path": s.Path, "line": s.Line})
+			}
+			m["secrets"] = l
 		}
 		p.JSON(code, m)
 		return

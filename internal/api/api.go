@@ -476,6 +476,17 @@ func (a *API) count(key string, window int64, add bool) (int, int64) {
 	return b.used, b.reset
 }
 
+// Held lists the credentials that a request was refused for.
+func Held(e *core.Err) []M {
+	var l []M
+	for _, s := range e.Secrets {
+		if s.ID != "" {
+			l = append(l, M{"placeholder_id": s.ID, "token_type": s.Type.ID})
+		}
+	}
+	return l
+}
+
 // fail answers with an error in the usual form.
 func (c *Ctx) fail(err error) {
 	code := core.StatusOf(err)
@@ -484,6 +495,9 @@ func (c *Ctx) fail(err error) {
 		out["message"] = e.Message + e.More
 		if len(e.Fields) > 0 {
 			out["errors"] = e.Fields
+		}
+		if l := Held(e); l != nil {
+			out["metadata"] = M{"secret_scanning": M{"bypass_placeholders": l}}
 		}
 	}
 	if code >= 500 {

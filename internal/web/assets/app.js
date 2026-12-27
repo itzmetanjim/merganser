@@ -18,7 +18,11 @@ async function ask(url, data, opt = {}) {
   const v = json ? await r.json() : await r.text();
   if (!r.ok) {
     if (json && v.sure && await sure()) return ask(url, data, opt);
-    throw Object.assign(new Error((json && v.error) || "That didn't work (" + r.status + ")."), { quiet: json && v.sure });
+    if (json && v.secrets) {
+      const why = await letIn(v.secrets);
+      if (why) return ask(url, data, { ...opt, headers: { ...o.headers, "X-Allow-Secret": why } });
+    }
+    throw Object.assign(new Error((json && v.error) || "That didn't work (" + r.status + ")."), { quiet: json && (v.sure || v.secrets) });
   }
   return v;
 }
@@ -50,6 +54,28 @@ function say(text, bad = true) {
   if (d) d.prepend(x); else ($("#main") || body().firstChild).before(x);
   x.scrollIntoView({ block: "nearest" });
   if (!bad) setTimeout(() => x.remove(), 4000);
+}
+// What looks like a credential goes in only when somebody says why it may.
+function letIn(l) {
+  return new Promise(done => {
+    const one = l.length === 1, it = one ? "it" : "them";
+    const why = (value, name, help) => el("label", { className: "check" }, el("input", { type: "radio", name: "why", value, required: true }), el("span", {}, el("b", { textContent: name }), el("small", { textContent: help })));
+    const no = el("button", { type: "button", className: "btn", textContent: "Go back and take " + it + " out", onclick: () => d.close("") });
+    const f = el("form", { method: "dialog", className: "pad stack" },
+      el("h2", { textContent: one ? "This looks like a credential" : "These look like credentials" }),
+      el("ul", { className: "bullets" }, ...l.slice(0, 10).map(s => el("li", {}, s.name + " in ", el("code", { textContent: s.path }), ", line " + s.line)), ...(l.length > 10 ? [el("li", { textContent: "and " + (l.length - 10) + " more" })] : [])),
+      el("p", { textContent: "Whoever can read this repository could use " + it + ", also after a later commit takes " + it + " out. Nothing is saved yet." }),
+      why("used_in_tests", "It's used in tests", "It opens nothing that matters."),
+      why("false_positive", "It's a false positive", "It isn't a credential."),
+      why("will_fix_later", "I'll fix it later", "It's real. An alert stays open under Security, and the administrators hear of it."),
+      el("div", { className: "row end" }, no, el("button", { className: "btn danger", textContent: "Allow " + it })));
+    const d = el("dialog", { className: "card ask" }, f);
+    f.addEventListener("submit", () => { d.returnValue = ""; d.why = new FormData(f).get("why"); });
+    d.addEventListener("close", () => { d.remove(); done(d.why); });
+    body().append(d);
+    d.showModal();
+    no.focus();
+  });
 }
 function question(text) {
   return new Promise(done => {

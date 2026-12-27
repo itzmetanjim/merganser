@@ -163,7 +163,7 @@ func (a *Service) writeHooks() (string, error) {
 	}
 	for _, h := range []string{"pre-receive"} {
 		s := "#!/bin/sh\nexec " + shellQuote(self) + " hook " + h + "\n"
-		if err := os.WriteFile(filepath.Join(dir, h), []byte(s), 0o755); err != nil {
+		if err := git.WriteWhole(filepath.Join(dir, h), []byte(s), 0o755); err != nil {
 			return "", err
 		}
 	}
@@ -220,8 +220,9 @@ type Err struct {
 	Message string
 	Fields  []FieldErr
 	Doc     string
-	More    string // follows the message where there is no page around it
-	Sure    bool   // goes away once they confirm that it's them, see Sure
+	More    string   // follows the message where there is no page around it
+	Secrets []Secret // credentials that were refused
+	Sure    bool     // goes away once they confirm that it's them, see Sure
 }
 
 // FieldErr says what is wrong with one input.

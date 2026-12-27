@@ -170,11 +170,9 @@ func (a *Service) FixAlerts(ctx context.Context, r *Repo, kind string, there map
 
 func (a *Service) secretAlerts(ctx context.Context, t *Task) error {
 	var p struct {
-		Repo   int64
-		Found  []foundSecret
-		Bypass bool
-		Reason string
-		User   int64
+		Repo  int64
+		Found []foundSecret
+		User  int64
 	}
 	if err := json.Unmarshal([]byte(t.Payload), &p); err != nil {
 		return nil
@@ -191,9 +189,9 @@ func (a *Service) secretAlerts(ctx context.Context, t *Task) error {
 			continue // the push was refused after all
 		}
 		i := slices.IndexFunc(SecretTypes, func(s SecretType) bool { return s.ID == f.Type })
-		x := &Alert{Kind: "secret", Key: f.Key, Title: SecretTypes[i].Name, Severity: "critical", Path: f.Path, Line: f.Line, CommitID: f.Commit, Data: Data{V: map[string]any{"type": f.Type, "secret": f.Value, "bypassed": p.Bypass, "bypassed_by": p.User, "bypassed_for": p.Reason}}}
-		if p.Reason == "used_in_tests" || p.Reason == "false_positive" {
-			x.State, x.Resolution, x.ResolvedBy, x.ResolvedAt = "resolved", p.Reason, p.User, db.Now()
+		x := &Alert{Kind: "secret", Key: f.Key, Title: SecretTypes[i].Name, Severity: "critical", Path: f.Path, Line: f.Line, CommitID: f.Commit, Data: Data{V: map[string]any{"type": f.Type, "secret": f.Value, "bypassed": f.Bypass, "bypassed_by": p.User, "bypassed_for": f.Reason}}}
+		if f.Reason == "used_in_tests" || f.Reason == "false_positive" {
+			x.State, x.Resolution, x.ResolvedBy, x.ResolvedAt = "resolved", f.Reason, p.User, db.Now()
 			settled = append(settled, x)
 			continue
 		}
