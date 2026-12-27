@@ -764,9 +764,12 @@ func (c *CI) SetState(ctx context.Context, r *core.Repo, w *core.Workflow, state
 	w.State, w.UpdatedAt = state, db.Now()
 	if state == "active" {
 		w.NextRun = next(w.Crons.V, time.Now())
+		if u := core.From(ctx).User; u != nil {
+			w.CronBy = u.ID
+		}
 	}
 	c.S.Audit(ctx, 0, r.ID, "workflow."+state, M{"path": w.Path})
-	return db.Save(ctx, c.S.DB, w, "state", "updated_at", "next_run")
+	return db.Save(ctx, c.S.DB, w, "state", "updated_at", "next_run", "cron_by")
 }
 
 // Failed picks the jobs of a run that didn't go well.
@@ -804,7 +807,7 @@ func (c *CI) saveSettings(ctx context.Context, r *core.Repo) error {
 		return err
 	}
 	if c.On(r) {
-		return c.sync(ctx, r)
+		return c.sync(ctx, r, core.From(ctx).User)
 	}
 	return nil
 }

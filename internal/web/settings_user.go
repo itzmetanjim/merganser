@@ -97,7 +97,7 @@ func (w *Web) userSettings(p *Page) error {
 			s.Owner(p.Ctx, r)
 			out = append(out, M{"R": r, "Mode": s.WatchMode(p.Ctx, u.ID, r.ID)})
 		}
-		d["Watched"], d["Mail"] = out, s.Cfg.Mail.Host != ""
+		d["Watched"], d["Mail"], d["Runs"] = out, s.Cfg.Mail.Host != "", s.Cfg.Components.CI
 		return p.Settings("user", "settings/notifications", "Notifications", d)
 	case "emails":
 		var err error
@@ -278,7 +278,16 @@ func (w *Web) userSettingsSave(p *Page) error {
 			return err
 		}
 	case "notifications":
-		u.Prefs.V.NoMail, u.Prefs.V.MailOwn = !p.On("mail"), p.On("own")
+		mail := s.Cfg.Mail.Host != "" // else those boxes can't be ticked
+		if mail {
+			u.Prefs.V.NoMail, u.Prefs.V.MailOwn = !p.On("mail"), p.On("own")
+		}
+		if s.Cfg.Components.CI {
+			u.Prefs.V.RunsNoInbox, u.Prefs.V.RunsAll = !p.On("runs"), !p.On("runs-failed")
+			if mail {
+				u.Prefs.V.RunsNoMail = !p.On("runs-mail")
+			}
+		}
 		if err := s.SaveUser(p.Ctx, u, "prefs"); err != nil {
 			return err
 		}

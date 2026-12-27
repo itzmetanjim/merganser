@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -32,6 +33,33 @@ import (
 	"github.com/itzmetanjim/merganser/internal/db"
 	"github.com/itzmetanjim/merganser/internal/git"
 )
+
+// crowd counts what runs in the background. Unlike a WaitGroup it may be
+// waited for while more comes in, as Quiet does.
+type crowd struct {
+	mu   sync.Mutex
+	n    int
+	idle *sync.Cond
+}
+
+func (c *crowd) add(n int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.n += n; c.n == 0 && c.idle != nil {
+		c.idle.Broadcast()
+	}
+}
+
+func (c *crowd) wait() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.idle == nil {
+		c.idle = sync.NewCond(&c.mu)
+	}
+	for c.n > 0 {
+		c.idle.Wait()
+	}
+}
 
 // Service is a running instance without its listeners.
 type Service struct {
@@ -54,8 +82,8 @@ type Service struct {
 	locks     sync.Map // name to *sync.Mutex
 	stop      context.CancelFunc
 	wg        sync.WaitGroup
-	jobs      sync.WaitGroup
-	running   sync.Map // tasks by ID
+	jobs      crowd
+	running   sync.Map // tasks, by ID and by kind and key
 	passSem   chan struct{}
 	started   time.Time
 
@@ -167,7 +195,7 @@ func (a *Service) Close() {
 		a.stop()
 	}
 	a.wg.Wait()
-	a.jobs.Wait()
+	a.jobs.wait()
 	git.Shutdown()
 	a.DB.Close()
 }
@@ -358,6 +386,7 @@ type Event struct {
 	Status         *Status
 	CheckRun       *CheckRun
 	CheckSuite     *CheckSuite
+	Run            *Run
 	Push           *Push
 	Fork           *Repo
 	Alert          *Alert
@@ -366,6 +395,7 @@ type Event struct {
 	Package        *Package
 	PackageVersion *PackageVersion
 	Extra          map[string]any // goes into the payload as is
+	Facts          [][2]string    // to show in mails
 	Quiet          bool           // record it, but bother nobody
 	NoCI           bool           // made by a CI job, so it must not start another
 }
@@ -400,16 +430,29 @@ func (a *Service) safely(what string, f func()) {
 // Handle registers the function for a kind of background task.
 func (a *Service) Handle(kind string, f func(context.Context, *Task) error) { a.tasks[kind] = f }
 
-// Later puts a task in the queue. A key that is already waiting is kept once.
+// Later puts a task in the queue. A key that is already waiting is kept once,
+// for the earlier time. One that is running doesn't count as waiting: a task
+// may put itself back, and what happens while it runs needs another look.
 func (a *Service) Later(ctx context.Context, kind, key string, payload any, delay time.Duration) error {
-	if key != "" && a.DB.Has(ctx, "SELECT 1 FROM queue WHERE kind=? AND key=? AND tries=0", kind, key) {
-		return nil
+	at := time.Now().Add(delay).Unix()
+	if key != "" {
+		l, _ := db.Vals[int64](ctx, a.DB, "SELECT id FROM queue WHERE kind=? AND key=? AND tries=0", kind, key)
+		for _, id := range l {
+			if _, runs := a.running.Load(id); runs {
+				continue
+			}
+			n, err := a.DB.Exec(ctx, "UPDATE queue SET run_at=? WHERE id=? AND run_at>?", at, id, at)
+			if n > 0 {
+				db.After(ctx, a.Kick)
+			}
+			return err
+		}
 	}
 	b, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
-	t := &Task{Kind: kind, Key: key, Payload: string(b), RunAt: time.Now().Add(delay).Unix(), CreatedAt: db.Now()}
+	t := &Task{Kind: kind, Key: key, Payload: string(b), RunAt: at, CreatedAt: db.Now()}
 	if err := db.Insert(ctx, a.DB, t); err != nil {
 		return err
 	}
@@ -451,9 +494,9 @@ func (a *Service) runQueue(ctx context.Context) {
 				}
 				started++
 				sem <- struct{}{}
-				a.jobs.Add(1)
+				a.jobs.add(1)
 				go func() {
-					defer func() { a.running.Delete(t.ID); <-sem; a.jobs.Done(); a.Kick() }()
+					defer func() { a.release(t); <-sem; a.jobs.add(-1); a.Kick() }()
 					a.runTask(ctx, t)
 				}()
 			}
@@ -465,15 +508,82 @@ func (a *Service) runQueue(ctx context.Context) {
 }
 
 // claim takes a task, unless it runs already or was done since it was listed.
+// Tasks with the same key run one after the other.
 func (a *Service) claim(ctx context.Context, t *Task) bool {
+	if t.Key != "" {
+		if _, dup := a.running.LoadOrStore(t.Kind+" "+t.Key, true); dup {
+			return false
+		}
+	}
 	if _, dup := a.running.LoadOrStore(t.ID, true); dup {
+		if t.Key != "" {
+			a.running.Delete(t.Kind + " " + t.Key)
+		}
 		return false
 	}
 	if !a.DB.Has(ctx, "SELECT 1 FROM queue WHERE id=? AND tries=?", t.ID, t.Tries) {
-		a.running.Delete(t.ID)
+		a.release(t)
 		return false
 	}
 	return true
+}
+
+func (a *Service) release(t *Task) {
+	a.running.Delete(t.ID)
+	if t.Key != "" {
+		a.running.Delete(t.Kind + " " + t.Key)
+	}
+}
+
+// regular is the work that puts itself back in the queue.
+var regular = []string{"tidy", "ci-tidy", "ci-clock", "mirror"}
+
+// Regular reports whether a task comes back by itself. Such a task is only
+// waiting work, in the eyes of people, when it failed.
+func (t *Task) Regular() bool { return slices.Contains(regular, t.Kind) }
+
+const notRegular = "(tries>0 OR kind NOT IN ('tidy','ci-tidy','ci-clock','mirror'))"
+
+// Waiting counts the work in the queue, and how much of it failed before.
+func (a *Service) Waiting(ctx context.Context) (all, failed int64) {
+	all, _ = a.DB.Int(ctx, "SELECT COUNT(*) FROM queue WHERE "+notRegular)
+	failed, _ = a.DB.Int(ctx, "SELECT COUNT(*) FROM queue WHERE tries>0")
+	return all, failed
+}
+
+// WaitingWork lists the queue: the waiting work, what failed first, and then the regular work.
+func (a *Service) WaitingWork(ctx context.Context) (waiting, regular []*Task, err error) {
+	if waiting, err = db.Many[Task](ctx, a.DB, "WHERE "+notRegular+" ORDER BY t.tries DESC, t.run_at, t.id LIMIT 100"); err == nil {
+		regular, err = db.Many[Task](ctx, a.DB, "WHERE NOT "+notRegular+" ORDER BY t.run_at, t.id LIMIT 100")
+	}
+	return waiting, regular, err
+}
+
+// RunNow doesn't let a waiting task wait any longer.
+func (a *Service) RunNow(ctx context.Context, id int64) error {
+	n, err := a.DB.Exec(ctx, "UPDATE queue SET run_at=? WHERE id=?", db.Now(), id)
+	if err == nil && n == 0 {
+		return Bad(404, "That work is done already.")
+	}
+	a.Kick()
+	return err
+}
+
+// Drop takes a task out of the queue. Regular work can't go, since nothing
+// would bring it back before the next start.
+func (a *Service) Drop(ctx context.Context, id int64) error {
+	t, err := db.ByID[Task](ctx, a.DB, id)
+	if err != nil {
+		return Bad(404, "That work is done already.")
+	}
+	if t.Regular() {
+		return Bad(422, "The server needs this again and again, so it can't be dropped.")
+	}
+	if _, err := a.DB.Exec(ctx, "DELETE FROM queue WHERE id=?", id); err != nil {
+		return err
+	}
+	a.Audit(ctx, 0, 0, "admin.work_drop", map[string]any{"kind": t.Kind, "key": t.Key, "error": t.Error})
+	return nil
 }
 
 func (a *Service) runTask(ctx context.Context, t *Task) {
@@ -512,7 +622,7 @@ func (a *Service) Drain(ctx context.Context) {
 		for _, t := range due {
 			if a.claim(ctx, t) {
 				a.runTask(ctx, t)
-				a.running.Delete(t.ID)
+				a.release(t)
 				done++
 			}
 		}
@@ -525,9 +635,9 @@ func (a *Service) Drain(ctx context.Context) {
 // Quiet is like Drain and also waits for what runs in the background.
 func (a *Service) Quiet(ctx context.Context) {
 	for {
-		a.jobs.Wait()
+		a.jobs.wait()
 		a.Drain(ctx)
-		a.jobs.Wait()
+		a.jobs.wait()
 		if !a.DB.Has(ctx, "SELECT 1 FROM queue WHERE run_at<=? AND tries=0", time.Now().Unix()) {
 			return
 		}
@@ -591,9 +701,9 @@ func (a *Service) PutBlob(ctx context.Context, prefix string, r io.Reader, limit
 
 // Go runs work after a request has been answered. Close waits for it.
 func (a *Service) Go(f func()) {
-	a.jobs.Add(1)
+	a.jobs.add(1)
 	go func() {
-		defer a.jobs.Done()
+		defer a.jobs.add(-1)
 		a.safely("background work", f)
 	}()
 }

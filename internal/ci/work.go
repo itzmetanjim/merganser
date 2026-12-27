@@ -604,6 +604,7 @@ func (c *CI) deleteRun(ctx context.Context, run *core.Run) error {
 	}
 	c.S.DB.Exec(ctx, "DELETE FROM jobs WHERE run_id=?", run.ID)
 	c.S.DB.Exec(ctx, "DELETE FROM check_suites WHERE id=?", run.SuiteID)
+	c.S.DB.Exec(ctx, "DELETE FROM notifications WHERE kind='CheckSuite' AND subject_id=?", run.SuiteID)
 	_, err = c.S.DB.Exec(ctx, "DELETE FROM runs WHERE id=?", run.ID)
 	return err
 }

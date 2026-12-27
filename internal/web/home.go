@@ -392,7 +392,7 @@ func (w *Web) notifications(p *Page) error {
 	return p.Render("home/notifications", M{"Title": "Notifications", "Groups": out, "View": view, "Pager": p.pager(40, n), "Reason": f.Reason})
 }
 
-func (w *Web) noteTarget(p *Page, r *core.Repo, x *core.Notification) (to, icon, tone string) {
+func (w *Web) noteTarget(p *Page, r *core.Repo, x *core.Notification) (to, icon, look string) {
 	base := "/" + r.Full()
 	switch x.Kind {
 	case "Issue", "PullRequest":
@@ -412,8 +412,10 @@ func (w *Web) noteTarget(p *Page, r *core.Repo, x *core.Notification) (to, icon,
 		if v, err := w.S.Release(p.Ctx, r, x.SubjectID); err == nil {
 			return base + "/releases/tag/" + escPath(v.Tag), "label", "good"
 		}
-	case "CheckSuite", "WorkflowRun":
-		return base + "/actions/runs/" + itoa(x.SubjectID), "play", "wait"
+	case "CheckSuite":
+		if v, err := db.ByID[core.CheckSuite](p.Ctx, w.S.DB, x.SubjectID); err == nil {
+			return fmt.Sprintf("%s/actions/runs/%d", base, v.RunID), "play", tone(or(v.Conclusion, v.Status))
+		}
 	}
 	return base, "bell", "dull"
 }

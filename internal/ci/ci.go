@@ -149,8 +149,8 @@ func (c *CI) files(ctx context.Context, g *git.Repo, commit string) []file {
 }
 
 // sync brings the list of workflows of a repository up to date with its
-// default branch.
-func (c *CI) sync(ctx context.Context, r *core.Repo) error {
+// default branch, after somebody changed that.
+func (c *CI) sync(ctx context.Context, r *core.Repo, who *core.User) error {
 	defer c.S.Lock(fmt.Sprintf("workflows:%d", r.ID))()
 	g := c.S.Git(r)
 	head, err := g.Branch(r.Branch)
@@ -173,10 +173,10 @@ func (c *CI) sync(ctx context.Context, r *core.Repo) error {
 		if w == nil {
 			w = &core.Workflow{RepoID: r.ID, Path: f.path, State: "active", CreatedAt: db.Now()}
 		}
-		if w.State == "deleted" {
-			w.State = "active"
-		}
 		crons := w.Crons.V
+		if w.State == "deleted" {
+			w.State, crons = "active", nil
+		}
 		w.Error, w.Crons.V = "", nil
 		p, err := flow.Read(f.src)
 		if err != nil {
@@ -192,6 +192,9 @@ func (c *CI) sync(ctx context.Context, r *core.Repo) error {
 		}
 		if !slices.Equal(crons, w.Crons.V) || w.NextRun == 0 {
 			w.NextRun = next(w.Crons.V, time.Now())
+		}
+		if !slices.Equal(crons, w.Crons.V) && who != nil {
+			w.CronBy = who.ID
 		}
 		w.UpdatedAt = db.Now()
 		if w.ID == 0 {
@@ -282,13 +285,18 @@ func (c *CI) scheduled(ctx context.Context, r *core.Repo, w *core.Workflow, line
 	if err != nil {
 		return err
 	}
-	who := c.S.Owner(ctx, r)
-	if cm, err := c.S.Git(r).Commit(head); err == nil {
-		if u := c.S.UserByEmail(ctx, cm.Committer.Email); u != nil {
-			who = u
+	// The run goes by the name of whoever set the schedule. For one that is
+	// older than this record, that is whoever committed last, or the owner.
+	who := c.S.UserByID(ctx, w.CronBy)
+	if who.ID == 0 || who.Status != "active" {
+		who = c.S.Owner(ctx, r)
+		if cm, err := c.S.Git(r).Commit(head); err == nil {
+			if u := c.S.UserByEmail(ctx, cm.Committer.Email); u != nil {
+				who = u
+			}
 		}
 	}
-	return c.trigger(ctx, &happening{repo: r, event: "schedule", ref: "refs/heads/" + r.Branch, commit: head, who: who, only: w.Path, payload: M{"schedule": line}})
+	return c.trigger(ctx, &happening{repo: r, event: "schedule", ref: "refs/heads/" + r.Branch, commit: head, branch: r.Branch, who: who, only: w.Path, payload: M{"schedule": line}})
 }
 
 // happening is something that may start workflows.
@@ -323,7 +331,7 @@ func (c *CI) event(ctx context.Context, e *core.Event) {
 		return
 	}
 	if e.Name == "push" && e.Push != nil && e.Push.Ref == "refs/heads/"+r.Branch && !e.Push.Deleted() {
-		if err := c.sync(ctx, r); err != nil {
+		if err := c.sync(ctx, r, e.Sender); err != nil {
 			c.log().Error("workflows", "repo", r.Full(), "error", err)
 		}
 	}
@@ -682,16 +690,52 @@ func (c *CI) needsApproval(ctx context.Context, r *core.Repo, who *core.User) bo
 	return !c.S.DB.Has(ctx, "SELECT 1 FROM pulls p JOIN issues i ON i.id=p.issue_id WHERE p.repo_id=? AND i.author_id=? AND p.merged_at>0", r.ID, who.ID)
 }
 
-// tell lets webhooks and other workflows know about a run.
+// tell lets webhooks, other workflows and, at the end, people know about a run.
 func (c *CI) tell(ctx context.Context, r *core.Repo, run *core.Run, action string) {
 	who := c.S.UserByID(ctx, run.TriggerID)
 	x := api.Renderer(core.As(ctx, c.S.Owner(ctx, r)), c.S)
 	w, _ := db.ByID[core.Workflow](ctx, c.S.DB, run.WorkflowID)
-	e := &core.Event{Name: "workflow_run", Action: action, Repo: r, Sender: who, Quiet: true, Extra: M{"workflow_run": c.runJSON(x, r, run), "workflow": c.workflowJSON(x, r, w)}, NoCI: true}
+	e := &core.Event{Name: "workflow_run", Action: action, Repo: r, Sender: who, Run: run, Quiet: action != "completed", Extra: M{"workflow_run": c.runJSON(x, r, run), "workflow": c.workflowJSON(x, r, w)}, NoCI: true}
+	if !e.Quiet {
+		e.Facts = c.facts(ctx, run)
+	}
 	c.S.Emit(ctx, e)
 	if chain(run) < 3 {
 		c.followUp(ctx, r, run, w, action, e)
 	}
+}
+
+// facts sums up a run that is over for those who hear about it.
+func (c *CI) facts(ctx context.Context, run *core.Run) [][2]string {
+	var l [][2]string
+	if run.Error != "" {
+		l = append(l, [2]string{"Why", run.Error})
+	}
+	jobs, _ := c.jobsOf(ctx, run)
+	bad := 0
+	for _, j := range jobs {
+		if hidden(j) && j.Data.V["error"] == nil || j.Conclusion != "failure" && j.Conclusion != "timed_out" || soft(j) {
+			continue
+		}
+		if bad++; bad > 5 {
+			continue
+		}
+		s := j.Name
+		if e := flow.Text(j.Data.V["error"]); e != "" {
+			s += ": " + e
+		} else if i := slices.IndexFunc(j.Steps.V, func(s core.Step) bool { return s.Conclusion == "failure" }); i >= 0 {
+			s += ", at " + j.Steps.V[i].Name
+		}
+		l = append(l, [2]string{"Failed job", s})
+	}
+	if bad > 5 {
+		l = append(l, [2]string{"Failed job", fmt.Sprintf("and %d more", bad-5)})
+	}
+	start := map[string]string{"workflow_dispatch": "started by hand", "repository_dispatch": "call from outside", "workflow_run": "another workflow", "merge_group": "merge queue"}[run.Event]
+	if n := num(run.Inputs.V, "pull"); n != 0 {
+		start = fmt.Sprintf("pull request #%d", n)
+	}
+	return append(l, [2]string{"Commit", run.HeadID[:min(10, len(run.HeadID))] + " " + run.Title}, [2]string{"Trigger", or(start, strings.ReplaceAll(run.Event, "_", " "))})
 }
 
 func chain(r *core.Run) int { n, _ := r.Inputs.V["chain"].(float64); return int(n) }

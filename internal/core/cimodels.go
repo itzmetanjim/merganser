@@ -11,6 +11,7 @@ type Workflow struct {
 	State     string  `db:"state"` // active, disabled_manually, disabled_inactivity, deleted
 	NextRun   int64   `db:"next_run"`
 	Crons     Strings `db:"crons"`
+	CronBy    int64   `db:"cron_by"` // who set the schedule, or switched it on last
 	Error     string  `db:"error"`
 	CreatedAt int64   `db:"created_at"`
 	UpdatedAt int64   `db:"updated_at"`

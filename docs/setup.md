@@ -197,13 +197,27 @@ bucket.
 
 ## Upgrading
 
-Replace the program and start it again. The database is brought up to date on
-the start, so take a backup before, since there is no way back.
+Stop the server, take a backup as above, replace the program and start it again.
+The start brings the database up to date, and there is no way back.
+
+Coming from a build from before 27 December 2026, the backup matters more, since
+two things change by themselves:
+
+- The first start clears away for good what deleted accounts left behind, also
+  those that somebody took out of the database by hand. The log has a line for
+  each, `cleared away what was left of a deleted account`, with the number of the
+  account and how many rows went from which table. See
+  [Deleting an account](#deleting-an-account).
+- Older builds forgot repeating work after its first round. Workflows with a
+  `schedule`, mirrors, the search for runners that went silent and cleaning up
+  only ran once after each start. Now they run whenever they are due, so look
+  through your schedules first if jobs run in sandboxes that cost money.
 
 ## Looking after it
 
-The pages under `/admin` show people, organizations, repositories, waiting work,
-webhook deliveries, runners and what happened. `GET /healthz` answers `200` while
+The pages under `/admin` show people, organizations, repositories, waiting work
+(which can be run at once or dropped), webhook deliveries, runners and what
+happened. `GET /healthz` answers `200` while
 the server is well.
 
 | Command | |
@@ -245,7 +259,8 @@ know the account are told.
 
 Builds from before 27 December 2026, and taking an account out of the database
 by hand, left things behind. The server clears those away once, after it was
-upgraded, apart from repositories: it names them in its log, and they can be
+upgraded, and there is no way back but the backup. Its log says how many rows
+went from which table. Repositories stay: the log names them, and they can be
 deleted under Administration, Repositories.
 
 ## What this was tested with

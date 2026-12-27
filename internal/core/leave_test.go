@@ -22,6 +22,7 @@ func columns(t *testing.T) []column {
 	t.Helper()
 	var out []column
 	table := regexp.MustCompile(`(?s)^CREATE TABLE (\w+) \((.*)\)$`)
+	added := regexp.MustCompile(`ALTER TABLE (\w+) ADD COLUMN (\w+) (\w+)`)
 	part := regexp.MustCompile(`,\s*(?:PRIMARY KEY|UNIQUE)\s*\([^)]*\)`)
 	for _, s := range strings.Split(schema[0], ";\n") {
 		m := table.FindStringSubmatch(strings.TrimSpace(s))
@@ -36,6 +37,9 @@ func columns(t *testing.T) []column {
 			need := strings.Contains(c, "NOT NULL") && !strings.Contains(c, "DEFAULT") || strings.Contains(c, "PRIMARY KEY")
 			out = append(out, column{m[1], f[0], f[1], need && f[1] != "{id}"})
 		}
+	}
+	for _, m := range added.FindAllStringSubmatch(strings.Join(schema[1:], ""), -1) {
+		out = append(out, column{m[1], m[2], m[3], false})
 	}
 	if len(out) < 500 {
 		t.Fatalf("only %d columns", len(out))
@@ -143,6 +147,11 @@ func TestDeleteUserEverywhere(t *testing.T) {
 	// The same for an account that somebody took out of the database by hand.
 	fill(t, a, 987655)
 	a.DB.Exec(ctx, "DELETE FROM kv WHERE k='strays'")
+	// The log gets this. Tokens name an account in two columns.
+	gone, stays, err := a.leftOf(ctx, 987655)
+	if err != nil || !strings.Contains(gone, "1 in sessions") || !strings.Contains(gone, "2 in tokens") || strings.Contains(gone, "repos") && !strings.Contains(gone, "repo_invites") || !strings.Contains(stays, "1 in comments") {
+		t.Errorf("%v: removed %q, kept %q", err, gone, stays)
+	}
 	ok(t, a.strays(ctx, nil))
 	left(t, a, 987655, "repos.owner_id")
 	if a.Get(ctx, "strays") == "" {

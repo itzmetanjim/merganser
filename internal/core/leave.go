@@ -1,8 +1,10 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,7 +30,7 @@ var ownColumns = strings.Fields(`sessions.user_id tokens.user_id tokens.owner_id
 var didColumns = strings.Fields(`issues.author_id issues.closed_by comments.author_id issue_events.actor_id edits.editor_id milestones.creator_id discussions.author_id discussions.answered_by
 	pulls.head_owner_id pulls.merged_by pull_versions.pusher_id reviews.author_id reviews.dismissed_by threads.resolved_by stacks.creator_id
 	releases.author_id assets.uploader_id uploads.user_id activity.actor_id events.actor_id statuses.creator_id deployments.creator_id deployment_statuses.creator_id
-	runs.actor_id runs.trigger_id site_builds.pusher_id package_versions.creator_id projects.creator_id project_items.creator_id alerts.resolved_by advisories.author_id
+	runs.actor_id runs.trigger_id workflows.cron_by site_builds.pusher_id package_versions.creator_id projects.creator_id project_items.creator_id alerts.resolved_by advisories.author_id
 	org_members.invited_by repo_invites.inviter_id invites.inviter_id invites.used_by installations.suspended_by ssh_keys.added_by agent_runs.user_id imports.user_id
 	fed_notes.user_id fed_pulls.user_id audit.actor_id`)
 
@@ -419,6 +421,33 @@ func (a *Service) sayGoodbye(ctx context.Context, id int64) error {
 	return a.Later(ctx, "fed-goodbye", "", Goodbye{id, l}, 0)
 }
 
+// leftOf counts, by table, what forget is about to remove, and what loses the
+// number of the account but stays.
+func (a *Service) leftOf(ctx context.Context, id int64) (gone, stays string, err error) {
+	count := func(l []string) (string, error) {
+		n := map[string]int64{}
+		for _, tc := range l {
+			t, c, _ := strings.Cut(tc, ".")
+			x, err := a.DB.Int(ctx, "SELECT COUNT(*) FROM "+t+" WHERE "+c+"=?", id)
+			if err != nil {
+				return "", err
+			}
+			if x > 0 && t != "repos" {
+				n[t] += x
+			}
+		}
+		var out []string
+		for _, t := range slices.Sorted(maps.Keys(n)) {
+			out = append(out, fmt.Sprintf("%d in %s", n[t], t))
+		}
+		return cmp.Or(strings.Join(out, ", "), "nothing"), nil
+	}
+	if gone, err = count(slices.Concat(ownColumns, hasColumns)); err == nil {
+		stays, err = count(didColumns)
+	}
+	return gone, stays, err
+}
+
 // strays finds what older versions left of deleted accounts, and what is left
 // of those that somebody took out of the database by hand. It runs once.
 // Repositories stay: an administrator sees them in the list of repositories.
@@ -434,11 +463,15 @@ func (a *Service) strays(ctx context.Context, _ *Task) error {
 			ids[id] = true
 		}
 	}
-	for id := range ids {
+	for _, id := range slices.Sorted(maps.Keys(ids)) {
+		gone, stays, err := a.leftOf(ctx, id)
+		if err != nil {
+			return err
+		}
 		if err := a.forget(ctx, id, nil); err != nil {
 			return err
 		}
-		a.Log.Info("cleared away what was left of a deleted account", "id", id)
+		a.Log.Info("cleared away what was left of a deleted account", "id", id, "removed", gone, "kept under the name ghost", stays)
 		if l, _ := a.DB.Strs(ctx, "SELECT name FROM repos WHERE owner_id=?", id); len(l) > 0 {
 			a.Log.Warn("repositories without an owner; see Admin, Repositories", "names", strings.Join(l, ", "))
 		}

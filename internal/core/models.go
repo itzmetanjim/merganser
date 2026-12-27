@@ -63,6 +63,9 @@ type Pref struct {
 	TabSize          int      `json:"tab_size,omitempty"`
 	MailOwn          bool     `json:"mail_own,omitempty"`
 	NoMail           bool     `json:"no_mail,omitempty"`
+	RunsNoInbox      bool     `json:"runs_no_inbox,omitempty"` // about workflow runs
+	RunsNoMail       bool     `json:"runs_no_mail,omitempty"`
+	RunsAll          bool     `json:"runs_all,omitempty"` // not only those that fail
 	KeepEmailPrivate bool     `json:"keep_email_private,omitempty"`
 	VigilantMode     bool     `json:"vigilant_mode,omitempty"`
 	DiffSplit        bool     `json:"diff_split,omitempty"`

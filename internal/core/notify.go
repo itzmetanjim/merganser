@@ -62,6 +62,8 @@ type note struct {
 	ref     string // #12
 	who     map[int64]string
 	direct  map[int64]bool // told even if they left the thread
+	fine    bool           // a run that didn't fail
+	head    string         // of the mail, if it isn't the title
 }
 
 var reasonRank = map[string]int{"review_requested": 9, "assign": 8, "mention": 7, "team_mention": 6, "security_alert": 6, "ci_activity": 6, "author": 5, "comment": 4, "manual": 3, "state_change": 2, "subscribed": 1}
@@ -76,6 +78,33 @@ func (n *note) add(id int64, reason string, direct bool) {
 	if direct {
 		n.direct[id] = true
 	}
+}
+
+// runNote fills in the news of a workflow run that is over. They go to whoever
+// started it; for a schedule, that is who set it.
+func (a *Service) runNote(ctx context.Context, e *Event, n *note, base string) {
+	run := e.Run
+	n.fine = run.Conclusion != "failure" && run.Conclusion != "timed_out" && run.Conclusion != "startup_failure"
+	name, again := run.Path, ""
+	if w, err := db.ByID[Workflow](ctx, a.DB, run.WorkflowID); err == nil {
+		name = w.Name
+	}
+	if run.Attempt > 1 {
+		again = fmt.Sprintf(", Attempt #%d", run.Attempt)
+	}
+	how := map[string][3]string{"success": {"succeeded", "Succeeded", "good"}, "failure": {"failed", "Failed", "bad"}, "startup_failure": {"failed at startup", "Didn't start", "bad"},
+		"timed_out": {"timed out", "Took too long", "bad"}, "cancelled": {"cancelled", "Cancelled", ""}, "skipped": {"skipped", "Skipped", ""}}[run.Conclusion]
+	if how[0] == "" {
+		how = [3]string{"finished", "Finished", ""}
+	}
+	// Programs for the inbox read the title, so its form is the one they know.
+	n.kind, n.subject, n.title = "CheckSuite", run.SuiteID, fmt.Sprintf("%s workflow run%s %s for %s branch", name, again, how[0], run.HeadBranch)
+	if n.head = name + " on " + run.HeadBranch; run.Attempt > 1 {
+		n.head += fmt.Sprintf(", attempt %d", run.Attempt)
+	}
+	n.mark, n.tone, n.ref, n.facts = how[1], how[2], run.HeadID[:min(7, len(run.HeadID))], e.Facts
+	n.url = fmt.Sprintf("%s/actions/runs/%d", base, run.ID)
+	n.add(e.Sender.ID, "ci_activity", true)
 }
 
 // notify turns events into inbox entries and mail.
@@ -233,19 +262,8 @@ func (a *Service) notify(ctx context.Context, e *Event) {
 				n.add(u.ID, "security_alert", true)
 			}
 		}
-	case e.Name == "workflow_run" && e.Action == "completed" && e.CheckSuite != nil:
-		if e.CheckSuite.Conclusion == "success" || e.CheckSuite.Conclusion == "skipped" || e.CheckSuite.Conclusion == "cancelled" {
-			return
-		}
-		n.kind, n.subject = "CheckSuite", e.CheckSuite.ID
-		n.title = fmt.Sprintf("%v failed on %s", e.Extra["title"], e.CheckSuite.HeadBranch)
-		n.mark, n.tone = map[string]string{"failure": "Failed", "timed_out": "Took too long", "startup_failure": "Didn't start", "action_required": "Waits for you"}[e.CheckSuite.Conclusion], "bad"
-		if n.mark == "" {
-			n.mark = strings.ReplaceAll(e.CheckSuite.Conclusion, "_", " ")
-		}
-		n.facts = [][2]string{{"Branch", e.CheckSuite.HeadBranch}, {"Commit", e.CheckSuite.HeadID[:min(10, len(e.CheckSuite.HeadID))]}}
-		n.url = fmt.Sprintf("%s/workflows/runs/%d", base, e.CheckSuite.RunID)
-		n.add(e.Sender.ID, "ci_activity", true)
+	case e.Name == "workflow_run" && e.Action == "completed" && e.Run != nil:
+		a.runNote(ctx, e, n, base)
 	default:
 		return
 	}
@@ -284,7 +302,12 @@ func (a *Service) notify(ctx context.Context, e *Event) {
 	for id, why := range n.who {
 		u := a.UserByID(ctx, id)
 		self := e.Sender != nil && id == e.Sender.ID
-		if u.Kind != KindUser || u.Remote() || u.Status != "active" || self && !(u.Prefs.V.MailOwn || n.kind == "CheckSuite") {
+		inbox, mail := !self, !u.Prefs.V.NoMail && (!self || u.Prefs.V.MailOwn)
+		if p := u.Prefs.V; n.kind == "CheckSuite" {
+			told := !n.fine || p.RunsAll
+			inbox, mail = told && !p.RunsNoInbox, told && !p.NoMail && !p.RunsNoMail
+		}
+		if u.Kind != KindUser || u.Remote() || u.Status != "active" || !inbox && !mail {
 			continue
 		}
 		if a.WatchMode(ctx, id, r.ID) == "ignore" || e.Sender != nil && a.Blocked(ctx, id, e.Sender.ID) {
@@ -298,7 +321,7 @@ func (a *Service) notify(ctx context.Context, e *Event) {
 				a.Subscribe(ctx, id, sub, n.subject, why)
 			}
 		}
-		if !self {
+		if inbox {
 			_, err := a.DB.Exec(ctx, `INSERT INTO notifications (user_id,repo_id,kind,subject_id,title,reason,unread,done,saved,comment_id,read_at,updated_at) VALUES (?,?,?,?,?,?,1,0,0,?,0,?)
 				ON CONFLICT (user_id,kind,subject_id) DO UPDATE SET title=excluded.title, reason=excluded.reason, unread=1, done=0, comment_id=excluded.comment_id, updated_at=excluded.updated_at`,
 				id, r.ID, n.kind, n.subject, n.title, why, n.comment, db.Now())
@@ -306,7 +329,7 @@ func (a *Service) notify(ctx context.Context, e *Event) {
 				a.Log.Error("notification", "error", err)
 			}
 		}
-		if !u.Prefs.V.NoMail {
+		if mail {
 			a.mailNote(ctx, r, u, e, n, why)
 		}
 	}
@@ -324,6 +347,9 @@ func (a *Service) mailNote(ctx context.Context, r *Repo, u *User, e *Event, n *n
 	}
 	l := &Letter{About: strings.TrimSpace(r.Full() + " " + n.ref), AboutURL: a.Cfg.Instance.URL + "/" + r.Full(), Title: n.title, Did: n.did, Mark: n.mark, Tone: n.tone, Body: strings.TrimSpace(n.text), Repo: r.ID, For: u.ID, Facts: n.facts, URL: n.url,
 		Button: map[string]string{"Issue": "View the issue", "PullRequest": "View the pull request", "Discussion": "View the discussion", "Release": "View the release", "RepositoryVulnerabilityAlert": "View the alert", "CheckSuite": "View the run"}[n.kind]}
+	if n.head != "" {
+		l.Title = n.head
+	}
 	if n.did != "" {
 		if l.By = "Somebody"; e.Sender != nil {
 			l.By = e.Sender.Login
@@ -334,6 +360,9 @@ func (a *Service) mailNote(ctx context.Context, r *Repo, u *User, e *Event, n *n
 	}
 	if why == "subscribed" {
 		l.Why = "you watch " + r.Full()
+	}
+	if e.Run != nil && e.Run.Event == "schedule" && e.Run.Attempt == 1 {
+		l.Why = "the schedule of this workflow runs in your name"
 	}
 	a.SendMail(ctx, &Mail{To: u.Email, Subject: subject, Letter: l, Headers: h})
 }

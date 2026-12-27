@@ -78,6 +78,14 @@ which is github.com by default. The steps for checkout, artifacts, caches and
 sites are built into the runner, since the originals talk to services that only
 exist at GitHub. Everything else is fetched and run as it is.
 
+## Who hears about a run
+
+A run that fails goes to the inbox of whoever started it, and to their mail when
+a mail server is set. A run on a schedule goes to whoever changed the `schedule`
+last, or switched the workflow on again after that. Under Settings, Notifications,
+everybody chooses whether they want the inbox, the mail, both or neither, and
+whether runs that go well count too. Whoever ignores a repository hears nothing.
+
 ## Secrets and changes from outside
 
 - Secrets and variables belong to a repository, an environment or an

@@ -218,12 +218,13 @@ func (w *Web) admin(p *Page) error {
 	}
 	switch p.V("part") {
 	case "":
+		waiting, failed := s.Waiting(p.Ctx)
 		var m runtime.MemStats
 		runtime.ReadMemStats(&m)
 		d["Figures"] = []M{{"Name": "People", "N": n("SELECT COUNT(*) FROM users WHERE kind='user' AND host=''"), "Path": "/admin/people"}, {"Name": "Organizations", "N": n("SELECT COUNT(*) FROM users WHERE kind='org' AND host=''"), "Path": "/admin/organizations"}, {"Name": "Repositories", "N": n("SELECT COUNT(*) FROM repos"), "Path": "/admin/repositories"},
-			{"Name": "Seen this week", "N": n("SELECT COUNT(*) FROM users WHERE kind='user' AND seen_at>?", db.Now()-7*86400), "Path": "/admin/people?sort=seen"}, {"Name": "Waiting work", "N": n("SELECT COUNT(*) FROM tasks"), "Path": "/admin/work"}}
+			{"Name": "Seen this week", "N": n("SELECT COUNT(*) FROM users WHERE kind='user' AND seen_at>?", db.Now()-7*86400), "Path": "/admin/people?sort=seen"}, {"Name": "Waiting work", "N": waiting, "Path": "/admin/work"}}
 		d["Pending"] = n("SELECT COUNT(*) FROM users WHERE kind='user' AND status='pending'")
-		d["Failed"] = n("SELECT COUNT(*) FROM tasks WHERE tries>0")
+		d["Failed"] = failed
 		size := n("SELECT SUM(size) FROM repos")
 		base := "SQLite"
 		if s.DB.PG {
@@ -298,11 +299,11 @@ func (w *Web) admin(p *Page) error {
 		d["L"] = out
 		return p.Settings("admin", "settings/invitations", "Invitations", d)
 	case "work":
-		l, err := db.Many[core.Task](p.Ctx, s.DB, "WHERE 1=1 ORDER BY t.tries DESC, t.run_at LIMIT 100")
+		l, regular, err := s.WaitingWork(p.Ctx)
 		if err != nil {
 			return err
 		}
-		d["L"], d["Now"] = l, time.Now().Unix()
+		d["L"], d["Regular"], d["Now"] = l, regular, time.Now().Unix()+45
 		return p.Settings("admin", "settings/work", "Waiting work", d)
 	case "hooks":
 		return w.hookList(p, "admin", "WHERE t.repo_id=0 AND t.org_id=0 AND t.app_id=0 ORDER BY t.id")
@@ -452,15 +453,16 @@ func (w *Web) adminSave(p *Page) error {
 			return err
 		}
 	case "work":
-		q := "UPDATE tasks SET run_at=? WHERE id=?"
-		args := []any{db.Now(), id}
 		if p.F("do") == "drop" {
-			q, args = "DELETE FROM tasks WHERE id=?", []any{id}
+			if err := s.Drop(p.Ctx, id); err != nil {
+				return err
+			}
+			return p.Back("Dropped.")
 		}
-		if _, err := s.DB.Exec(p.Ctx, q, args...); err != nil {
+		if err := s.RunNow(p.Ctx, id); err != nil {
 			return err
 		}
-		s.Kick()
+		return p.Back("It runs now.")
 	default:
 		return core.ErrNotFound
 	}

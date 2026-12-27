@@ -462,6 +462,7 @@ func (c *CI) pageRun(p *web.Page) error {
 	if strings.HasSuffix(p.R.URL.Path, "/live") {
 		return p.Partial("ci/run", "run-live", d)
 	}
+	c.S.Seen(p.Ctx, "CheckSuite", run.SuiteID)
 	return p.Render("ci/run", d)
 }
 
@@ -621,6 +622,7 @@ func (c *CI) pageJob(p *web.Page) error {
 	if s := flow.Text(j.Data.V["env_url"]); s != "" {
 		d["EnvURL"] = s
 	}
+	c.S.Seen(p.Ctx, "CheckSuite", run.SuiteID)
 	return p.Render("ci/job", d)
 }
 

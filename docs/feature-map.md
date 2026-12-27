@@ -60,7 +60,7 @@ gaps in the notes. Notes also say what was only tried against a stand-in.
 | Wikis | Component `wiki` | done | A git repository, as on GitHub |
 | Snippets (gists) | Component `snippets` | done | API keeps the `/gists` paths |
 | Stars, follows, activity feed | Component `social` | done | |
-| Watching and notifications | Core | done | Inbox always, mail when a mail server is set |
+| Watching and notifications | Core | done | Inbox always, mail when a mail server is set. Failed workflow runs too |
 | Search: repositories, issues, code, commits, users | Core | partial | There is no index for code: a search that names no owner or repository looks through the 100 that were pushed to last |
 | Mentions, references, closing keywords | Core | done | |
 | Saved replies, blocking, interaction limits | Core | done | |
