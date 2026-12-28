@@ -160,7 +160,7 @@ func TestSafety(t *testing.T) {
 		for _, w := range []int{1180, 390} {
 			p.Size(w, 900)
 			p.Open("/settings/security")
-			p.Click("summary", "Turn it on")
+			p.Click("summary", "Enable")
 			if p.Count("svg.qr") != 1 || p.Num("Math.min(...[...document.querySelectorAll('svg.qr')].map(x => Math.min(x.getBoundingClientRect().width, x.getBoundingClientRect().height)))") < 150 {
 				t.Errorf("there is no picture to scan at %d pixels", w)
 			}
@@ -180,7 +180,7 @@ func TestSafety(t *testing.T) {
 		c := core.TOTPCode(secret, time.Now())
 		p.Fill(f+"[name=code]", c[:3]+" "+c[3:]) // as phones show it
 		p.Go(f + "button.main")
-		p.says("The second step is on")
+		p.says("Two-factor authentication is on")
 		codes := strings.Fields(p.Text("[data-codes]"))
 		if len(codes) != 10 || len(codes[0]) != 19 {
 			t.Fatalf("recovery codes: %q", codes)
@@ -206,14 +206,14 @@ func TestSafety(t *testing.T) {
 			}
 		}
 
-		p.Click("summary", "Turn it off")
+		p.Click("summary", "Disable")
 		const off = "form:has([value=off]) "
 		p.Fill(off+"[name=password]", "nope")
 		p.Click(off + "button.danger")
 		p.says("isn't your current password")
 		p.Fill(off+"[name=password]", demo.Password)
 		p.Go(off + "button.danger")
-		p.says("The second step is off")
+		p.says("Two-factor authentication is off")
 		p.clean("off again")
 	})
 
@@ -384,8 +384,8 @@ func TestSafety(t *testing.T) {
 		p.Open("/settings/emails")
 		p.Fill("[type=email]", "sana2@example.org")
 		p.Go("button", "Add")
-		p.Go("button", "Make it the main one")
-		if s := p.Text("ul.rows li"); !strings.HasPrefix(s, "sana2@example.org Main") {
+		p.Go("button", "Make primary")
+		if s := p.Text("ul.rows li"); !strings.HasPrefix(s, "sana2@example.org Primary") {
 			t.Errorf("the main address is %s", s)
 		}
 		p.Go("ul button", "Remove")

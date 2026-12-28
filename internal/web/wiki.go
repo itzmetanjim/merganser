@@ -48,7 +48,7 @@ func (w *Web) wiki(p *Page) error {
 		if p.V("page") == "" && len(d["Pages"].([]core.WikiPage)) > 0 {
 			return p.Go(p.Path("/wiki/%s", escPath(wikiSlug(d["Pages"].([]core.WikiPage)[0].Title))))
 		}
-		d["Title"], d["Missing"] = "Wiki", title
+		d["Title"], d["Missing"] = "Wiki", strings.ReplaceAll(title, "-", " ")
 		return p.render(map[bool]int{true: 200, false: 404}[p.V("page") == ""], "repo/wiki", d)
 	}
 	if ext := path.Ext(p.V("page")); ext != "" && !markup.IsMarkdown(p.V("page")) {

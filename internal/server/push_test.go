@@ -223,7 +223,7 @@ func TestPushOptions(t *testing.T) {
 	ada := f.enter("ada")
 	x := alerts("open")[0]
 	ada.see("/ada/lake/security/secret-scanning", x.Path)
-	ada.see(fmt.Sprintf("/ada/lake/security/secret-scanning/%d", x.Number), "let it in although", "ada")
+	ada.see(fmt.Sprintf("/ada/lake/security/secret-scanning/%d", x.Number), "bypassed push protection", "ada")
 	f.want("the API", f.call(f.key(f.u, "repo"), "GET", fmt.Sprintf("/api/v3/repos/ada/lake/secret-scanning/alerts/%d", x.Number), nil), 200, `"push_protection_bypassed":true`, `"login":"ada"`)
 	n, err := s.DB.Int(f.ctx, "SELECT COUNT(*) FROM audit WHERE repo_id=? AND action='secret_scanning_push_protection.bypass' AND actor_id=?", r.ID, f.u.ID)
 	if err != nil || n == 0 {

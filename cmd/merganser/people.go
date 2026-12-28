@@ -144,7 +144,7 @@ func userCmd(o *options) *cobra.Command {
 			return nil
 		})},
 		deleteCmd(o),
-		set("drop-two-factor", "Remove the second step of somebody who lost it", func(ctx context.Context, s *core.Service, u *core.User) error {
+		set("drop-two-factor", "Turn off two-factor authentication for somebody who lost their phone", func(ctx context.Context, s *core.Service, u *core.User) error {
 			return s.DisableTOTP(ctx, u)
 		}),
 	)

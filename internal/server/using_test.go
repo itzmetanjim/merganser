@@ -149,7 +149,7 @@ func TestFormsAnswer(t *testing.T) {
 	}
 	// A word that no repository has finds the issue that does.
 	p.see("/search?q=form", "From the form")
-	p.see("/issues", `aria-current="page">On you`)
+	p.see("/issues", `aria-current="page">Assigned`)
 }
 
 // get opens a page and gives the status and where it leads.
@@ -278,7 +278,7 @@ func TestNamesFromAnywhere(t *testing.T) {
 	p.refuse("/orgs/harbor/people/invite", "address", "who", "not@an@address", "role", "member")
 	p.send("/orgs/harbor/people/invite", "who", "new@example.com", "role", "member")
 	p.send("/orgs/harbor/people/invite", "who", "new@example.com", "role", "member")
-	l := p.see("/orgs/harbor/people", "new@example.com", "Take back")
+	l := p.see("/orgs/harbor/people", "new@example.com", "Cancel invitation")
 	if n, _ := s.DB.Int(f.ctx, "SELECT COUNT(*) FROM invites WHERE org_id=? AND used_by=0", o.ID); n != 1 {
 		t.Error(n, "open invitations")
 	}
@@ -336,21 +336,21 @@ func TestGive(t *testing.T) {
 	give("bo")
 	give("cy") // instead
 	s.Quiet(f.ctx)
-	if l := box.take(); len(l) != 2 || !strings.Contains(l[1].Subject, "wants to give you ada/lake") || !strings.HasSuffix(l[1].Letter.URL, "/ada/lake/invitations") {
+	if l := box.take(); len(l) != 2 || !strings.Contains(l[1].Subject, "wants to transfer ada/lake to you") || !strings.HasSuffix(l[1].Letter.URL, "/ada/lake/invitations") {
 		for _, m := range l {
 			t.Log(m.To, m.Subject)
 		}
 		t.Error("mails:", len(l))
 	}
-	p.see("/ada/lake/settings", "cy was asked")
+	p.see("/ada/lake/settings", "cy has to accept the transfer")
 	b, c := f.enter("bo"), f.enter("cy")
 	if code, _ := b.get("/ada/lake/invitations"); code != 404 {
 		t.Error("the first offer still stands:", code)
 	}
 	// Tools that ask for invitations don't take it for one to collaborate.
 	f.want("invitations", f.call(f.key(cy, "repo"), "GET", "/api/v3/user/repository_invitations", nil), 200, "[]")
-	c.see("/", "wants to give you", "/ada/lake/invitations")
-	c.see("/ada/lake/invitations", "Take over ada/lake?")
+	c.see("/", "wants to transfer to you", "/ada/lake/invitations")
+	c.see("/ada/lake/invitations", "Accept ownership of ada/lake?")
 	c.send("/ada/lake/invitations", "do", "no")
 	if f.at("ada", "lake").OwnerID != f.u.ID {
 		t.Fatal("no means yes")
@@ -437,7 +437,7 @@ func TestHands(t *testing.T) {
 	p.Open("/gist")
 	p.Fill("[name=name]", "one.txt")
 	p.Fill("[name=text]", "1")
-	p.Click("button", "Another file")
+	p.Click("button", "Add file")
 	p.Fill(".card:last-of-type [name=name]", "two.txt")
 	p.Fill(".card:last-of-type [name=text]", "2")
 	p.Go("form.stack button.main, main form button.main")

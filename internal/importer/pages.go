@@ -35,7 +35,7 @@ func (x *Importer) pages() {
 	w.Handle("GET", "/imports/{id}", web.Signed(x.page))
 	w.Handle("GET", "/imports/{id}/live", web.Signed(x.live))
 	w.Handle("POST", "/imports/{id}", web.Signed(x.again))
-	w.AddSettings("admin", web.Link{Group: "Contents", Name: "People from imports", Path: "/admin/imported", Icon: "users"})
+	w.AddSettings("admin", web.Link{Group: "Content", Name: "Imported users", Path: "/admin/imported", Icon: "users"})
 	w.Handle("GET", "/admin/imported", web.Admin(x.people))
 	w.Handle("POST", "/admin/imported", web.Admin(x.hand))
 }
@@ -45,7 +45,7 @@ func (x *Importer) form(p *web.Page) error {
 	if err != nil {
 		return err
 	}
-	return p.Render("imports/new", web.M{"Title": "Bring a repository over", "Homes": p.Homes(), "Parts": Parts, "URL": p.Q("url"), "Owner": p.Q("owner"), "Old": l})
+	return p.Render("imports/new", web.M{"Title": "Import a repository", "Homes": p.Homes(), "Parts": Parts, "URL": p.Q("url"), "Owner": p.Q("owner"), "Old": l})
 }
 
 func people(s string) (map[string]string, error) {
@@ -101,7 +101,7 @@ func (x *Importer) data(p *web.Page) (web.M, error) {
 		return nil, err
 	}
 	x.S.Owner(p.Ctx, r)
-	return web.M{"Title": "Bringing " + r.Full() + " over", "I": i, "R": r}, nil
+	return web.M{"Title": "Import of " + r.Full(), "I": i, "R": r}, nil
 }
 
 func (x *Importer) page(p *web.Page) error {
@@ -150,7 +150,7 @@ func (x *Importer) people(p *web.Page) error {
 		n, _ := x.S.DB.Int(p.Ctx, "SELECT (SELECT COUNT(*) FROM issues WHERE author_id=?)+(SELECT COUNT(*) FROM comments WHERE author_id=?)+(SELECT COUNT(*) FROM reviews WHERE author_id=?)", u.ID, u.ID, u.ID)
 		out = append(out, stranger{u, n})
 	}
-	return p.Settings("admin", "settings/imported", "People from imports", web.M{"L": out, "Q": p.Q("q"), "Pager": p.Pager(per, int(n))})
+	return p.Settings("admin", "settings/imported", "Imported users", web.M{"L": out, "Q": p.Q("q"), "Pager": p.Pager(per, int(n))})
 }
 
 func (x *Importer) hand(p *web.Page) error {
@@ -160,7 +160,7 @@ func (x *Importer) hand(p *web.Page) error {
 	}
 	to, err := x.S.UserByLogin(p.Ctx, strings.TrimPrefix(p.F("to"), "@"))
 	if err != nil {
-		return core.Bad(422, "Nobody here is called %q.", p.F("to"))
+		return core.Bad(422, "There is no user %q.", p.F("to"))
 	}
 	if err := x.S.HandOver(p.Ctx, from, to); err != nil {
 		return err

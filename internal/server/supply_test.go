@@ -72,7 +72,7 @@ func TestDependencies(t *testing.T) {
 	f.x.S.Quiet(f.ctx)
 	f.want("alerts after the update", f.call("", "GET", "/api/v3/repos/ada/app/dependabot/alerts", nil, auth...), 200, `"state":"fixed"`)
 	f.want("a snapshot", f.call("", "POST", "/api/v3/repos/ada/app/dependency-graph/snapshots", []byte(`{"version":0,"sha":"x","ref":"refs/heads/main","job":{"id":"1","correlator":"c"},"detector":{"name":"d","version":"1","url":"x"},"scanned":"2026-01-01T00:00:00Z","manifests":{"m":{"name":"m","file":{"source_location":"build.sbt"},"resolved":{"a":{"package_url":"pkg:maven/g/a@1.0","relationship":"direct"}}}}}`), auth...), 201, "SUCCESS")
-	f.want("the page", f.call("", "GET", "/ada/app/network/dependencies", nil), 200, "g:a", "build.sbt", "right", "for development")
+	f.want("the page", f.call("", "GET", "/ada/app/network/dependencies", nil), 200, "g:a", "build.sbt", "right", "<span>dev</span>")
 	// Names of what private projects use stay here until somebody asks.
 	f.x.S.Quiet(f.ctx)
 	asked = 0

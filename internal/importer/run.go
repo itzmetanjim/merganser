@@ -1269,7 +1269,7 @@ func (u *run) settings(ctx context.Context) error {
 		n++
 		return true, nil
 	})
-	u.report("Rulesets", n, map[bool]string{true: "Who may skip them has to be chosen again."}[n > 0])
+	u.report("Rulesets", n, map[bool]string{true: "The bypass list has to be chosen again."}[n > 0])
 	if err != nil && !errors.Is(err, errGone) {
 		u.trouble("Rulesets", err)
 	}
@@ -1302,7 +1302,7 @@ func (u *run) settings(ctx context.Context) error {
 		}
 	}
 	if es, _ := s.Git(u.r).Tree(ctx, "HEAD", ".github/workflows", false); len(es) > 0 {
-		u.report("Workflows", len(es), "They stay off until you turn them on.")
+		u.report("Workflows", len(es), "They stay disabled until you enable them.")
 	}
 	return nil
 }

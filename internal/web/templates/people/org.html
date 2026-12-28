@@ -3,5 +3,5 @@
 <div class="cols"><div class="stack">{{if .Readme}}<article class="card"><div class="prose pad" style="padding:1.3rem 1.6rem">{{.Readme}}</div></article>{{end}}
 {{if .Pinned}}<section><h2 class="mb">Pinned</h2><div class="pinned">{{range .Pinned}}{{template "pin-card" (dict "R" . "U" $u)}}{{end}}</div></section>{{end}}
 <section><h2 class="mb">Repositories</h2>{{template "repo-filter" .}}</section></div>
-<aside class="side"><section><h2><a href="/orgs/{{$u.Login}}/people">People</a></h2><div class="faces">{{range .People}}<a href="/{{.Login}}" title="{{.Login}}">{{avatar . 34}}</a>{{else}}<span class="muted">Nobody shows themselves here.</span>{{end}}</div></section>
+<aside class="side"><section><h2><a href="/orgs/{{$u.Login}}/people">People</a></h2><div class="faces">{{range .People}}<a href="/{{.Login}}" title="{{.Login}}">{{avatar . 34}}</a>{{else}}<span class="muted">No public members.</span>{{end}}</div></section>
 {{if .Langs}}<section><h2>Languages</h2><ul>{{range .Langs}}<li><a class="lang" href="/{{$u.Login}}?tab=repositories&amp;language={{queryesc .}}"><i style="background:{{langcolor .}}"></i>{{.}}</a></li>{{end}}</ul></section>{{end}}</aside></div>{{end}}{{end}}

@@ -212,10 +212,10 @@ func (w *Web) topTopics(p *Page) []string {
 func (w *Web) myIssues(pulls bool) Handler {
 	return Signed(func(p *Page) error {
 		kind, title := "is:issue", "Issues"
-		tabs := [][2]string{{"assignee:@me", "On you"}, {"author:@me", "Yours"}, {"mentions:@me", "Mentions you"}, {"involves:@me", "Everything with you"}}
+		tabs := [][2]string{{"assignee:@me", "Assigned"}, {"author:@me", "Created"}, {"mentions:@me", "Mentioned"}, {"involves:@me", "Involved"}}
 		if pulls {
 			kind, title = "is:pr", "Pull requests"
-			tabs = [][2]string{{"author:@me", "Yours"}, {"review-requested:@me", "Waiting for your review"}, {"assignee:@me", "On you"}, {"mentions:@me", "Mentions you"}}
+			tabs = [][2]string{{"author:@me", "Created"}, {"review-requested:@me", "Review requested"}, {"assignee:@me", "Assigned"}, {"mentions:@me", "Mentioned"}}
 		}
 		q := p.Q("q")
 		if !p.R.URL.Query().Has("q") {
@@ -521,7 +521,7 @@ func (w *Web) newOrg(p *Page) error {
 	if err != nil {
 		return err
 	}
-	return p.Go("/"+o.Login, "Made "+o.Display()+".")
+	return p.Go("/"+o.Login, "Created "+o.Display()+".")
 }
 
 func (w *Web) help(p *Page) error { return p.Render("home/help", M{"Title": "Help"}) }

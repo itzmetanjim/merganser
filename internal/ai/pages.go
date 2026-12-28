@@ -18,17 +18,17 @@ func (x *AI) pages() {
 	w.InRepo("POST", "/agents/{kind}/{n}", core.Write, x.ask)
 	w.InRepo("GET", "/agents/runs/{id}", core.Read, x.live)
 	w.InRepo("POST", "/agents/runs/{id}", core.Write, x.change)
-	w.AddSettings("repo", web.Link{Group: "Connections", Name: "AI agent", Path: "/agent", Icon: "bot", On: func(p *web.Page) bool { return !x.Off(p.Ctx) }})
+	w.AddSettings("repo", web.Link{Group: "Integrations", Name: "AI agent", Path: "/agent", Icon: "bot", On: func(p *web.Page) bool { return !x.Off(p.Ctx) }})
 	w.InRepo("GET", "/settings/agent", core.Admin, x.settings)
 	w.InRepo("POST", "/settings/agent", core.Admin, x.save)
-	w.AddSettings("admin", web.Link{Group: "Contents", Name: "AI agents", Path: "/admin/agents", Icon: "bot"})
+	w.AddSettings("admin", web.Link{Group: "Content", Name: "AI agents", Path: "/admin/agents", Icon: "bot"})
 	w.Handle("GET", "/admin/agents", web.Admin(x.admin))
 	w.Handle("POST", "/admin/agents", web.Admin(func(p *web.Page) error {
 		off := p.F("off") == "1"
 		if err := x.Switch(p.Ctx, off); err != nil {
 			return err
 		}
-		return p.Go("/admin/agents", map[bool]string{true: "Everything with AI is off.", false: "Repositories that chose an agent can use it again."}[off])
+		return p.Go("/admin/agents", map[bool]string{true: "All AI features are off.", false: "AI features are on again, for the repositories that chose an agent."}[off])
 	}))
 }
 
@@ -226,7 +226,7 @@ func (x *AI) rows(p *web.Page, l []*core.AgentRun) []row {
 		}
 		p.Repo, w.R = r, r
 		w.To = x.back(p, n)
-		w.What = map[string]string{Review: "Review of a pull request", Issue: "Sorting an issue", Job: "Why a job failed"}[n.Kind]
+		w.What = map[string]string{Review: "Review of a pull request", Issue: "Triage of an issue", Job: "Why a job failed"}[n.Kind]
 		out = append(out, w)
 	}
 	return out
@@ -235,7 +235,7 @@ func (x *AI) rows(p *web.Page, l []*core.AgentRun) []row {
 func (x *AI) save(p *web.Page) error {
 	u := &core.AgentUse{ID: p.F("agent"), Reviews: p.F("reviews"), Strangers: p.On("strangers"), Issues: p.On("issues"), Jobs: p.On("jobs")}
 	if u.ID != "" && u.Reviews == "" && !u.Issues && !u.Jobs {
-		return core.Bad(422, "Say what the agent may be asked for, or choose Nobody.")
+		return core.Bad(422, "Say what the agent may be asked for, or choose None.")
 	}
 	if err := x.Choose(p.Ctx, p.Repo, u); err != nil {
 		return err

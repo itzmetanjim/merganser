@@ -153,7 +153,13 @@ var funcs = template.FuncMap{
 	"bytes":  Bytes,
 	"num":    Num,
 	"plural": Plural,
-	"dict":   dict,
+	"whySub": func(s string) string {
+		if t := map[string]string{"author": "you opened this", "assign": "you're assigned", "mention": "you were mentioned", "team_mention": "your team was mentioned", "comment": "you commented", "review_requested": "your review was requested", "state_change": "you changed the state", "manual": "you subscribed"}[s]; t != "" {
+			return t
+		}
+		return "you're watching this repository"
+	},
+	"dict": dict,
 	"pkgkind": func(k string) string {
 		if n := map[string]string{"container": "Container", "npm": "npm", "maven": "Maven", "nuget": "NuGet", "rubygems": "RubyGems", "pypi": "PyPI", "cargo": "Cargo", "go": "Go", "generic": "Files"}[k]; n != "" {
 			return n

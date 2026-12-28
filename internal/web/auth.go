@@ -69,7 +69,7 @@ func (w *Web) enter(p *Page, u *core.User, to string) error {
 	http.SetCookie(p.W, w.cookie("forge_second", "", -1))
 	if w.S.Cfg.Accounts.RequireTwoStep && u.TOTP == "" {
 		if l, _ := w.S.Passkeys(p.Ctx, u.ID); len(l) == 0 {
-			return p.Go("/settings/security", "This instance asks everybody for a second step. Please set one up.")
+			return p.Go("/settings/security", "This instance requires two-factor authentication. Please set it up.")
 		}
 	}
 	return p.Go(to)
@@ -92,7 +92,7 @@ func (w *Web) codeForm(p *Page) error {
 	if w.second(p) == nil {
 		return p.Go("/login")
 	}
-	return p.Render("auth/code", M{"Title": "Second step", "Back": p.back()})
+	return p.Render("auth/code", M{"Title": "Two-factor authentication", "Back": p.back()})
 }
 
 func (w *Web) code(p *Page) error {
@@ -104,7 +104,7 @@ func (w *Web) code(p *Page) error {
 		if p.wantsJSON() {
 			return err
 		}
-		return p.render(core.StatusOf(err), "auth/code", M{"Title": "Second step", "Back": p.back(), "Bad": err.Error()})
+		return p.render(core.StatusOf(err), "auth/code", M{"Title": "Two-factor authentication", "Back": p.back(), "Bad": err.Error()})
 	}
 	return w.enter(p, u, p.back())
 }
@@ -118,7 +118,7 @@ func (w *Web) logout(p *Page) error {
 }
 
 func (w *Web) joinForm(p *Page) error {
-	d := M{"Title": "Make an account"}
+	d := M{"Title": "Sign up"}
 	if c := p.V("code"); c != "" {
 		x, err := w.S.Invitation(p.Ctx, c)
 		if err != nil {
@@ -144,7 +144,7 @@ func (w *Web) join(p *Page) error {
 		mailed = " A mail to confirm your address is on its way to " + u.Email + "."
 	}
 	if u.Status == "pending" {
-		return p.Go("/login", "Your account was made. An administrator has to approve it before you can sign in."+mailed)
+		return p.Go("/login", "Your account was created. An administrator has to approve it before you can sign in."+mailed)
 	}
 	p.flash("ok", "Welcome, "+u.Display()+"."+mailed)
 	return w.enter(p, u, "/")
@@ -233,7 +233,7 @@ func (w *Web) passkeyCheck(p *Page) error {
 // confirmForm asks who sits there, before something that outlasts the session.
 // The script shows the same form in a window, see core.Sure.
 func (w *Web) confirmForm(p *Page) error {
-	d := M{"Title": "Is it you?", "Back": p.back(), "HasPassword": p.User.Password != "", "HasCode": p.User.Password == "" && p.User.TOTP != ""}
+	d := M{"Title": "Confirm access", "Back": p.back(), "HasPassword": p.User.Password != "", "HasCode": p.User.Password == "" && p.User.TOTP != ""}
 	l, err := w.S.Passkeys(p.Ctx, p.User.ID)
 	if err != nil {
 		return err
@@ -335,7 +335,7 @@ func (w *Web) oauthForm(p *Page) error {
 		return core.Bad(422, "The address this app wants to return to isn't one that it registered, so nothing was sent there.")
 	}
 	scopes := core.CleanScopes(q.Get("scope"))
-	d := M{"Title": "Let " + x.Name + " in?", "App": x, "Scopes": scopeWords(scopes), "To": to, "Scope": strings.Join(scopes, " "), "State": q.Get("state"), "Challenge": ""}
+	d := M{"Title": "Authorize " + x.Name, "App": x, "Scopes": scopeWords(scopes), "To": to, "Scope": strings.Join(scopes, " "), "State": q.Get("state"), "Challenge": ""}
 	if q.Get("code_challenge") != "" {
 		if q.Get("code_challenge_method") != "S256" {
 			return core.Bad(422, "Only S256 challenges are accepted.")
@@ -511,7 +511,7 @@ func (w *Web) deviceCode(p *Page) error {
 }
 
 func (w *Web) deviceForm(p *Page) error {
-	d := M{"Title": "Connect a device", "Code": p.Q("user_code")}
+	d := M{"Title": "Device activation", "Code": p.Q("user_code")}
 	return p.Render("auth/device", d)
 }
 
@@ -528,7 +528,7 @@ func (w *Web) device(p *Page) error {
 			return err
 		}
 		if p.F("do") == "deny" {
-			return p.Go("/", "The program was turned away.")
+			return p.Go("/", "The device was not authorized.")
 		}
 		return p.Go("/login/device/done")
 	}
@@ -539,7 +539,7 @@ func (w *Web) device(p *Page) error {
 	if p.wantsJSON() {
 		return p.JSON(200, M{"to": "/login/device/confirm?code=" + url.QueryEscape(x.Code)})
 	}
-	return p.Render("auth/device-confirm", M{"Title": "Let " + a.Name + " in?", "App": a, "Code": x.Code, "Scopes": scopeWords(x.Scopes)})
+	return p.Render("auth/device-confirm", M{"Title": "Authorize " + a.Name, "App": a, "Code": x.Code, "Scopes": scopeWords(x.Scopes)})
 }
 
 func (w *Web) deviceConfirm(p *Page) error {
@@ -550,7 +550,7 @@ func (w *Web) deviceConfirm(p *Page) error {
 	if err := w.S.Sure(p.Ctx); err != nil {
 		return err
 	}
-	return p.Render("auth/device-confirm", M{"Title": "Let " + a.Name + " in?", "App": a, "Code": x.Code, "Scopes": scopeWords(x.Scopes)})
+	return p.Render("auth/device-confirm", M{"Title": "Authorize " + a.Name, "App": a, "Code": x.Code, "Scopes": scopeWords(x.Scopes)})
 }
 
 func (w *Web) deviceDone(p *Page) error {
@@ -558,12 +558,12 @@ func (w *Web) deviceDone(p *Page) error {
 }
 
 var scopeText = map[string]string{
-	"repo": "Read and change all your repositories, private ones too", "public_repo": "Read and change your public repositories", "repo:status": "Read and set commit statuses", "repo_deployment": "Read and make deployments", "repo:invite": "Answer invitations to repositories", "security_events": "Read and settle security alerts",
+	"repo": "Read and change all your repositories, private ones too", "public_repo": "Read and change your public repositories", "repo:status": "Read and set commit statuses", "repo_deployment": "Read and make deployments", "repo:invite": "Answer invitations to repositories", "security_events": "Read and change security alerts",
 	"admin:org": "Manage organizations and teams", "write:org": "Change memberships and teams", "read:org": "See your organizations and teams", "manage_runners:org": "Manage the runners of organizations", "admin:public_key": "Manage your SSH keys", "write:public_key": "Add SSH keys", "read:public_key": "See your SSH keys",
 	"admin:repo_hook": "Manage webhooks of repositories", "write:repo_hook": "Add webhooks to repositories", "read:repo_hook": "See webhooks of repositories", "admin:org_hook": "Manage webhooks of organizations", "gist": "Read and write your snippets", "notifications": "Read and change your notifications",
 	"user": "Read and change your profile", "read:user": "Read your profile", "user:email": "See your email addresses", "user:follow": "Follow and unfollow people", "delete_repo": "Delete repositories", "write:discussion": "Write in discussions", "read:discussion": "Read discussions",
 	"write:packages": "Publish packages", "read:packages": "Download packages", "delete:packages": "Delete packages", "admin:gpg_key": "Manage your GPG keys", "write:gpg_key": "Add GPG keys", "read:gpg_key": "See your GPG keys", "admin:ssh_signing_key": "Manage your signing keys", "write:ssh_signing_key": "Add signing keys", "read:ssh_signing_key": "See your signing keys",
-	"workflow": "Change workflow files", "project": "Read and change projects", "read:project": "Read projects", "codespace": "Nothing here", "site_admin": "Run this instance", "audit_log": "Read the audit log", "read:audit_log": "Read the audit log",
+	"workflow": "Change workflow files", "project": "Read and change projects", "read:project": "Read projects", "codespace": "Nothing here", "site_admin": "Administer this instance", "audit_log": "Read the audit log", "read:audit_log": "Read the audit log",
 }
 
 func scopeWords(l []string) []M {

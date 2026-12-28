@@ -21,14 +21,14 @@ type spot struct {
 func (c *CI) settingsPages() {
 	w := c.Web
 	on := func(p *web.Page) bool { return p.Repo == nil || p.Repo.Mirror.V == nil }
-	for _, l := range []web.Link{{Name: "What may run", Path: "/actions", Icon: "workflow"}, {Name: "Secrets and variables", Path: "/secrets", Icon: "lock"}, {Name: "Runners", Path: "/runners", Icon: "server"}} {
+	for _, l := range []web.Link{{Name: "General", Path: "/actions", Icon: "workflow"}, {Name: "Secrets and variables", Path: "/secrets", Icon: "lock"}, {Name: "Runners", Path: "/runners", Icon: "server"}} {
 		l.Group, l.On = "Workflows", on
 		w.AddSettings("repo", l)
 		if l.Path != "/actions" {
 			w.AddSettings("org", l)
 		}
 	}
-	w.AddSettings("admin", web.Link{Group: "Machine room", Name: "Runners", Path: "/admin/runners", Icon: "server"})
+	w.AddSettings("admin", web.Link{Group: "System", Name: "Runners", Path: "/admin/runners", Icon: "server"})
 	page := func(path string, get, post func(p *web.Page, s spot) error, admin bool) {
 		in := func(h func(p *web.Page, s spot) error) web.Handler {
 			return func(p *web.Page) error {
@@ -59,7 +59,7 @@ func (c *CI) settingsPages() {
 }
 
 func (c *CI) pageGeneral(p *web.Page, s spot) error {
-	return p.Settings(s.where, "settings/ci-general", "What may run", web.M{"S": p.Repo.Settings.V, "Fork": or(p.Repo.Settings.V.ForkApproval, "first_time_contributors"), "Allowed": or(p.Repo.Settings.V.AllowedActions, "all")})
+	return p.Settings(s.where, "settings/ci-general", "General", web.M{"S": p.Repo.Settings.V, "Fork": or(p.Repo.Settings.V.ForkApproval, "first_time_contributors"), "Allowed": or(p.Repo.Settings.V.AllowedActions, "all")})
 }
 
 func (c *CI) postGeneral(p *web.Page, s spot) error {
@@ -142,7 +142,7 @@ func (c *CI) postSecrets(p *web.Page, s spot) error {
 		if err := c.Drop(p.Ctx, kind, at, p.F("name")); err != nil {
 			return err
 		}
-		return p.Go(to, "The "+word+" is gone.")
+		return p.Go(to, "The "+word+" was deleted.")
 	}
 	var repos []int64
 	vis := p.F("visibility")
@@ -166,7 +166,7 @@ func (c *CI) postSecrets(p *web.Page, s spot) error {
 	if _, err := c.Put(p.Ctx, kind, at, p.F("name"), v, vis, repos); err != nil {
 		return err
 	}
-	return p.Go(to, "The "+word+" is kept.")
+	return p.Go(to, "The "+word+" was saved.")
 }
 
 func (c *CI) pageRunners(p *web.Page, s spot) error { return c.showRunners(p, s, "") }
@@ -249,7 +249,7 @@ func (c *CI) postRunners(p *web.Page, s spot) error {
 			return err
 		}
 		c.S.Audit(p.Ctx, s.Owner, s.Repo, "runner.remove", M{"name": x.Name})
-		return p.Go(to, "The runner is gone.")
+		return p.Go(to, "The runner was removed.")
 	}
 	return core.ErrNotFound
 }

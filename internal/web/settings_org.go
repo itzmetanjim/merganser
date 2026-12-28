@@ -15,18 +15,18 @@ import (
 // orgMenu is the list of settings of an organisation.
 func (w *Web) orgMenu(p *Page) []Link {
 	c := w.S.Cfg.Components
-	l := []Link{{Name: "General", Path: "", Icon: "gear"}, {Name: "What members may do", Path: "/members", Icon: "users"},
-		{Group: "Repositories", Name: "Rules", Path: "/rules", Icon: "law"}, {Group: "Repositories", Name: "Properties", Path: "/properties", Icon: "tag"}}
+	l := []Link{{Name: "General", Path: "", Icon: "gear"}, {Name: "Member privileges", Path: "/members", Icon: "users"},
+		{Group: "Repositories", Name: "Rules", Path: "/rules", Icon: "law"}, {Group: "Repositories", Name: "Custom properties", Path: "/properties", Icon: "tag"}}
 	if c.Issues {
 		l = append(l, Link{Group: "Repositories", Name: "Issue types", Path: "/issue-types", Icon: "circle-dot"})
 	}
 	if c.Webhooks {
-		l = append(l, Link{Group: "Connections", Name: "Webhooks", Path: "/hooks", Icon: "plug"})
+		l = append(l, Link{Group: "Integrations", Name: "Webhooks", Path: "/hooks", Icon: "plug"})
 	}
 	if c.Apps {
-		l = append(l, Link{Group: "Connections", Name: "Installed apps", Path: "/installations", Icon: "plug"}, Link{Group: "Connections", Name: "Own apps", Path: "/apps", Icon: "bot"})
+		l = append(l, Link{Group: "Integrations", Name: "Installed apps", Path: "/installations", Icon: "plug"}, Link{Group: "Integrations", Name: "Apps of this organization", Path: "/apps", Icon: "bot"})
 	}
-	l = append(l, Link{Group: "Safety", Name: "Blocked people", Path: "/blocked", Icon: "ban"}, Link{Group: "Safety", Name: "What happened", Path: "/log", Icon: "history"})
+	l = append(l, Link{Group: "Security", Name: "Blocked users", Path: "/blocked", Icon: "ban"}, Link{Group: "Security", Name: "Audit log", Path: "/log", Icon: "history"})
 	l = p.add(l, w.hooks.orgSettings, "")
 	for i := range l {
 		l[i].Path = "/orgs/" + p.Org.Login + "/settings" + l[i].Path
@@ -50,7 +50,7 @@ func (w *Web) orgSettings(p *Page) error {
 			}
 		}
 		d["Weak"] = weak
-		return p.Settings("org", "settings/org-members", "What members may do", d)
+		return p.Settings("org", "settings/org-members", "Member privileges", d)
 	case "rules":
 		l, err := db.Many[core.Ruleset](p.Ctx, s.DB, "WHERE t.owner_id=? AND t.repo_id=0 ORDER BY t.id", o.ID)
 		if err != nil {
@@ -60,7 +60,7 @@ func (w *Web) orgSettings(p *Page) error {
 		return p.Settings("org", "settings/rules", "Rules", d)
 	case "properties":
 		d["L"], _ = s.Properties(p.Ctx, o.ID)
-		return p.Settings("org", "settings/org-properties", "Properties", d)
+		return p.Settings("org", "settings/org-properties", "Custom properties", d)
 	case "issue-types":
 		d["L"], _ = s.IssueTypes(p.Ctx, o.ID)
 		return p.Settings("org", "settings/issue-types", "Issue types", d)
@@ -73,7 +73,7 @@ func (w *Web) orgSettings(p *Page) error {
 		return w.appList(p, o, "org")
 	case "blocked":
 		d["L"], _ = db.Many[core.User](p.Ctx, s.DB, "WHERE t.id IN (SELECT target_id FROM blocks WHERE user_id=?) ORDER BY t.lower_login", o.ID)
-		return p.Settings("org", "settings/blocked", "Blocked people", d)
+		return p.Settings("org", "settings/blocked", "Blocked users", d)
 	case "log":
 		return w.auditPage(p, "org", "(t.org_id=? OR t.repo_id IN (SELECT id FROM repos WHERE owner_id=?))", o.ID, o.ID)
 	}
@@ -102,7 +102,7 @@ func (w *Web) orgSettingsSave(p *Page) error {
 		if err := s.RenameUser(p.Ctx, o, p.F("login")); err != nil {
 			return err
 		}
-		return p.Go("/orgs/"+o.Login+"/settings", "The old addresses lead here.")
+		return p.Go("/orgs/"+o.Login+"/settings", "The old addresses redirect here.")
 	case "delete":
 		if p.F("confirm") != o.Login {
 			return core.Bad(422, "Type %s to confirm.", o.Login)
@@ -120,7 +120,7 @@ func (w *Web) orgSettingsSave(p *Page) error {
 		a, b := p.On("create"), p.On("public")
 		v.MembersCreate, v.MembersPublic, v.MembersFork, v.SignoffRequired, v.RequireTwoFactor = &a, &b, p.On("fork"), p.On("signoff"), p.On("two")
 		if v.RequireTwoFactor && !s.SecondStep(p.Ctx, p.User) && !p.User.Admin {
-			return core.Bad(422, "Turn on a second step for yourself first, or you would lock yourself out.")
+			return core.Bad(422, "Turn on two-factor authentication for yourself first, or you would lock yourself out.")
 		}
 		if err := s.SaveUser(p.Ctx, o, "prefs"); err != nil {
 			return err
@@ -181,7 +181,7 @@ func (w *Web) orgSettingsSave(p *Page) error {
 	case "blocked":
 		x, err := s.UserByLogin(p.Ctx, p.Login("login"))
 		if err != nil {
-			return core.Bad(404, "Nobody here is called %s.", p.F("login"))
+			return core.Bad(404, "There is no user %s.", p.F("login"))
 		}
 		on := p.F("on") != "0"
 		if err := s.Block(p.Ctx, o.ID, x.ID, on); err != nil {
@@ -198,8 +198,8 @@ func (w *Web) orgSettingsSave(p *Page) error {
 
 func (w *Web) adminMenu(p *Page) []Link {
 	l := []Link{{Name: "Overview", Path: "/admin", Icon: "home"}, {Name: "Settings", Path: "/admin/config", Icon: "gear"},
-		{Group: "Contents", Name: "People", Path: "/admin/people", Icon: "users"}, {Group: "Contents", Name: "Organizations", Path: "/admin/organizations", Icon: "building"}, {Group: "Contents", Name: "Repositories", Path: "/admin/repositories", Icon: "book"}, {Group: "Contents", Name: "Invitations", Path: "/admin/invitations", Icon: "mail"},
-		{Group: "Machine room", Name: "Waiting work", Path: "/admin/work", Icon: "clock"}, {Group: "Machine room", Name: "Webhooks", Path: "/admin/hooks", Icon: "plug"}, {Group: "Machine room", Name: "What happened", Path: "/admin/log", Icon: "history"}}
+		{Group: "Content", Name: "Users", Path: "/admin/people", Icon: "users"}, {Group: "Content", Name: "Organizations", Path: "/admin/organizations", Icon: "building"}, {Group: "Content", Name: "Repositories", Path: "/admin/repositories", Icon: "book"}, {Group: "Content", Name: "Invitations", Path: "/admin/invitations", Icon: "mail"},
+		{Group: "System", Name: "Background jobs", Path: "/admin/work", Icon: "clock"}, {Group: "System", Name: "Webhooks", Path: "/admin/hooks", Icon: "plug"}, {Group: "System", Name: "Audit log", Path: "/admin/log", Icon: "history"}}
 	return p.add(l, w.hooks.adminPages, "")
 }
 
@@ -220,8 +220,8 @@ func (w *Web) admin(p *Page) error {
 		waiting, failed := s.Waiting(p.Ctx)
 		var m runtime.MemStats
 		runtime.ReadMemStats(&m)
-		d["Figures"] = []M{{"Name": "People", "N": n("SELECT COUNT(*) FROM users WHERE kind='user' AND host=''"), "Path": "/admin/people"}, {"Name": "Organizations", "N": n("SELECT COUNT(*) FROM users WHERE kind='org' AND host=''"), "Path": "/admin/organizations"}, {"Name": "Repositories", "N": n("SELECT COUNT(*) FROM repos"), "Path": "/admin/repositories"},
-			{"Name": "Seen this week", "N": n("SELECT COUNT(*) FROM users WHERE kind='user' AND seen_at>?", db.Now()-7*86400), "Path": "/admin/people?sort=seen"}, {"Name": "Waiting work", "N": waiting, "Path": "/admin/work"}}
+		d["Figures"] = []M{{"Name": "Users", "N": n("SELECT COUNT(*) FROM users WHERE kind='user' AND host=''"), "Path": "/admin/people"}, {"Name": "Organizations", "N": n("SELECT COUNT(*) FROM users WHERE kind='org' AND host=''"), "Path": "/admin/organizations"}, {"Name": "Repositories", "N": n("SELECT COUNT(*) FROM repos"), "Path": "/admin/repositories"},
+			{"Name": "Active this week", "N": n("SELECT COUNT(*) FROM users WHERE kind='user' AND seen_at>?", db.Now()-7*86400), "Path": "/admin/people?sort=seen"}, {"Name": "Background jobs", "N": waiting, "Path": "/admin/work"}}
 		d["Pending"] = n("SELECT COUNT(*) FROM users WHERE kind='user' AND status='pending'")
 		d["Failed"] = failed
 		size := n("SELECT SUM(size) FROM repos")
@@ -229,7 +229,7 @@ func (w *Web) admin(p *Page) error {
 		if s.DB.PG {
 			base = "PostgreSQL"
 		}
-		d["Facts"] = [][2]string{{"Version", p.Version()}, {"Up for", s.Uptime().String()}, {"Address", s.Cfg.Instance.URL}, {"Data", s.Cfg.Instance.Data}, {"Database", base}, {"git", git.Version}, {"Repositories take", Bytes(size << 10)}, {"Memory", Bytes(int64(m.Sys))}, {"Go", runtime.Version() + " on " + runtime.GOOS + "/" + runtime.GOARCH}}
+		d["Facts"] = [][2]string{{"Version", p.Version()}, {"Uptime", s.Uptime().String()}, {"Address", s.Cfg.Instance.URL}, {"Data", s.Cfg.Instance.Data}, {"Database", base}, {"git", git.Version}, {"Size of the repositories", Bytes(size << 10)}, {"Memory", Bytes(int64(m.Sys))}, {"Go", runtime.Version() + " on " + runtime.GOOS + "/" + runtime.GOARCH}}
 		var warn []string
 		if s.Cfg.Mail.Host == "" {
 			warn = append(warn, "No mail server is set up, so nobody gets mail and lost passwords can only be reset here.")
@@ -277,7 +277,7 @@ func (w *Web) admin(p *Page) error {
 			title, secret, _ := strings.Cut(v, "\n")
 			d["Secret"] = M{"Title": title, "Value": secret}
 		}
-		return p.Settings("admin", "settings/admin-people", map[string]string{core.KindUser: "People", core.KindOrg: "Organizations"}[kind], d)
+		return p.Settings("admin", "settings/admin-people", map[string]string{core.KindUser: "Users", core.KindOrg: "Organizations"}[kind], d)
 	case "repositories":
 		c, a := like("t.lower_name")
 		c = "1=1" + c
@@ -316,7 +316,7 @@ func (w *Web) admin(p *Page) error {
 			return err
 		}
 		d["L"], d["Regular"], d["Now"] = l, regular, time.Now().Unix()+60
-		return p.Settings("admin", "settings/work", "Waiting work", d)
+		return p.Settings("admin", "settings/work", "Background jobs", d)
 	case "hooks":
 		return w.hookList(p, "admin", "WHERE t.repo_id=0 AND t.org_id=0 AND t.app_id=0 ORDER BY t.id")
 	case "log":
@@ -387,7 +387,7 @@ func (w *Web) adminSave(p *Page) error {
 				return err
 			}
 			s.Audit(p.Ctx, 0, 0, "user.create", map[string]any{"login": u.Login})
-			return p.Back("Made the account " + u.Login + ".")
+			return p.Back("Created the account " + u.Login + ".")
 		}
 		u, err := db.ByID[core.User](p.Ctx, s.DB, id)
 		if err != nil {
@@ -419,23 +419,23 @@ func (w *Web) adminSave(p *Page) error {
 		done := ""
 		switch p.F("do") {
 		case "activate":
-			u.Status, done = "active", u.Login+" can sign in."
+			u.Status, done = "active", u.Login+" can sign in now."
 			err = s.SaveUser(p.Ctx, u, "status")
 		case "suspend":
-			u.Status, done = "suspended", u.Login+" can't sign in any more."
+			u.Status, done = "suspended", u.Login+" is suspended."
 			if err = s.SaveUser(p.Ctx, u, "status"); err == nil {
 				_, err = s.DB.Exec(p.Ctx, "DELETE FROM sessions WHERE user_id=?", u.ID)
 			}
 		case "admin", "no-admin":
 			u.Admin = p.F("do") == "admin"
-			done = map[bool]string{true: u.Login + " can run this instance now.", false: u.Login + " doesn't run this instance any more."}[u.Admin]
+			done = map[bool]string{true: u.Login + " is an administrator now.", false: u.Login + " is no administrator any more."}[u.Admin]
 			err = s.SaveUser(p.Ctx, u, "admin")
 		case "reset":
 			var l string
 			if l, err = s.ResetLink(p.Ctx, u); err == nil {
 				err = show("Send " + u.Login + " this address to set a new password. It works for a day.\n" + l)
 			}
-			done = "There is an address for a new password."
+			done = "The link to set a new password is ready."
 		case "no-second":
 			err, done = s.DisableTOTP(p.Ctx, u), "Two-factor authentication is off for "+u.Login+"."
 		case "confirm":
@@ -461,7 +461,7 @@ func (w *Web) adminSave(p *Page) error {
 			if err := s.Git(r).Maintain(p.Ctx); err != nil {
 				return err
 			}
-			return p.Back("Packed " + r.Full() + ".")
+			return p.Back("Ran git gc on " + r.Full() + ".")
 		case "delete":
 			if err := s.RemoveRepo(p.Ctx, r); err != nil {
 				return err
@@ -484,18 +484,18 @@ func (w *Web) adminSave(p *Page) error {
 		if mail != "" && s.Cfg.Mail.Host != "" {
 			return p.Back("The invitation is on its way to " + mail + ".")
 		}
-		return p.Back("Made an invitation. Copy its address below and pass it on.")
+		return p.Back("Created an invitation. Copy its link below and pass it on.")
 	case "work":
 		if p.F("do") == "drop" {
 			if err := s.Drop(p.Ctx, id); err != nil {
 				return err
 			}
-			return p.Back("Dropped.")
+			return p.Back("Deleted.")
 		}
 		if err := s.RunNow(p.Ctx, id); err != nil {
 			return err
 		}
-		return p.Back("It runs now.")
+		return p.Back("It is running now.")
 	default:
 		return core.ErrNotFound
 	}

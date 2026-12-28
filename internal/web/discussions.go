@@ -333,7 +333,7 @@ func (w *Web) categorySave(p *Page) error {
 		if p.F("do") == "delete" {
 			to := p.FN("to")
 			if to == id || !slices.ContainsFunc(cats, func(c *core.Category) bool { return c.ID == to }) {
-				return core.Bad(422, "Choose another category for what is in this one.")
+				return core.Bad(422, "Choose another category for the discussions in this one.")
 			}
 			w.S.DB.Exec(p.Ctx, "UPDATE discussions SET category_id=? WHERE category_id=?", to, id)
 			if _, err := w.S.DB.Exec(p.Ctx, "DELETE FROM categories WHERE id=?", id); err != nil {

@@ -1,6 +1,6 @@
 {{define "main"}}{{$h := .H}}{{$d := .D}}{{template "settings" .}}<p class="crumbs"><a href="{{.Base}}">Webhooks</a><span>/</span><a href="{{.Base}}/{{$h.ID}}">{{$h.URL}}</a><span>/</span><b>{{$d.Event}}</b></p>
-<div class="row apart"><p>{{if $d.Status}}<b>{{$d.Status}}</b>{{else}}Not answered yet{{end}}{{if $d.Duration}} in {{$d.Duration}} ms{{end}}, {{when $d.CreatedAt}}</p><form method="post" action="{{.Base}}/{{$h.ID}}"><input type="hidden" name="sent" value="{{$d.ID}}"><button class="btn" name="do" value="again">{{icon "refresh"}} Send it again</button></form></div>
-<section class="card"><header><h2>What was sent</h2></header><div class="pad stack tight"><pre class="mono scroll-x">{{range .Asked}}<b>{{index . 0}}</b>: {{index . 1}}
-{{end}}</pre><details><summary>The message</summary><pre class="mono scroll-x tall">{{.Body}}</pre></details></div></section>
-<section class="card"><header><h2>What came back</h2></header><div class="pad stack tight">{{if .Got}}<pre class="mono scroll-x">{{range .Got}}<b>{{index . 0}}</b>: {{index . 1}}
+<div class="row apart"><p>{{if $d.Status}}<b>{{$d.Status}}</b>{{else}}Pending{{end}}{{if $d.Duration}} in {{$d.Duration}} ms{{end}}, {{when $d.CreatedAt}}</p><form method="post" action="{{.Base}}/{{$h.ID}}"><input type="hidden" name="sent" value="{{$d.ID}}"><button class="btn" name="do" value="again">{{icon "refresh"}} Redeliver</button></form></div>
+<section class="card"><header><h2>Request</h2></header><div class="pad stack tight"><pre class="mono scroll-x">{{range .Asked}}<b>{{index . 0}}</b>: {{index . 1}}
+{{end}}</pre><details><summary>Payload</summary><pre class="mono scroll-x tall">{{.Body}}</pre></details></div></section>
+<section class="card"><header><h2>Response</h2></header><div class="pad stack tight">{{if .Got}}<pre class="mono scroll-x">{{range .Got}}<b>{{index . 0}}</b>: {{index . 1}}
 {{end}}</pre>{{end}}<pre class="mono scroll-x tall">{{or $d.Response "Nothing"}}</pre></div></section>{{template "/settings" .}}{{end}}

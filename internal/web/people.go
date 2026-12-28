@@ -404,7 +404,7 @@ func (w *Web) orgPeopleAct(p *Page) error {
 		}
 		u, err := s.UserByLogin(p.Ctx, who)
 		if err != nil || u.Kind != core.KindUser {
-			return core.Bad(404, "Nobody here is called %s.", who)
+			return core.Bad(404, "There is no user %s.", who)
 		}
 		if _, err := s.SetMember(p.Ctx, o, u, p.F("role"), false); err != nil {
 			return err
@@ -479,7 +479,7 @@ func (w *Web) repoInvite(p *Page) error {
 			if r, err = w.S.RepoByID(p.Ctx, r.ID); err != nil {
 				return err
 			}
-			return p.Go("/"+r.Full(), map[bool]string{true: r.Full() + " is yours now.", false: "You can work on " + r.Full() + " now."}[x.Offer()])
+			return p.Go("/"+r.Full(), map[bool]string{true: r.Full() + " is yours now.", false: "You have access to " + r.Full() + " now."}[x.Offer()])
 		}
 		return p.Go("/", "Declined.")
 	}
@@ -609,7 +609,7 @@ func (w *Web) teamAct(p *Page) error {
 	case "member":
 		u, err := s.UserByLogin(p.Ctx, p.Login("login"))
 		if err != nil {
-			return core.Bad(404, "Nobody here is called %s.", p.F("login"))
+			return core.Bad(404, "There is no user %s.", p.F("login"))
 		}
 		if err := s.SetTeamMember(p.Ctx, o, t, u, p.F("role")); err != nil {
 			return err

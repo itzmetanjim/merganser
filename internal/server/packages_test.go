@@ -320,14 +320,14 @@ func TestDeletedPackages(t *testing.T) {
 	latest("1.10.0")
 	p.send(at, "do", "restore-version", "id", id("1.2.7"))
 	latest("1.10.0")
-	if strings.Contains(p.see("/ada?tab=packages", "duck"), "Bring back") {
+	if strings.Contains(p.see("/ada?tab=packages", "duck"), "Restore") {
 		t.Error("nothing is deleted")
 	}
 	p.send(at, "do", "delete", "confirm", "duck")
 	f.want("a deleted one", f.call(tok, "GET", "/_registry/npm/@ada%2fduck", nil), 404)
-	p.see("/ada?tab=packages", "Bring back", at)
+	p.see("/ada?tab=packages", "Restore", at)
 	testkit.User(t, f.x.S, "bo")
-	if strings.Contains(f.enter("bo").see("/ada?tab=packages"), "Bring back") {
+	if strings.Contains(f.enter("bo").see("/ada?tab=packages"), "Restore") {
 		t.Error("bo sees what ada deleted")
 	}
 	p.send(at, "do", "restore")

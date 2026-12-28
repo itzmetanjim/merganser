@@ -36,7 +36,7 @@ func (x *Fed) pages() {
 	})
 	w.InRepo("GET", "/offer", core.Write, x.offerForm)
 	w.InRepo("POST", "/offer", core.Write, x.offerSend)
-	w.AddSettings("admin", web.Link{Group: "Machine room", Name: "Other servers", Path: "/admin/servers", Icon: "network"})
+	w.AddSettings("admin", web.Link{Group: "System", Name: "Federation", Path: "/admin/servers", Icon: "network"})
 	w.Handle("GET", "/admin/servers", web.Admin(x.servers))
 	w.Handle("POST", "/admin/servers", web.Admin(x.block))
 }
@@ -66,7 +66,7 @@ func (x *Fed) home(p *web.Page) error {
 	if err != nil {
 		return err
 	}
-	return p.Render("remote/home", web.M{"Title": "Other servers", "News": l, "Follow": follow, "Stars": stars, "Mine": ns, "Host": x.S.Cfg.Host(), "Pager": p.Pager(per, int(n)), "At": at, "Hostof": host, "Icon": sign})
+	return p.Render("remote/home", web.M{"Title": "Federation", "News": l, "Follow": follow, "Stars": stars, "Mine": ns, "Host": x.S.Cfg.Host(), "Pager": p.Pager(per, int(n)), "At": at, "Hostof": host, "Icon": sign})
 }
 
 func sign(kind string) string {
@@ -341,7 +341,7 @@ func (x *Fed) offerForm(p *web.Page) error {
 	if p.Repo.Visibility != "public" {
 		return core.Bad(422, "Another server can only read public repositories.")
 	}
-	d := web.M{"Title": "Offer changes to another server", "Tab": "code", "Branch": p.Q("branch"), "At": at}
+	d := web.M{"Title": "Open a pull request on another server", "Tab": "code", "Branch": p.Q("branch"), "At": at}
 	d["Branches"], _ = x.S.Git(p.Repo).Branches(p.Ctx)
 	if o := x.From(p.Ctx, p.Repo); o != nil {
 		d["To"], d["ToName"] = o.ActorURL, o.Name
@@ -379,7 +379,7 @@ func (x *Fed) offerSend(p *web.Page) error {
 
 // where asks somebody without an account here where they are at home.
 func (x *Fed) where(p *web.Page) error {
-	return p.Render("remote/where", web.M{"Title": "Do it from your own server", "From": p.Q("from")})
+	return p.Render("remote/where", web.M{"Title": "Continue on your own server", "From": p.Q("from")})
 }
 
 func (x *Fed) away(p *web.Page) error {
@@ -422,7 +422,7 @@ func (x *Fed) servers(p *web.Page) error {
 	if err != nil {
 		return err
 	}
-	return p.Settings("admin", "settings/servers", "Other servers", web.M{"L": l, "C": x.S.Cfg.Federation})
+	return p.Settings("admin", "settings/servers", "Federation", web.M{"L": l, "C": x.S.Cfg.Federation})
 }
 
 func (x *Fed) block(p *web.Page) error {

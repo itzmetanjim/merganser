@@ -69,7 +69,7 @@ func TestWaitingWork(t *testing.T) {
 		}
 	}
 	figure(0)
-	ada.see("/admin/work", "Everything is done.", "Regular work", "Clean up", "Start scheduled workflows")
+	ada.see("/admin/work", "Nothing is queued.", "Scheduled jobs", "Clean up", "Start scheduled workflows")
 	box.mu.Lock()
 	box.fail = true
 	box.mu.Unlock()
@@ -82,7 +82,7 @@ func TestWaitingWork(t *testing.T) {
 	figure(2)
 	ada.see("/admin", "2 pieces of work")
 	page := ada.see("/admin/work", "the mail server is asleep", "tried 1 time")
-	if strings.Contains(page, "Everything is done.") {
+	if strings.Contains(page, "Nothing is queued.") {
 		t.Error("the page says that everything is done")
 	}
 	l, regular, err := s.WaitingWork(f.ctx)
@@ -106,7 +106,7 @@ func TestWaitingWork(t *testing.T) {
 	if n := len(box.take()); n != 0 {
 		t.Error("a dropped mail went out")
 	}
-	ada.see("/admin/work", "Everything is done.")
+	ada.see("/admin/work", "Nothing is queued.")
 	if r, err := ada.c.PostForm(f.url+"/admin/work", map[string][]string{"id": {fmt.Sprint(regular[0].ID)}, "do": {"drop"}}); err != nil || r.StatusCode != 422 {
 		t.Error("regular work could be dropped", err)
 	}
@@ -232,7 +232,7 @@ jobs:
 
 	// It can be left to the inbox, to the mail, or go out for all runs.
 	bobs := f.enter("bob")
-	bobs.see("/settings/notifications", "Workflow runs that you start")
+	bobs.see("/settings/notifications", "Workflow runs")
 	bobs.send("/settings/notifications", "mail", "1", "runs", "1", "runs-failed", "1")
 	bobs.send("/notifications", "all", "1")
 	if err := f.x.CI.Rerun(asBob, r, run, nil, false); err != nil {

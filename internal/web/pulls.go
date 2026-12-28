@@ -302,7 +302,7 @@ func (w *Web) mergeForm(p *Page, x *core.Pull, d M) {
 	for _, m := range q.Methods {
 		t, b := w.S.MergeMessage(p.Ctx, p.Repo, x, m)
 		ms = append(ms, M{"Key": m, "Title": t, "Body": b,
-			"Name": map[string]string{"merge": "Merge", "squash": "Squash and merge", "rebase": "Rebase and merge"}[m],
+			"Name": map[string]string{"merge": "Merge commit", "squash": "Squash and merge", "rebase": "Rebase and merge"}[m],
 			"Help": map[string]string{"merge": "Keep every commit and add one that joins them.", "squash": "Put all changes into a single commit.", "rebase": "Put each commit on top of " + x.BaseRef + ", with no joining commit."}[m]})
 	}
 	d["Methods"] = ms
@@ -675,7 +675,7 @@ func (w *Web) saveReview(p *Page, x *core.Pull) error {
 				return err
 			}
 		}
-		return p.Go(path+"/files", "Your review was thrown away.")
+		return p.Go(path+"/files", "Your review was discarded.")
 	}
 	body := strings.TrimSpace(p.Text("body"))
 	if v != nil {

@@ -163,7 +163,7 @@ func TestImport(t *testing.T) {
 	me.see("/ada/tidepool/pull/8", "Merged")
 	me.see("/ada/tidepool/discussions")
 	me.see("/ada/tidepool/wiki")
-	me.see(fmt.Sprintf("/imports/%d", im.ID), "Everything is here", "Wiki pages", "Discussions")
+	me.see(fmt.Sprintf("/imports/%d", im.ID), "Import complete", "Wiki pages", "Discussions")
 	me.see("/new/import", h.URL)
 	for _, q := range []string{"SELECT COUNT(*) FROM discussions WHERE repo_id=?", "SELECT COUNT(*) FROM comments WHERE repo_id=?", "SELECT COUNT(*) FROM reviews WHERE repo_id=?", "SELECT COUNT(*) FROM threads WHERE repo_id=?", "SELECT COUNT(*) FROM threads WHERE repo_id=? AND resolved_by>0", "SELECT COUNT(*) FROM reactions x JOIN issues i ON i.id=x.subject_id WHERE x.kind='issue' AND i.repo_id=?", "SELECT COUNT(*) FROM lfs_objects WHERE repo_id=?", "SELECT next_number FROM repos WHERE id=?", "SELECT open_issues FROM repos WHERE id=?", "SELECT SUM(e.created_at) FROM issue_events e JOIN issues s ON s.repo_id=e.repo_id AND e.data LIKE '%\"source\":' || s.id || '}%' WHERE e.event='cross-referenced' AND e.repo_id=?"} {
 		a, _ := there.S.DB.Int(ctx, q, r.ID)

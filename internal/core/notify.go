@@ -212,7 +212,7 @@ func (a *Service) notify(ctx context.Context, e *Event) {
 				return
 			}
 			n.mark, n.tone, n.auto, sub = "Out of the merge queue", "bad", true, ""
-			n.text = "This wasn't merged, because " + why + ". Put it into the queue again when that is settled."
+			n.text = "This wasn't merged, because " + why + ". Add it to the queue again when that is resolved."
 			n.add(i.AuthorID, "author", true)
 			n.add(e.Sender.ID, "state_change", true)
 		default:

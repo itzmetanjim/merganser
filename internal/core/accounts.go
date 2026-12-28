@@ -512,7 +512,7 @@ func (a *Service) EnableTOTP(ctx context.Context, u *User, secret, code string) 
 		return nil, err
 	}
 	if u.TOTP != "" {
-		return nil, Bad(422, "The second step is on already.")
+		return nil, Bad(422, "Two-factor authentication is on already.")
 	}
 	if code = plainCode(code); !rightNow(secret, code) {
 		return nil, Invalid("User", "code", "invalid", "That code doesn't match. Check the clock of your phone and try the next one.")
@@ -547,7 +547,7 @@ func (a *Service) NewRecoveryCodes(ctx context.Context, u *User) ([]string, erro
 		return nil, err
 	}
 	if u.TOTP == "" {
-		return nil, Bad(422, "Turn the second step on first.")
+		return nil, Bad(422, "Turn on two-factor authentication first.")
 	}
 	codes := u.newRecoveryCodes()
 	a.Audit(ctx, 0, 0, "two_factor_authentication.recovery_codes_regenerated", nil)

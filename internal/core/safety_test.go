@@ -309,7 +309,7 @@ func TestRecoveryCodes(t *testing.T) {
 	u, ctx := user(t, a, "ada")
 	secret := NewTOTP()
 	_, err := a.NewRecoveryCodes(ctx, u)
-	fails(t, err, 422, "second step")
+	fails(t, err, 422, "two-factor")
 	fails(t, a.CheckCode(ctx, u, ""), 401, "")
 	codes := must1(a.EnableTOTP(ctx, u, secret, " "+TOTPCode(secret, time.Now())+" "))(t)
 	fails(t, a.CheckCode(ctx, u, TOTPCode(secret, time.Now())), 401, "used already") // the one it was turned on with

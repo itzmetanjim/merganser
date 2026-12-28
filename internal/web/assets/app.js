@@ -32,7 +32,7 @@ let asking = null;
 function sure() {
   return asking ||= (async () => {
     const d = el("dialog", { className: "card ask sure" });
-    const box = el("div", { className: "pad stack" }, el("h2", { textContent: "Is it you?" }));
+    const box = el("div", { className: "pad stack" }, el("h2", { textContent: "Confirm access" }));
     box.append(document.createRange().createContextualFragment(await ask("/login/confirm?" + new URLSearchParams({ return_to: location.pathname + location.search }))));
     $("form", box).append(el("button", { type: "button", className: "btn", textContent: "Cancel", onclick: () => d.close("") }));
     d.append(box);

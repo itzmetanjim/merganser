@@ -17,21 +17,21 @@ import (
 // repoMenu is the list of settings of a repository.
 func (w *Web) repoMenu(p *Page) []Link {
 	c := w.S.Cfg.Components
-	l := []Link{{Name: "General", Path: "", Icon: "gear"}, {Name: "People and teams", Path: "/access", Icon: "users"},
+	l := []Link{{Name: "General", Path: "", Icon: "gear"}, {Name: "Collaborators and teams", Path: "/access", Icon: "users"},
 		{Group: "Code", Name: "Branches", Path: "/branches", Icon: "branch"}, {Group: "Code", Name: "Rules", Path: "/rules", Icon: "law"}}
 	if c.Mirrors {
 		l = append(l, Link{Group: "Code", Name: "Mirror", Path: "/mirror", Icon: "refresh"})
 	}
 	l = append(l, Link{Group: "Code", Name: "Environments", Path: "/environments", Icon: "rocket"})
 	if c.Webhooks {
-		l = append(l, Link{Group: "Connections", Name: "Webhooks", Path: "/hooks", Icon: "plug"})
+		l = append(l, Link{Group: "Integrations", Name: "Webhooks", Path: "/hooks", Icon: "plug"})
 	}
-	l = append(l, Link{Group: "Connections", Name: "Deploy keys", Path: "/keys", Icon: "key"}, Link{Group: "Connections", Name: "Autolinks", Path: "/autolinks", Icon: "link"},
-		Link{Group: "Safety", Name: "Security", Path: "/security", Icon: "shield"}, Link{Group: "Safety", Name: "Who can take part", Path: "/limits", Icon: "ban"})
+	l = append(l, Link{Group: "Integrations", Name: "Deploy keys", Path: "/keys", Icon: "key"}, Link{Group: "Integrations", Name: "Autolinks", Path: "/autolinks", Icon: "link"},
+		Link{Group: "Security", Name: "Security", Path: "/security", Icon: "shield"}, Link{Group: "Security", Name: "Interaction limits", Path: "/limits", Icon: "ban"})
 	if p.Repo.Owner.IsOrg() {
-		l = append(l, Link{Group: "Safety", Name: "Properties", Path: "/properties", Icon: "tag"})
+		l = append(l, Link{Group: "Security", Name: "Custom properties", Path: "/properties", Icon: "tag"})
 	}
-	l = append(l, Link{Group: "Safety", Name: "What happened", Path: "/log", Icon: "history"})
+	l = append(l, Link{Group: "Security", Name: "Audit log", Path: "/log", Icon: "history"})
 	l = p.add(l, w.hooks.repoSettings, "")
 	for i := range l {
 		l[i].Path = p.Path("/settings%s", l[i].Path)
@@ -82,7 +82,7 @@ func (w *Web) repoSettings(p *Page) error {
 		for _, i := range inv {
 			lv := i.Permission
 			if i.Offer() {
-				lv = "offered as theirs"
+				lv = "new owner"
 			}
 			wait = append(wait, M{"I": i, "U": p.U(i.UserID), "Level": lv})
 		}
@@ -102,7 +102,7 @@ func (w *Web) repoSettings(p *Page) error {
 			d["Teams"], d["OtherTeams"] = have, rest
 			d["Default"] = r.Owner.Prefs.V.DefaultPermission
 		}
-		return p.Settings("repo", "settings/access", "People and teams", d)
+		return p.Settings("repo", "settings/access", "Collaborators and teams", d)
 	case "branches":
 		l := branchNames(p)
 		var out []M
@@ -146,14 +146,14 @@ func (w *Web) repoSettings(p *Page) error {
 			r.Settings.V.Interaction = ""
 		}
 		d["Blocked"], _ = db.Many[core.User](p.Ctx, s.DB, "WHERE t.id IN (SELECT target_id FROM blocks WHERE user_id=?) ORDER BY t.lower_login", r.OwnerID)
-		return p.Settings("repo", "settings/limits", "Who can take part", d)
+		return p.Settings("repo", "settings/limits", "Interaction limits", d)
 	case "properties":
 		if !r.Owner.IsOrg() {
 			return core.ErrNotFound
 		}
 		d["L"], _ = s.Properties(p.Ctx, r.OwnerID)
 		d["Owns"] = s.NeedOrg(p.Ctx, r.Owner, "admin", true) == nil
-		return p.Settings("repo", "settings/properties", "Properties", d)
+		return p.Settings("repo", "settings/properties", "Custom properties", d)
 	case "log":
 		return w.auditPage(p, "repo", "t.repo_id=?", r.ID)
 	}
@@ -219,9 +219,9 @@ func (w *Web) repoSettingsSave(p *Page) error {
 			return err
 		}
 		if r.Archived {
-			return p.Go(p.Path("/settings"), "It is archived. Nobody can change it until you take it out again.")
+			return p.Go(p.Path("/settings"), "The repository is archived. Nobody can change it until you unarchive it.")
 		}
-		return p.Go(p.Path("/settings"), "It isn't archived any more.")
+		return p.Go(p.Path("/settings"), "The repository is unarchived.")
 	case "format":
 		if p.F("confirm") != r.Name {
 			return core.Bad(422, "Type %s to confirm.", r.Name)
@@ -233,7 +233,7 @@ func (w *Web) repoSettingsSave(p *Page) error {
 	case "transfer":
 		to, err := s.UserByLogin(p.Ctx, p.Login("owner"))
 		if err != nil {
-			return core.Bad(404, "Nobody here is called %s.", p.F("owner"))
+			return core.Bad(404, "There is no user %s.", p.F("owner"))
 		}
 		if p.F("confirm") != r.Full() {
 			return core.Bad(422, "Type %s to confirm.", r.Full())
@@ -243,7 +243,7 @@ func (w *Web) repoSettingsSave(p *Page) error {
 			return err
 		}
 		if waits {
-			return p.Go(p.Path("/settings"), to.Login+" was asked. It is theirs once they accept.")
+			return p.Go(p.Path("/settings"), to.Login+" has to accept the transfer. Until then the repository stays with you.")
 		}
 		return p.Go("/"+to.Login+"/"+r.Name, "It belongs to "+to.Login+" now.")
 	case "delete":
@@ -273,7 +273,7 @@ func (w *Web) repoSettingsSave(p *Page) error {
 		u, err := s.UserByLogin(p.Ctx, p.Login("login"))
 		if err != nil {
 			if u = s.UserByEmail(p.Ctx, p.F("login")); u == nil {
-				return core.Bad(404, "Nobody here is called %s.", p.F("login"))
+				return core.Bad(404, "There is no user %s.", p.F("login"))
 			}
 		}
 		if p.F("do") == "remove" {
@@ -303,14 +303,14 @@ func (w *Web) repoSettingsSave(p *Page) error {
 			if err := s.SetMirror(p.Ctx, r, nil, "", ""); err != nil {
 				return err
 			}
-			return p.Back("It isn't a mirror any more.")
+			return p.Back("It is no mirror any more.")
 		case "now":
 			if r.Mirror.V != nil {
 				if err := s.Later(p.Ctx, "mirror", fmt.Sprint(r.ID), r.ID, 0); err != nil {
 					return err
 				}
 			}
-			return p.Back("It will be brought up to date in a moment.")
+			return p.Back("It syncs in a moment.")
 		}
 		m := &core.Mirror{URL: p.F("url"), Push: p.F("way") == "push", Minutes: int(p.FN("hours") * 60)}
 		if o := r.Mirror.V; o != nil {
@@ -348,7 +348,7 @@ func (w *Web) repoSettingsSave(p *Page) error {
 			}
 			u, err := s.UserByLogin(p.Ctx, n)
 			if err != nil {
-				return core.Bad(422, "Nobody here is called %s.", n)
+				return core.Bad(422, "There is no user %s.", n)
 			}
 			e.Reviewers.V = append(e.Reviewers.V, core.EnvReviewer{Type: "User", ID: u.ID})
 		}
@@ -487,25 +487,25 @@ type ruleInfo struct {
 }
 
 var ruleInfos = []ruleInfo{
-	{"pull_request", "Changes come through pull requests", "Nobody pushes to it directly.", "branch"},
-	{"required_status_checks", "Checks have to pass", "Before something is merged or pushed.", ""},
-	{"merge_queue", "Merge through the queue", "Pull requests are tested together, in order, before they land.", "branch"},
-	{"non_fast_forward", "No force pushes", "History that is there stays there.", ""},
-	{"deletion", "It can't be deleted", "", ""},
-	{"creation", "It can't be created", "Except by those who may go around the rules.", ""},
-	{"update", "It can't be changed", "Except by those who may go around the rules.", ""},
-	{"required_linear_history", "A straight history", "No merge commits.", "branch"},
-	{"required_signatures", "Signed commits", "Every commit has a signature that checks out.", ""},
-	{"required_deployments", "Deployed somewhere first", "To the environments you name.", "branch"},
-	{"branch_name_pattern", "Names follow a pattern", "", "branch"},
-	{"tag_name_pattern", "Names follow a pattern", "", "tag"},
-	{"commit_message_pattern", "Commit messages follow a pattern", "", ""},
-	{"commit_author_email_pattern", "Author addresses follow a pattern", "", ""},
-	{"committer_email_pattern", "Committer addresses follow a pattern", "", ""},
-	{"file_path_restriction", "Some paths can't be changed", "", "push"},
-	{"file_extension_restriction", "Some kinds of files aren't taken", "", "push"},
-	{"max_file_path_length", "Paths have a longest length", "", "push"},
-	{"max_file_size", "Files have a biggest size", "", "push"},
+	{"pull_request", "Require a pull request before merging", "Nobody can push to the branch directly.", "branch"},
+	{"required_status_checks", "Require status checks to pass", "Before changes are merged or pushed.", ""},
+	{"merge_queue", "Require merge queue", "Pull requests are tested together, in order, before they are merged.", "branch"},
+	{"non_fast_forward", "Block force pushes", "Existing history can't be rewritten.", ""},
+	{"deletion", "Restrict deletions", "", ""},
+	{"creation", "Restrict creations", "Except by those on the bypass list.", ""},
+	{"update", "Restrict updates", "Except by those on the bypass list.", ""},
+	{"required_linear_history", "Require linear history", "No merge commits.", "branch"},
+	{"required_signatures", "Require signed commits", "Every commit has a signature that checks out.", ""},
+	{"required_deployments", "Require deployments to succeed", "To the environments you name.", "branch"},
+	{"branch_name_pattern", "Restrict names", "", "branch"},
+	{"tag_name_pattern", "Restrict names", "", "tag"},
+	{"commit_message_pattern", "Restrict commit messages", "", ""},
+	{"commit_author_email_pattern", "Restrict author email addresses", "", ""},
+	{"committer_email_pattern", "Restrict committer email addresses", "", ""},
+	{"file_path_restriction", "Restrict file paths", "", "push"},
+	{"file_extension_restriction", "Restrict file extensions", "", "push"},
+	{"max_file_path_length", "Restrict file path length", "", "push"},
+	{"max_file_size", "Restrict file size", "", "push"},
 }
 
 func (w *Web) ruleBase(p *Page) (string, string) {
@@ -666,7 +666,7 @@ func (w *Web) parseBypass(p *Page, text string) ([]core.Bypass, error) {
 		default:
 			u, err := w.S.UserByLogin(p.Ctx, l)
 			if err != nil {
-				return nil, core.Bad(422, "Nobody here is called %s.", l)
+				return nil, core.Bad(422, "There is no user %s.", l)
 			}
 			b.ActorType, b.ActorID = "User", u.ID
 		}
@@ -720,7 +720,7 @@ func (w *Web) ruleSave(p *Page) error {
 			c.Include = append([]string{"~ALL"}, c.Include...)
 		}
 		if len(c.Include) == 0 {
-			return core.Bad(422, "Say which names the rules are for.")
+			return core.Bad(422, "Say which branches or tags the rules are for.")
 		}
 		x.Conditions.V.RefName = c
 	}
@@ -776,7 +776,7 @@ func (w *Web) ruleSave(p *Page) error {
 				l = append(l, map[string]any{"context": x})
 			}
 			if len(l) == 0 {
-				return core.Bad(422, "Name the checks that have to pass, one on each line.")
+				return core.Bad(422, "Name the required checks, one on each line.")
 			}
 			r.Params["required_status_checks"], r.Params["strict_required_status_checks_policy"], r.Params["do_not_enforce_on_create"] = l, b("strict"), true
 		case "merge_queue":
@@ -927,7 +927,7 @@ func (w *Web) hookSave(p *Page) error {
 				return err
 			}
 		}
-		return p.Go(base+"/"+strconv.FormatInt(h.ID, 10), "Sent once more.")
+		return p.Go(base+"/"+strconv.FormatInt(h.ID, 10), "Redelivered.")
 	}
 	fresh := h.ID == 0
 	h.URL, h.ContentType, h.Active, h.Insecure = p.F("url"), p.F("type"), p.On("active"), p.On("insecure")
@@ -980,7 +980,7 @@ func (w *Web) auditPage(p *Page, where, cond string, args ...any) error {
 		}
 		out = append(out, m)
 	}
-	return p.Settings(where, "settings/log", "What happened", M{"L": out, "Pager": p.pager(50, int(n)), "Q": p.Q("q")})
+	return p.Settings(where, "settings/log", "Audit log", M{"L": out, "Pager": p.pager(50, int(n)), "Q": p.Q("q")})
 }
 
 // generate starts a repository from this template.

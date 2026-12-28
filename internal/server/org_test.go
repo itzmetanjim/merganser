@@ -179,7 +179,7 @@ func TestAppSettings(t *testing.T) {
 		t.Error("the webhook stays")
 	}
 	p.send(at, "do", "key")
-	p.see(at, "BEGIN RSA PRIVATE KEY", "Made a private key.")
+	p.see(at, "BEGIN RSA PRIVATE KEY", "Created a private key.")
 	p.send(at, "do", "key")
 	x, _ = s.AppBySlug(f.ctx, x.Slug)
 	if len(x.Keys.V) != 2 {
@@ -201,7 +201,7 @@ func TestAppSettings(t *testing.T) {
 		t.Error("nothing new was asked")
 	}
 	p.send(at, "name", "Otter", "perm.issues", "write", "perm.contents", "read")
-	p.see("/settings/applications", "It asks for more than you agreed to.")
+	p.see("/settings/applications", "It requests new permissions.")
 	p.send("/apps/"+x.Slug, "owner", "ada", "repos", "all")
 	if strings.Contains(p.see("/settings/applications", "All repositories"), "asks for more") {
 		t.Error("it was agreed to")
@@ -222,7 +222,7 @@ func TestAppSettings(t *testing.T) {
 		t.Error("the page shows the insides of the program")
 	}
 	p.send("/settings/apps/heron", "do", "secret")
-	if strings.Contains(p.see("/settings/apps/heron", "Made a secret."), "Made a new") {
+	if strings.Contains(p.see("/settings/apps/heron", "Created a secret."), "Made a new") {
 		t.Error("there was no old secret")
 	}
 }
@@ -349,16 +349,16 @@ func TestOldNames(t *testing.T) {
 	ada.send(fmt.Sprintf("/ada/lake/issues/%d/link", then.Number), "kind", "blocked", "issue", fmt.Sprint(first.Number))
 	order := func(i, o *core.Issue, words string) {
 		t.Helper()
-		_, side, _ := strings.Cut(ada.see(fmt.Sprintf("/ada/lake/issues/%d", i.Number)), "<h2>Order")
+		_, side, _ := strings.Cut(ada.see(fmt.Sprintf("/ada/lake/issues/%d", i.Number)), "<h2>Relationships")
 		if side, _, _ = strings.Cut(side, "</section>"); !strings.Contains(side, words+"</p>") || !strings.Contains(side, o.Title) {
 			t.Errorf("%s doesn't say %s: %s", i.Title, words, side)
 		}
 	}
-	order(then, first, "Waits for")
-	order(first, then, "Holds up")
+	order(then, first, "Blocked by")
+	order(first, then, "Blocking")
 	f.want("GraphQL", f.call(f.key(f.u, "repo"), "POST", "/api/graphql", []byte(fmt.Sprintf(`{"query":"{repository(owner:\"ada\",name:\"lake\"){issue(number:%d){blockedBy(first:5){nodes{title}} blocking(first:5){nodes{title}}}}}"}`, then.Number))), 200, `"blockedBy":{"nodes":[{"title":"First"}]}`, `"blocking":{"nodes":[]}`)
 	ada.send(fmt.Sprintf("/ada/lake/issues/%d/link", then.Number), "kind", "blocked", "issue", fmt.Sprintf("ada/lake#%d", first.Number), "remove", "1")
-	if strings.Contains(ada.see(fmt.Sprintf("/ada/lake/issues/%d", then.Number)), "Waits for</p>") {
+	if strings.Contains(ada.see(fmt.Sprintf("/ada/lake/issues/%d", then.Number)), "Blocked by</p>") {
 		t.Error("the link is still there")
 	}
 }
@@ -408,14 +408,14 @@ func TestReviewAndBranch(t *testing.T) {
 	bob.refuse(at+"/delete-branch", "Another open pull request goes into side")
 	bob.send(fmt.Sprintf("/ada/lake/pull/%d/comment", other.Issue.Number), "do", "close")
 	bob.send(at + "/delete-branch")
-	bob.see(at, "was deleted", "Bring it back")
+	bob.see(at, "was deleted", "Restore branch")
 	bob.send(at + "/restore-branch")
-	bob.see(at, "Delete the branch")
+	bob.see(at, "Delete branch")
 	bob.send(at + "/delete-branch")
-	bob.see(at, "Bring it back")
+	bob.see(at, "Restore branch")
 	bob.refuse(at+"/delete-branch", "is gone already")
 	testkit.Put(t, s, bctx, r, "side", "main", "Something else", "else.txt", "x\n")
-	bob.see(at, "Bring it back")
+	bob.see(at, "Restore branch")
 
 	// Advisories take IDs in the forms that they have.
 	new := "/ada/lake/security/advisories/new"
@@ -442,15 +442,15 @@ func TestStackAndQueueOnPages(t *testing.T) {
 	if strings.Contains(ada.see("/ada/lake/pull/1"), "a stack") {
 		t.Error("the first one builds on nothing")
 	}
-	ada.see("/ada/lake/pull/3", "Make a stack of 3")
-	ada.see("/ada/lake/pull/2", "Make a stack of 2")
+	ada.see("/ada/lake/pull/3", "Create a stack of 3")
+	ada.see("/ada/lake/pull/2", "Create a stack of 2")
 	ada.send("/ada/lake/pull/2/stack", "do", "stack")
 	ada.see("/ada/lake/pull/1", "Stack of 2", "Step two")
-	ada.see("/ada/lake/pull/3", "Add it to the stack")
+	ada.see("/ada/lake/pull/3", "Add to stack")
 	ada.send("/ada/lake/pull/3/stack", "do", "stack")
 	ada.see("/ada/lake/pull/2", "Stack of 3")
 	ada.refuse("/ada/lake/pull/1/stack", "go into the branch of another", "do", "stack")
-	if strings.Contains((&person{f, browser()}).see("/ada/lake/pull/2"), "Take apart") {
+	if strings.Contains((&person{f, browser()}).see("/ada/lake/pull/2"), "Dissolve stack") {
 		t.Error("strangers get the buttons")
 	}
 

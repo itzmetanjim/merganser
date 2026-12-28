@@ -561,8 +561,8 @@ func (a *Service) GiveRepo(ctx context.Context, r *Repo, to *User, name string) 
 		return false, err
 	}
 	by := a.actor(ctx).Login
-	a.SendLetter(ctx, a.address(ctx, to), by+" wants to give you "+r.Full(), &Letter{Title: "Take over " + r.Full(), Hello: to.Display(),
-		Text:   []string{by + " wants to give you the repository " + r.Full() + ". It becomes yours with everything in it once you accept."},
+	a.SendLetter(ctx, a.address(ctx, to), by+" wants to transfer "+r.Full()+" to you", &Letter{Title: "Accept ownership of " + r.Full() + "?", Hello: to.Display(),
+		Text:   []string{by + " wants to transfer the repository " + r.Full() + " to you. It becomes yours with everything in it once you accept."},
 		Button: "Accept or decline", URL: a.Cfg.Instance.URL + "/" + r.Full() + "/invitations"})
 	return true, nil
 }

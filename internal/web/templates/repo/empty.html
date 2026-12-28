@@ -1,19 +1,19 @@
 {{define "title"}}{{.P.Repo.Name}}{{end}}
 {{define "main"}}{{$r := .P.Repo}}{{$http := .P.S.Cfg.CloneHTTP $r.Full}}{{$ssh := .P.S.Cfg.CloneSSH $r.Full}}
 <div class="stack">
-<section class="card"><header><h2>Put something here</h2></header><div class="pad stack">
-<p>This repository is empty. {{if .P.Can "write"}}Start with <a href="{{.P.Path "/new/%s" (pathesc $r.Branch)}}?filename=README.md">a README</a>, <a href="{{.P.Path "/new/%s" (pathesc $r.Branch)}}?template=license">a licence</a> or <a href="{{.P.Path "/upload/%s" (pathesc $r.Branch)}}">upload files</a>, or push from your computer.{{end}}</p>
-<div class="clone-row" style="max-width:40rem"><input readonly value="{{$http}}" aria-label="Address"><button type="button" class="btn" data-copy="{{$http}}" aria-label="Copy the address" title="Copy">{{icon "copy"}}</button></div>
-{{if not (.P.Off "ssh")}}<div class="clone-row" style="max-width:40rem"><input readonly value="{{$ssh}}" aria-label="SSH address"><button type="button" class="btn" data-copy="{{$ssh}}" aria-label="Copy the SSH address" title="Copy">{{icon "copy"}}</button></div>{{end}}
+<section class="card"><header><h2>Quick setup</h2></header><div class="pad stack">
+<p>This repository is empty. {{if .P.Can "write"}}Start with <a href="{{.P.Path "/new/%s" (pathesc $r.Branch)}}?filename=README.md">a README</a>, <a href="{{.P.Path "/new/%s" (pathesc $r.Branch)}}?template=license">a license</a> or <a href="{{.P.Path "/upload/%s" (pathesc $r.Branch)}}">upload files</a>, or push from your computer.{{end}}</p>
+<div class="clone-row" style="max-width:40rem"><input readonly value="{{$http}}" aria-label="URL"><button type="button" class="btn" data-copy="{{$http}}" aria-label="Copy URL" title="Copy">{{icon "copy"}}</button></div>
+{{if not (.P.Off "ssh")}}<div class="clone-row" style="max-width:40rem"><input readonly value="{{$ssh}}" aria-label="SSH URL"><button type="button" class="btn" data-copy="{{$ssh}}" aria-label="Copy SSH URL" title="Copy">{{icon "copy"}}</button></div>{{end}}
 {{if eq (print $r.Format) "sha256"}}<p class="note">{{icon "info"}} <span>This repository names its objects with SHA-256. A new local repository has to use the same: <code>git init --object-format=sha256</code>.</span></p>{{end}}
 </div></section>
-{{if .P.Can "write"}}<section class="card"><header><h2>A new project</h2></header><div class="pad prose"><div class="hl"><pre><code>echo "# {{$r.Name}}" >> README.md
+{{if .P.Can "write"}}<section class="card"><header><h2>Create a new repository on the command line</h2></header><div class="pad prose"><div class="hl"><pre><code>echo "# {{$r.Name}}" >> README.md
 git init --initial-branch={{$r.Branch}}{{if eq (print $r.Format) "sha256"}} --object-format=sha256{{end}}
 git add README.md
 git commit -m "First commit"
 git remote add origin {{$http}}
 git push -u origin {{$r.Branch}}</code></pre></div></div></section>
-<section class="card"><header><h2>A project you already have</h2></header><div class="pad prose"><div class="hl"><pre><code>git remote add origin {{$http}}
+<section class="card"><header><h2>Push an existing repository</h2></header><div class="pad prose"><div class="hl"><pre><code>git remote add origin {{$http}}
 git push -u origin --all
 git push origin --tags</code></pre></div></div></section>{{end}}
 </div>{{end}}

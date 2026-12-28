@@ -248,14 +248,14 @@ func TestAgentHelp(t *testing.T) {
 	me.see("/ada/tide/issues/2", "Ask Rubber duck")
 	me.send("/ada/tide/agents/issue/2")
 	f.settle()
-	h := me.see("/ada/tide/issues/2", "Labels that may fit", "It leaks", "<strong>version</strong>")
+	h := me.see("/ada/tide/issues/2", "Suggested labels", "It leaks", "<strong>version</strong>")
 	if strings.Contains(h, "nonsense") || strings.Contains(h, `src="https://evil`) {
 		t.Error("the page has too much:", plainText(h))
 	}
 	if !strings.Contains(h, `value="bug"`) {
 		t.Error("the label is missing")
 	}
-	if h := f.look2("/ada/tide/issues/2"); strings.Contains(h, "Labels that may fit") {
+	if h := f.look2("/ada/tide/issues/2"); strings.Contains(h, "Suggested labels") {
 		t.Error("everybody sees the suggestions")
 	}
 	n, _ := db.One[core.AgentRun](f.ctx, s.DB, "ORDER BY t.id DESC")

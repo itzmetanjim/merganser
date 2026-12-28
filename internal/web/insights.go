@@ -333,7 +333,7 @@ func (w *Web) community(p *Page) error {
 	h := w.S.Health(p.Ctx, p.Repo)
 	var l []M
 	n := 0
-	for _, x := range [][3]string{{"readme", "README", "README.md"}, {"license", "License", "LICENSE"}, {"contributing", "How to take part", "CONTRIBUTING.md"}, {"code_of_conduct", "Code of conduct", "CODE_OF_CONDUCT.md"}, {"security", "Security policy", "SECURITY.md"}, {"issue_template", "Issue templates", ".forge/ISSUE_TEMPLATE/bug.md"}, {"pull_request_template", "Pull request template", ".forge/PULL_REQUEST_TEMPLATE.md"}} {
+	for _, x := range [][3]string{{"readme", "README", "README.md"}, {"license", "License", "LICENSE"}, {"contributing", "Contributing", "CONTRIBUTING.md"}, {"code_of_conduct", "Code of conduct", "CODE_OF_CONDUCT.md"}, {"security", "Security policy", "SECURITY.md"}, {"issue_template", "Issue templates", ".forge/ISSUE_TEMPLATE/bug.md"}, {"pull_request_template", "Pull request template", ".forge/PULL_REQUEST_TEMPLATE.md"}} {
 		if h[x[0]] != "" {
 			n++
 		}

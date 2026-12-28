@@ -144,7 +144,7 @@ func TestConfirm(t *testing.T) {
 		if to := r.Header.Get("Location"); r.StatusCode != 303 || to != app {
 			t.Fatalf("%d to %s", r.StatusCode, to)
 		}
-		if at, page := follow(c, app); at != app || !strings.Contains(page, "Let it in") {
+		if at, page := follow(c, app); at != app || !strings.Contains(page, "Authorize") {
 			t.Errorf("then it is at %s", at)
 		}
 		if r := confirm(c, "/login/confirm?return_to=//example.com/", demo.Password); r.Header.Get("Location") != "/" {

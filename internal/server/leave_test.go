@@ -131,7 +131,7 @@ func TestDeletedUser(t *testing.T) {
 	}
 	page("/admin/people", "/admin/people/jonas/delete")
 	page("/jonas", "/admin/people/jonas/delete")
-	page("/admin/people/jonas/delete", "Type jonas to confirm", "under the name ghost", "Lock out")
+	page("/admin/people/jonas/delete", "Type jonas to confirm", "under the name ghost", "Suspend")
 	if b := page("/admin/people/mira/delete", "This is your own account"); strings.Contains(b, "to confirm") {
 		t.Error("mira can delete herself there")
 	}

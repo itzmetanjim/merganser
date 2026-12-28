@@ -13,7 +13,7 @@ import (
 
 func (x *Sites) pages() {
 	w := x.Web
-	w.AddSettings("repo", web.Link{Group: "Code", Name: "Site", Path: "/pages", Icon: "globe"})
+	w.AddSettings("repo", web.Link{Group: "Code", Name: "Pages", Path: "/pages", Icon: "globe"})
 	w.InRepo("GET", "/settings/pages", core.Admin, web.Signed(x.settings))
 	w.InRepo("POST", "/settings/pages", core.Admin, web.Signed(x.change))
 	w.Handle("GET", "/_sites/enter", x.enter)
@@ -34,7 +34,7 @@ func (x *Sites) settings(p *web.Page) error {
 	if x.S.Cfg.Pages.Domain != "" {
 		d["Host"] = p.Repo.Owner.Login + "." + x.S.Cfg.Pages.Domain
 	}
-	return p.Settings("repo", "settings/site", "Site", d)
+	return p.Settings("repo", "settings/site", "Pages", d)
 }
 
 func (x *Sites) change(p *web.Page) error {
@@ -48,12 +48,12 @@ func (x *Sites) change(p *web.Page) error {
 		if err := x.Drop(p.Ctx, p.Repo); err != nil {
 			return err
 		}
-		return p.Go(to, "The site is off the web.")
+		return p.Go(to, "The site is unpublished.")
 	case "build":
 		if _, err := x.Rebuild(p.Ctx, p.Repo, s, p.User.ID); err != nil {
 			return err
 		}
-		return p.Go(to, "The site is being put together again.")
+		return p.Go(to, "The site is being built again.")
 	}
 	was := *s
 	s.Source, s.Branch, s.Path, s.Domain, s.Public = p.F("source"), p.F("branch"), p.F("path"), p.F("domain"), p.On("public")

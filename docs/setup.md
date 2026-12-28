@@ -173,14 +173,14 @@ and don't tell whether they were read. Pictures in comments become links.
   they are.
 - **What outlasts a session** asks for the password or a passkey again, when the
   last time was more than 15 minutes ago: new SSH and GPG keys, passkeys, tokens,
-  email addresses, the second step and its recovery codes, letting programs in,
+  email addresses, two-factor authentication and its recovery codes, authorizing apps,
   secrets of apps, and what administrators do with the rights and the sign-in of
   others. So a stolen or forgotten session can't be turned into a way in that
   stays. People who only sign in with an outside provider go there once more.
   Tokens and the API aren't asked.
 - **Passkeys** need HTTPS, or `localhost`, and a name in `[instance] url` instead
   of an IP address. They belong to that name: after a move to another one,
-  people add new ones. A passkey stands for the password and the second step, so
+  people add new ones. A passkey stands for the password and the second factor, so
   the device always asks for a finger, a face or a PIN.
 - **Wrong guesses** are limited to 20 for each name and 100 from each address in
   15 minutes, and to 10 for codes and for confirming.
@@ -225,7 +225,7 @@ reason. What such an account commits on the web has its `noreply` address.
   who join by the link in a mail with an invitation, with the address that it
   went to. When the link of the invitation was passed on in another way, they
   confirm it like others.
-- **By hand**, without a mail: Administration, People, *Confirm their address*,
+- **By hand**, without a mail: Administration, Users, *Mark email as verified*,
   with a filter for those who didn't, or `merganser user confirm NAME`.
 
 ## Files
@@ -286,7 +286,7 @@ Coming from a build from before the evening of 27 December 2026:
 - SSH keys that were added in the settings but didn't show there show now.
 - Adding a passkey failed at the last moment, after the device had stored it. If
   one is left in a password manager, delete it there, and add a new one.
-- Recovery codes for the second step have 80 random bits now instead of 40. The
+- Recovery codes for two-factor authentication have 80 random bits now instead of 40. The
   old ones go on working. *New recovery codes* in the settings replaces them.
 - The server asks Pwned Passwords about new passwords. See
   [Accounts and getting in](#accounts-and-getting-in) for what goes there and how
@@ -307,7 +307,7 @@ two things change by themselves:
 
 ## Looking after it
 
-The pages under `/admin` show people, organizations, repositories, waiting work
+The pages under `/admin` show users, organizations, repositories, background jobs
 (which can be run at once or dropped), webhook deliveries, runners and what
 happened. `GET /healthz` answers `200` while
 the server is well.
@@ -325,7 +325,7 @@ the server is well.
 
 There are four ways, and all of them do the same:
 
-- an administrator, under Administration, People, in the menu of the person, or
+- an administrator, under Administration, Users, in the menu of the person, or
   from a link on their profile;
 - people themselves, in their settings under Account, with their password;
 - `DELETE /api/v3/admin/users/NAME` with the token of an administrator that has
@@ -338,7 +338,7 @@ There are four ways, and all of them do the same:
 | Repositories with everything in them, wikis and sites | Issues, pull requests, reviews and comments in places of others, under the name `ghost` |
 | Packages, snippets, projects, apps, and secrets and runners of the account | Commits, with the name that is written in them |
 | Sessions, tokens, SSH and GPG keys, passkeys, links for a new password | Deploy keys that they added to repositories of others |
-| Memberships, stars, reactions, votes, reviews that weren't sent, unused invitations | The log of what happened, with their name |
+| Memberships, stars, reactions, votes, reviews that weren't sent, unused invitations | The audit log, with their name |
 
 Pull requests that they told to merge by themselves wait for somebody else, and
 an environment that only they could open stays shut until it gets another

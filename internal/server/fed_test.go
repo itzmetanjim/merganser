@@ -113,7 +113,7 @@ func TestFederation(t *testing.T) {
 			page := b.url + "/ada/tide"
 
 			// The page of the repository leads to it, and so does its name.
-			body := me.see("/remote/view?uri="+url.QueryEscape(page), "ada/tide", format+" object IDs", "Copy it here")
+			body := me.see("/remote/view?uri="+url.QueryEscape(page), "ada/tide", format+" object IDs", "Copy to this server")
 			_ = body
 			d, err := a.x.Fed.Find(a.ctx, "@ada.tide@"+strings.TrimPrefix(b.url, "http://"))
 			if err != nil {

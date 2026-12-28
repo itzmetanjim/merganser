@@ -23,15 +23,15 @@ import (
 // userMenu is the list of settings of a person.
 func (w *Web) userMenu(p *Page) []Link {
 	c := w.S.Cfg.Components
-	l := []Link{{Name: "Profile", Path: "/settings/profile", Icon: "user"}, {Name: "Account", Path: "/settings/account", Icon: "gear"}, {Name: "Look", Path: "/settings/appearance", Icon: "palette"}, {Name: "Notifications", Path: "/settings/notifications", Icon: "bell"},
-		{Group: "Getting in", Name: "Email addresses", Path: "/settings/emails", Icon: "mail"}, {Group: "Getting in", Name: "Password and safety", Path: "/settings/security", Icon: "shield"}, {Group: "Getting in", Name: "SSH and GPG keys", Path: "/settings/keys", Icon: "key"}, {Group: "Getting in", Name: "Sessions", Path: "/settings/sessions", Icon: "monitor"}}
+	l := []Link{{Name: "Profile", Path: "/settings/profile", Icon: "user"}, {Name: "Account", Path: "/settings/account", Icon: "gear"}, {Name: "Appearance", Path: "/settings/appearance", Icon: "palette"}, {Name: "Notifications", Path: "/settings/notifications", Icon: "bell"},
+		{Group: "Access", Name: "Emails", Path: "/settings/emails", Icon: "mail"}, {Group: "Access", Name: "Password and authentication", Path: "/settings/security", Icon: "shield"}, {Group: "Access", Name: "SSH and GPG keys", Path: "/settings/keys", Icon: "key"}, {Group: "Access", Name: "Sessions", Path: "/settings/sessions", Icon: "monitor"}}
 	if c.Orgs {
 		l = append(l, Link{Group: "People", Name: "Organizations", Path: "/settings/organizations", Icon: "building"})
 	}
-	l = append(l, Link{Group: "People", Name: "Blocked people", Path: "/settings/blocked", Icon: "ban"}, Link{Group: "People", Name: "Saved replies", Path: "/settings/replies", Icon: "reply"})
-	l = append(l, Link{Group: "Programs", Name: "Access tokens", Path: "/settings/tokens", Icon: "key"}, Link{Group: "Programs", Name: "Programs with access", Path: "/settings/applications", Icon: "plug"})
+	l = append(l, Link{Group: "People", Name: "Blocked users", Path: "/settings/blocked", Icon: "ban"}, Link{Group: "People", Name: "Saved replies", Path: "/settings/replies", Icon: "reply"})
+	l = append(l, Link{Group: "Apps and tokens", Name: "Access tokens", Path: "/settings/tokens", Icon: "key"}, Link{Group: "Apps and tokens", Name: "Authorized apps", Path: "/settings/applications", Icon: "plug"})
 	if c.Apps {
-		l = append(l, Link{Group: "Programs", Name: "Your apps", Path: "/settings/apps", Icon: "bot"})
+		l = append(l, Link{Group: "Apps and tokens", Name: "Your apps", Path: "/settings/apps", Icon: "bot"})
 	}
 	return p.add(l, w.hooks.userSettings, "")
 }
@@ -94,7 +94,7 @@ func (w *Web) userSettings(p *Page) error {
 		}
 		return p.Settings("user", "settings/account", "Account", d)
 	case "appearance":
-		return p.Settings("user", "settings/appearance", "Look", d)
+		return p.Settings("user", "settings/appearance", "Appearance", d)
 	case "notifications":
 		l, _ := db.Many[core.Repo](p.Ctx, s.DB, "WHERE t.id IN (SELECT repo_id FROM watches WHERE user_id=?) ORDER BY t.lower_name", u.ID)
 		var out []M
@@ -110,7 +110,7 @@ func (w *Web) userSettings(p *Page) error {
 			return err
 		}
 		d["Noreply"], d["Mail"] = s.Noreply(u), s.Cfg.Mail.Host != ""
-		return p.Settings("user", "settings/emails", "Email addresses", d)
+		return p.Settings("user", "settings/emails", "Emails", d)
 	case "security":
 		l, err := s.Passkeys(p.Ctx, u.ID)
 		if err != nil {
@@ -141,7 +141,7 @@ func (w *Web) userSettings(p *Page) error {
 			}
 		}
 		d["Outside"] = with
-		return p.Settings("user", "settings/security", "Password and safety", d)
+		return p.Settings("user", "settings/security", "Password and authentication", d)
 	case "keys":
 		l, err := s.SSHKeys(p.Ctx, u.ID, "")
 		if err != nil {
@@ -174,7 +174,7 @@ func (w *Web) userSettings(p *Page) error {
 		return p.Settings("user", "settings/orgs", "Organizations", d)
 	case "blocked":
 		d["L"], _ = db.Many[core.User](p.Ctx, s.DB, "WHERE t.id IN (SELECT target_id FROM blocks WHERE user_id=?) ORDER BY t.lower_login", u.ID)
-		return p.Settings("user", "settings/blocked", "Blocked people", d)
+		return p.Settings("user", "settings/blocked", "Blocked users", d)
 	case "replies":
 		d["L"] = p.replies()
 		return p.Settings("user", "settings/replies", "Saved replies", d)
@@ -201,7 +201,7 @@ func (w *Web) userSettings(p *Page) error {
 		}
 		d["Grants"] = out
 		d["Installed"] = w.installed(p, u)
-		return p.Settings("user", "settings/applications", "Programs with access", d)
+		return p.Settings("user", "settings/applications", "Authorized apps", d)
 	case "apps":
 		return w.appList(p, u, "user")
 	}
@@ -359,7 +359,7 @@ func (w *Web) userSettingsSave(p *Page) error {
 			if err := show(l); err != nil {
 				return err
 			}
-			return p.Back("The second step is on.")
+			return p.Back("Two-factor authentication is on.")
 		case "codes":
 			l, err := s.NewRecoveryCodes(p.Ctx, u)
 			if err != nil {
@@ -376,7 +376,7 @@ func (w *Web) userSettingsSave(p *Page) error {
 			if err := s.DisableTOTP(p.Ctx, u); err != nil {
 				return err
 			}
-			return p.Back("The second step is off.")
+			return p.Back("Two-factor authentication is off.")
 		}
 	case "passkeys":
 		if p.F("do") == "rename" {
@@ -465,7 +465,7 @@ func (w *Web) userSettingsSave(p *Page) error {
 	case "blocked":
 		x, err := s.UserByLogin(p.Ctx, p.Login("login"))
 		if err != nil {
-			return core.Bad(404, "Nobody here is called %s.", p.F("login"))
+			return core.Bad(404, "There is no user %s.", p.F("login"))
 		}
 		on := p.F("on") != "0"
 		if err := s.Block(p.Ctx, u.ID, x.ID, on); err != nil {
@@ -499,7 +499,7 @@ func (w *Web) userSettingsSave(p *Page) error {
 		if n > 0 {
 			s.Audit(p.Ctx, 0, 0, "token.delete", map[string]any{"id": id})
 		}
-		return p.Back("Deleted the token. Whatever used it can't get in any more.")
+		return p.Back("Deleted the token. Whatever used it has no access any more.")
 	case "applications":
 		if g := p.FN("grant"); g != 0 {
 			x, err := db.ByID[core.Grant](p.Ctx, s.DB, g)
@@ -510,7 +510,7 @@ func (w *Web) userSettingsSave(p *Page) error {
 			if _, err := s.DB.Exec(p.Ctx, "DELETE FROM grants WHERE id=?", g); err != nil {
 				return err
 			}
-			return p.Back("It has no access any more.")
+			return p.Back("Its access was revoked.")
 		}
 	default:
 		return core.ErrNotFound
@@ -843,9 +843,9 @@ func (w *Web) appSave(p *Page) error {
 	show := func(v string) error { return s.Set(p.Ctx, "app-show:"+itoa(x.ID), s.Seal(v), 5*time.Minute) }
 	switch p.F("do") {
 	case "secret":
-		say := "Made a secret."
+		say := "Created a secret."
 		if x.SecretTail != "" {
-			say = "Made a new secret. The old one doesn't work any more."
+			say = "Created a new secret. The old one doesn't work any more."
 		}
 		v, err := s.NewAppSecret(p.Ctx, x)
 		if err != nil {
@@ -863,12 +863,12 @@ func (w *Web) appSave(p *Page) error {
 		if err := show(v); err != nil {
 			return err
 		}
-		return p.Back("Made a private key.")
+		return p.Back("Created a private key.")
 	case "drop-key":
 		if err := s.DropAppKey(p.Ctx, x, p.F("key")); err != nil {
 			return err
 		}
-		return p.Back("The key is gone.")
+		return p.Back("Deleted the key.")
 	case "delete":
 		if err := s.DeleteApp(p.Ctx, x); err != nil {
 			return err
@@ -928,7 +928,7 @@ func (w *Web) appSave(p *Page) error {
 		return err
 	}
 	if fresh {
-		return p.Go(b+"/"+x.Slug, "Made "+x.Name+".")
+		return p.Go(b+"/"+x.Slug, "Created "+x.Name+".")
 	}
 	return p.Back("Saved.")
 }
@@ -985,7 +985,7 @@ func permWords(m map[string]string) []M {
 	var out []M
 	for _, x := range finePerms {
 		if v := m[x[0]]; v != "" {
-			out = append(out, M{"Name": x[1], "Text": x[2], "Level": map[string]string{"read": "Read", "write": "Read and change", "admin": "Everything"}[v]})
+			out = append(out, M{"Name": x[1], "Text": x[2], "Level": map[string]string{"read": "Read", "write": "Read and write", "admin": "Everything"}[v]})
 		}
 	}
 	return out
@@ -1032,5 +1032,5 @@ func (w *Web) appRemove(p *Page) error {
 	if err := w.S.Uninstall(p.Ctx, in); err != nil {
 		return err
 	}
-	return p.Back("The app was taken off.")
+	return p.Back("The app was uninstalled.")
 }

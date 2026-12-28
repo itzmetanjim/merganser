@@ -1016,7 +1016,7 @@ func (a *app) repoImport() *cobra.Command {
 	var name, vis, token string
 	var parts []string
 	var wait bool
-	return cmd("import <url>", "Bring a repository over, with its issues, pull requests and releases", func(_ *cobra.Command, args []string) error {
+	return cmd("import <url>", "Import a repository, with its issues, pull requests and releases", func(_ *cobra.Command, args []string) error {
 		if token == "" {
 			token = os.Getenv("MERG_IMPORT_TOKEN")
 		}

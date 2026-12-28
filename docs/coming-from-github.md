@@ -1,6 +1,6 @@
 # Coming from GitHub
 
-## Bring a repository over
+## Import a repository
 
 On the web: the plus sign at the top, then "Import a repository". Or:
 
@@ -30,8 +30,8 @@ discussions.
 | Webhooks and deploy keys | They hold secrets, and something else would act twice |
 
 People are kept as stand-ins like `ada@github.com`. An administrator can hand
-what a stand-in wrote to an account here, under Administration, People from
-imports.
+what a stand-in wrote to an account here, under Administration, Imported
+users.
 
 The import can be run again to fetch what is new, until you switch. Workflows
 stay off in the copy, so that nothing is deployed twice. Turn them on in the

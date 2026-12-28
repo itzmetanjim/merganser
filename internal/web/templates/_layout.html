@@ -18,7 +18,7 @@
 <a class="skip" href="#main">Skip to the content</a>
 {{template "topbar" .}}
 {{with .Flash}}<div class="flash {{index . 0}}" role="status">{{if eq (index . 0) "ok"}}{{icon "circle-check"}}{{else}}{{icon "alert"}}{{end}}<span>{{index . 1}}</span><button type="button" class="bare" data-close=".flash" aria-label="Dismiss">{{icon "x"}}</button></div>{{end}}
-{{if .P.Held}}{{if not (.P.Here "/settings/emails")}}<div class="hold note warn" role="note">{{icon "mail"}}<p><b>Confirm your email address to go further.</b> We mailed a link to {{.P.User.Email}}. <a href="/settings/emails">What waits for it?</a></p><form class="row" method="post" action="/settings/emails"><button class="btn small" name="do" value="again">Send it again</button><a class="btn small" href="/settings/emails">Use another address</a></form></div>{{end}}{{end}}
+{{if .P.Held}}{{if not (.P.Here "/settings/emails")}}<div class="hold note warn" role="note">{{icon "mail"}}<p><b>Confirm your email address to go further.</b> We mailed a link to {{.P.User.Email}}. <a href="/settings/emails">Why?</a></p><form class="row" method="post" action="/settings/emails"><button class="btn small" name="do" value="again">Send it again</button><a class="btn small" href="/settings/emails">Use another address</a></form></div>{{end}}{{end}}
 {{block "chrome" .}}{{if .P.Repo}}{{template "repo-head" .}}{{end}}{{end}}
 <main id="main" class="{{block "main-class" .}}wrap{{end}}">
 {{template "main" .}}
@@ -61,12 +61,12 @@
 {{if not (.P.Off "snippets")}}<a href="/gist/by/{{.P.User.Login}}">{{icon "code"}} Your snippets</a>{{end}}
 {{if not (.P.Off "federation")}}<a href="/remote">{{icon "network"}} Other servers{{with .P.Elsewhere}} <b class="n">{{num .}}</b>{{end}}</a>{{end}}
 <hr><a href="/settings/profile">{{icon "gear"}} Settings</a>
-{{if .P.User.Admin}}<a href="/admin">{{icon "server"}} Run this instance</a>{{end}}
+{{if .P.User.Admin}}<a href="/admin">{{icon "server"}} Administration</a>{{end}}
 <a href="/help">{{icon "help"}} Help</a>
 <hr><form method="post" action="/logout"><button>{{icon "log-out"}} Sign out</button></form>
 </div></details>
 </div>
-{{else}}<div class="top-me"><a class="tb" href="/login?return_to={{.P.R.URL.RequestURI}}">Sign in</a>{{if .P.CanJoin}}<a class="btn small on-dark" href="/join">Join</a>{{end}}</div>{{end}}
+{{else}}<div class="top-me"><a class="tb" href="/login?return_to={{.P.R.URL.RequestURI}}">Sign in</a>{{if .P.CanJoin}}<a class="btn small on-dark" href="/join">Sign up</a>{{end}}</div>{{end}}
 </div></header>{{end}}
 
 {{define "repo-head"}}{{$r := .P.Repo}}<div class="repo-head"><div class="wrap">
@@ -78,9 +78,9 @@
 <details class="menu"><summary class="btn small">{{if eq .P.Watching "ignore"}}{{icon "bell-off"}} Muted{{else if eq .P.Watching ""}}{{icon "bell"}} Watch{{else}}{{icon "eye"}} Watching{{end}}<span class="n">{{num $r.Watchers}}</span></summary>
 <form class="pop right picks" method="post" action="{{.P.Path "/watch"}}">
 {{$w := .P.Watching}}
-<button name="mode" value="participating" {{if eq $w ""}}aria-current="true"{{end}}><b>Taking part and mentions</b><small>Only when you are part of it or called by name.</small></button>
-<button name="mode" value="all" {{if eq $w "all"}}aria-current="true"{{end}}><b>Everything</b><small>All that happens in this repository.</small></button>
-<button name="mode" value="ignore" {{if eq $w "ignore"}}aria-current="true"{{end}}><b>Nothing</b><small>Never, not even when called.</small></button>
+<button name="mode" value="participating" {{if eq $w ""}}aria-current="true"{{end}}><b>Participating and mentions</b><small>Only when you take part or are mentioned.</small></button>
+<button name="mode" value="all" {{if eq $w "all"}}aria-current="true"{{end}}><b>All activity</b><small>All that happens in this repository.</small></button>
+<button name="mode" value="ignore" {{if eq $w "ignore"}}aria-current="true"{{end}}><b>Ignore</b><small>Never, not even when you are mentioned.</small></button>
 </form></details>
 {{if not $r.Settings.V.NoFork}}<a class="btn small" href="{{.P.Path "/fork"}}">{{icon "fork"}} Fork<span class="n">{{num $r.Forks}}</span></a>{{end}}
 <form method="post" action="{{.P.Path "/star"}}"><button class="btn small{{if .P.Starred}} starred{{end}}" name="on" value="{{if .P.Starred}}0{{else}}1{{end}}">{{icon "star"}} {{if .P.Starred}}Starred{{else}}Star{{end}}<span class="n">{{num $r.Stars}}</span></button></form>
@@ -98,7 +98,7 @@
 
 {{define "vis"}}{{icon (visicon .) "tiny"}}{{cap .}}{{end}}
 
-{{define "repo-tags"}}<span class="tag">{{template "vis" .Visibility}}{{if .Archived}} archive{{end}}{{if .Template}} template{{end}}</span>{{if eq (print .Format) "sha256"}}<span class="tag fmt" title="Objects are named with SHA-256">SHA-256</span>{{end}}{{if .Mirror.V}}<span class="tag">{{icon "refresh" "tiny"}}Mirror</span>{{end}}{{end}}
+{{define "repo-tags"}}<span class="tag">{{template "vis" .Visibility}}{{if .Archived}} archive{{end}}{{if .Template}} template{{end}}</span>{{if eq (print .Format) "sha256"}}<span class="tag fmt" title="This repository uses SHA-256">SHA-256</span>{{end}}{{if .Mirror.V}}<span class="tag">{{icon "refresh" "tiny"}}Mirror</span>{{end}}{{end}}
 
 {{define "pager"}}{{if gt .Last 1}}<nav class="pager" aria-label="Pages">
 {{if gt .Page 1}}<a rel="prev" href="{{.Link (sub .Page 1)}}">{{icon "chevron-left"}} Previous</a>{{else}}<span>{{icon "chevron-left"}} Previous</span>{{end}}
@@ -112,7 +112,7 @@
 
 {{define "copy"}}<button type="button" class="bare copy" data-copy="{{.}}" aria-label="Copy" title="Copy">{{icon "copy"}}</button>{{end}}
 
-{{define "field"}}<label class="field"><span>{{.Label}}{{if .Need}} <i title="Needed">*</i>{{end}}</span>{{if eq (or .Type "") "password"}}<span class="peek">{{end}}<input name="{{.Name}}" type="{{or .Type "text"}}" value="{{or .Value ""}}"{{with .Hint}} placeholder="{{.}}"{{end}}{{if .Need}} required{{end}}{{with .Auto}} autocomplete="{{.}}"{{end}}{{with .Max}} maxlength="{{.}}"{{end}}{{with .Mode}} inputmode="{{.}}"{{end}}{{if .Focus}} autofocus{{end}}{{if .Off}} disabled{{end}}>{{if eq (or .Type "") "password"}}{{template "peek"}}</span>{{end}}{{with .Help}}<small>{{.}}</small>{{end}}</label>{{end}}
+{{define "field"}}<label class="field"><span>{{.Label}}{{if .Need}} <i title="Required">*</i>{{end}}</span>{{if eq (or .Type "") "password"}}<span class="peek">{{end}}<input name="{{.Name}}" type="{{or .Type "text"}}" value="{{or .Value ""}}"{{with .Hint}} placeholder="{{.}}"{{end}}{{if .Need}} required{{end}}{{with .Auto}} autocomplete="{{.}}"{{end}}{{with .Max}} maxlength="{{.}}"{{end}}{{with .Mode}} inputmode="{{.}}"{{end}}{{if .Focus}} autofocus{{end}}{{if .Off}} disabled{{end}}>{{if eq (or .Type "") "password"}}{{template "peek"}}</span>{{end}}{{with .Help}}<small>{{.}}</small>{{end}}</label>{{end}}
 
 {{define "peek"}}<button type="button" class="bare" data-peek aria-label="Show it" title="Show it" aria-pressed="false">{{icon "eye"}}</button>{{end}}
 

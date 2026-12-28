@@ -113,7 +113,7 @@ func TestUnconfirmed(t *testing.T) {
 	for _, at := range []string{"/", "/ada/lake", "/new", "/explore"} {
 		nell.see(at, "Confirm your email address to go further", "nell@example.com")
 	}
-	nell.see("/settings/emails", "Not confirmed", "Send the link again", "You can't make or fork repositories")
+	nell.see("/settings/emails", "Unverified", "Resend verification", "You can't make or fork repositories")
 	nell.see("/settings/keys")
 	forms := [][]string{{"/new", "name", "boat", "owner", "nell"}, {"/ada/lake/star", "on", "1"}, {"/ada/lake/issues", "title", "Leak"}, {f.path("/ada/lake/issues/%d/comment", i.Number), "body", "Yes"}, {"/gist", "name", "a.txt", "text", "one"},
 		{"/ada/lake/fork", "owner", "nell", "name", "lake"}, {"/settings/tokens/new", "name", "x"}, {"/orgs/harbor/invitation", "do", "yes"}}
@@ -238,7 +238,7 @@ func TestUnconfirmed(t *testing.T) {
 	// the mail confirms nothing.
 	path := strings.TrimPrefix(link, f.url)
 	far := &person{f, browser()}
-	far.see(path, "Is this your address?", "nell@example.com")
+	far.see(path, "Confirm your email address", "nell@example.com")
 	if !s.Held(f.ctx, u) {
 		t.Fatal("looking at the page confirmed the address")
 	}
@@ -293,7 +293,7 @@ func TestConfirmPages(t *testing.T) {
 	}
 	first := box.link(t, "nell@example.com")
 	far := &person{f, browser()} // a private instance still shows this page
-	shows(far, first, 200, "Is this your address?")
+	shows(far, first, 200, "Confirm your email address")
 	if _, err := s.DB.Exec(f.ctx, "UPDATE emails SET sent_at=sent_at-86401 WHERE email='nell@example.com'"); err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +323,7 @@ func TestConfirmPages(t *testing.T) {
 	(&person{f, browser()}).send("/join", "login", "ora", "email", "ora@example.com", "password", "correct horse battery")
 	ora, _ := s.UserByLogin(f.ctx, "ora")
 	ada := f.enter("ada")
-	if b := ada.see("/admin/people?status=unconfirmed", "Address not confirmed", "ora@example.com"); strings.Contains(b, "nell@example.com") {
+	if b := ada.see("/admin/people?status=unconfirmed", "Email not verified", "ora@example.com"); strings.Contains(b, "nell@example.com") {
 		t.Error("nell is in the list")
 	}
 	if code, _ := nell.try("/admin/people", "do", "confirm", "id", fmt.Sprint(ora.ID)); code != 404 {
@@ -434,15 +434,15 @@ func TestConfirmInBrowser(t *testing.T) {
 
 	q := tab{b.Person(t, base), x} // the mail is read on another device
 	q.Open(link)
-	if s := q.Text("main"); !strings.Contains(s, "nell@harbor.example") || !strings.Contains(s, "Is this your address?") {
+	if s := q.Text("main"); !strings.Contains(s, "nell@harbor.example") || !strings.Contains(s, "Confirm your email address") {
 		t.Fatalf("the link shows %s", s)
 	}
 	q.clean("the page of the link")
-	q.Go("main button.main", "Confirm it")
+	q.Go("main button.main", "Confirm")
 	q.says("Thank you, nell@harbor.example is confirmed")
 
 	p.Open("/settings/emails")
-	if s := p.Text("main .rows li"); !strings.Contains(s, "nell@harbor.example") || !strings.Contains(s, "Main") || strings.Contains(s, "Not confirmed") {
+	if s := p.Text("main .rows li"); !strings.Contains(s, "nell@harbor.example") || !strings.Contains(s, "Primary") || strings.Contains(s, "Unverified") {
 		t.Errorf("the main address is %s", s)
 	}
 	p.Go("button[value=remove]")

@@ -279,12 +279,12 @@ func (c *CI) postWorkflow(p *web.Page) error {
 		if err := c.SetState(p.Ctx, p.Repo, w, "active"); err != nil {
 			return err
 		}
-		return p.Go(to, "The workflow is on again.")
+		return p.Go(to, "The workflow is enabled.")
 	case "disable":
 		if err := c.SetState(p.Ctx, p.Repo, w, "disabled_manually"); err != nil {
 			return err
 		}
-		return p.Go(to, "The workflow is off.")
+		return p.Go(to, "The workflow is disabled.")
 	case "run":
 		in := map[string]any{}
 		for _, i := range c.dispatch1(p.Ctx, p.Repo, w) {
@@ -327,7 +327,7 @@ func (c *CI) postCaches(p *web.Page) error {
 		return core.ErrNotFound
 	}
 	c.dropCache(p.Ctx, x)
-	return p.Go(p.Path("/actions/caches"), "The cache is gone.")
+	return p.Go(p.Path("/actions/caches"), "The cache was deleted.")
 }
 
 func (c *CI) theRun(p *web.Page) (*core.Run, error) {
@@ -489,18 +489,18 @@ func (c *CI) postRun(p *web.Page) error {
 	debug, say := p.On("debug"), ""
 	switch p.F("do") {
 	case "rerun":
-		say, err = "It runs again.", c.Rerun(p.Ctx, p.Repo, run, nil, debug)
+		say, err = "All jobs are running again.", c.Rerun(p.Ctx, p.Repo, run, nil, debug)
 	case "failed":
-		say, err = "The failed jobs run again.", c.Rerun(p.Ctx, p.Repo, run, Failed, debug)
+		say, err = "The failed jobs are running again.", c.Rerun(p.Ctx, p.Repo, run, Failed, debug)
 	case "job":
 		j, _, e := c.findJob(p.Ctx, p.Repo, p.FN("job"))
 		if e != nil {
 			return e
 		}
-		say, err = "The job runs again.", c.Rerun(p.Ctx, p.Repo, run, One(j), debug)
+		say, err = "The job is running again.", c.Rerun(p.Ctx, p.Repo, run, One(j), debug)
 	case "cancel":
 		if err = c.Cancel(p.Ctx, p.Repo, run); err == nil {
-			return p.Go(to, "The run is being stopped.")
+			return p.Go(to, "The run is being cancelled.")
 		}
 	case "approve":
 		say, err = "Approved. The run starts now.", c.Approve(p.Ctx, p.Repo, run)
@@ -524,7 +524,7 @@ func (c *CI) postRun(p *web.Page) error {
 		if err := c.deleteRun(p.Ctx, run); err != nil {
 			return err
 		}
-		return p.Go(p.Path("/actions"), "The run is gone.")
+		return p.Go(p.Path("/actions"), "The run was deleted.")
 	default:
 		return core.ErrNotFound
 	}

@@ -20,7 +20,7 @@ it when you give them its address.
   Daytona.
 - **Federation, if you want it.** Follow, star, report issues and send pull
   requests to repositories on other instances. Off by default.
-- **A way in.** Bring a repository over from GitHub with its issues, pull
+- **A way in.** Import a repository from GitHub with its issues, pull
   requests, reviews, releases and history, under the same numbers.
 - **`merg`** does on the command line what `gh` does, with the same commands.
 

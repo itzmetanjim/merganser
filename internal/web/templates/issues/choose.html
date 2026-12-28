@@ -1,4 +1,4 @@
-{{define "main"}}{{$p := .P}}<div class="narrow" style="padding:0"><h1 class="mb">What is it about?</h1><div class="card rows">
-{{range .Templates}}<article><div class="grow">{{$to := $p.Path "/issues/new?template=%s" (queryesc .File)}}<h3><a href="{{$to}}">{{.Name}}</a></h3><p class="muted">{{.About}}</p></div><a class="btn main" href="{{$to}}" aria-label="Start: {{.Name}}">Start</a></article>{{end}}
+{{define "main"}}{{$p := .P}}<div class="narrow" style="padding:0"><h1 class="mb">New issue</h1><div class="card rows">
+{{range .Templates}}<article><div class="grow">{{$to := $p.Path "/issues/new?template=%s" (queryesc .File)}}<h3><a href="{{$to}}">{{.Name}}</a></h3><p class="muted">{{.About}}</p></div><a class="btn main" href="{{$to}}" aria-label="Start: {{.Name}}">Get started</a></article>{{end}}
 {{range .Links}}<article><div class="grow"><h3><a href="{{safeurl .URL}}" rel="nofollow">{{.Name}}</a> {{icon "external" "tiny"}}</h3><p class="muted">{{.About}}</p></div><a class="btn" href="{{safeurl .URL}}" rel="nofollow">Open</a></article>{{end}}
-{{if .Blank}}<article><div class="grow"><h3><a href="{{$p.Path "/issues/new"}}">Something else</a></h3><p class="muted">Start with an empty page.</p></div><a class="btn" href="{{$p.Path "/issues/new"}}">Start</a></article>{{end}}</div></div>{{end}}
+{{if .Blank}}<article><div class="grow"><h3><a href="{{$p.Path "/issues/new"}}">Blank issue</a></h3><p class="muted">Start from scratch.</p></div><a class="btn" href="{{$p.Path "/issues/new"}}">Get started</a></article>{{end}}</div></div>{{end}}

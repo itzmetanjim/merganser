@@ -68,7 +68,7 @@ repository. The copy in a pull request is ignored.
 ## Turning it off
 
 - `ai.enabled = false` in the configuration turns all of it off for good.
-- "Turn everything off" under Administration, AI agents does the same at once,
+- "Turn off all AI features" under Administration, AI agents does the same at once,
   also to what is running, without a restart.
 - Each repository has its own switch, which starts as off.
 
