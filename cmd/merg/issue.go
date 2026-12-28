@@ -373,7 +373,7 @@ func (a *app) issueView() *cobra.Command {
 		}
 		st := map[string]string{"OPEN": a.good("Open"), "CLOSED": a.wrong("Closed")}[str(m, "state")]
 		fmt.Fprintf(a.out, "%s %s\n%s, opened by %s %s, %s\n", a.bold(str(m, "title")), a.dim(fmt.Sprintf("%s#%d", repo, n)), st, str(m, "author", "login"), ago(when(m, "createdAt")), count(int64(len(cs)), "comment"))
-		a.facts(m, [][2]string{{"On this", logins(objs(m, "assignees"), "login")}, {"Labels", logins(objs(m, "labels"), "name")}, {"Projects", projectNames(m)}, {"Milestone", str(m, "milestone", "title")}, {"Part of", strings.TrimSpace(hash(str(m, "parent", "number")) + " " + str(m, "parent", "title"))}})
+		a.facts(m, [][2]string{{"Assignees", logins(objs(m, "assignees"), "login")}, {"Labels", logins(objs(m, "labels"), "name")}, {"Projects", projectNames(m)}, {"Milestone", str(m, "milestone", "title")}, {"Parent", strings.TrimSpace(hash(str(m, "parent", "number")) + " " + str(m, "parent", "title"))}})
 		a.prose(str(m, "body"))
 		for _, s := range objs(m, "subIssues") {
 			mark := a.good("○")
@@ -472,7 +472,7 @@ func (a *app) said(l []M) {
 			continue
 		}
 		t := or(str(c, "createdAt"), str(c, "submittedAt"))
-		s := map[string]string{"APPROVED": a.good(" approved"), "CHANGES_REQUESTED": a.wrong(" asked for changes"), "COMMENTED": " reviewed", "DISMISSED": a.dim(" (set aside)")}[str(c, "state")]
+		s := map[string]string{"APPROVED": a.good(" approved"), "CHANGES_REQUESTED": a.wrong(" requested changes"), "COMMENTED": " reviewed", "DISMISSED": a.dim(" (set aside)")}[str(c, "state")]
 		fmt.Fprintf(a.out, "%s%s %s\n", a.bold(str(c, "author", "login")), s, a.dim(ago(when(t))))
 		if str(c, "body") != "" {
 			a.prose(str(c, "body"))

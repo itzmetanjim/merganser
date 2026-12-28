@@ -219,6 +219,10 @@ func TestWorkflow(t *testing.T) {
 				t.Errorf("%s has no check run", j.Name)
 			}
 		}
+		// The page says which job waits for which.
+		if html := f.look2(f.path("/%s/%s/actions/runs/%d", "ada", r.Name, run.ID)); !strings.Contains(html, "needs list</p>") || !strings.Contains(html, "needs each (a), each (b)</p>") || !strings.Contains(html, "needs call / calc</p>") || strings.Count(html, ">needs ") != 4 {
+			t.Error("the page doesn't say what the jobs wait for")
+		}
 		// Once more, by hand. The caches are there now.
 		w, err := db.One[core.Workflow](f.ctx, f.x.S.DB, "WHERE t.repo_id=? AND t.name='Big'", r.ID)
 		if err != nil {

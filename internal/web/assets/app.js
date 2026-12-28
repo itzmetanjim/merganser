@@ -97,8 +97,8 @@ document.addEventListener("submit", async e => {
   if (method !== "post" || f.closest("[data-plain]")) return;
   e.preventDefault();
   if (f.dataset.busy) return;
-  const why = by?.dataset.ask || f.dataset.ask;
-  if (why && !(await question(why))) return;
+  const why = by?.dataset.ask || f.dataset.ask || !by && $("select[data-submit] option:checked[data-ask]", f)?.dataset.ask;
+  if (why && !(await question(why))) { if (!by) f.reset(); return; }
   $$(".err.js, .flash").forEach(x => x.remove()); // about something earlier
   const d = new FormData(f, by);
   const files = [...d.values()].some(v => v instanceof File && v.name);
@@ -359,7 +359,7 @@ on("click", "[data-quote]", (e, t) => {
   const from = document.getElementById(t.dataset.quote), sel = getSelection(), to = $("#reply textarea") || $(".thread textarea", from.closest(".thread") || document);
   t.closest("details").open = false;
   if (!to) return;
-  const src = sel.rangeCount && from.contains(sel.anchorNode) && sel.toString() || $(".prose", from)?.innerText || "";
+  const src = sel.rangeCount && from.contains(sel.anchorNode) && sel.toString() || ($("[data-source]", from)?.content.textContent ?? $("[data-edit-form] textarea", from)?.defaultValue ?? "").replace(/<!--[\s\S]*?-->/g, "") || $(".prose", from)?.innerText || "";
   put(to, src.trim().split("\n").map(x => "> " + x).join("\n") + "\n\n", to.value.length, to.value.length);
   to.scrollIntoView({ block: "center" });
 });
@@ -578,8 +578,22 @@ function live(x) {
 // Formulas and diagrams load only where there are some.
 const load = (tag, props) => new Promise((ok, no) => document.head.append(el(tag, { ...props, onload: ok, onerror: no })));
 let katex, mermaid;
+// Lines between the jobs of a run, from each to those that wait for it.
+function wires(root = document) {
+  $$(".waves", root).forEach(w => {
+    $("svg.wires", w)?.remove();
+    const o = w.getBoundingClientRect(), box = x => $("a", x).getBoundingClientRect(), s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS(s.namespaceURI, "path");
+    p.setAttribute("d", $$("[data-after]", w).flatMap(x => x.dataset.after.split(" ").filter(Boolean).map(id => {
+      const y = $(`[data-wire="${id}"]`, w); if (!y) return "";
+      const a = box(y), b = box(x), x1 = a.right - o.left + w.scrollLeft, x2 = b.left - o.left + w.scrollLeft, y1 = a.top + a.height / 2 - o.top, y2 = b.top + b.height / 2 - o.top, m = Math.min(16, (x2 - x1) / 2);
+      return x2 > x1 ? `M${x1} ${y1}H${x2 - 2 * m}C${x2 - m} ${y1} ${x2 - m} ${y2} ${x2} ${y2}` : "";
+    })).join(""));
+    s.setAttribute("class", "wires"); s.setAttribute("aria-hidden", "true"); s.setAttribute("width", w.scrollWidth); s.setAttribute("height", w.scrollHeight); s.append(p); w.prepend(s);
+  });
+}
+addEventListener("resize", () => wires()); addEventListener("load", () => wires());
 async function fancy(root = document) {
-  times(root);
+  times(root); wires(root);
   $$(".prose pre", root).forEach(p => { if (p.closest(".mermaid") || $(".copy", p.parentElement) || !p.textContent.trim()) return; const box = p.closest(".hl") || p; if (box === p) return; box.style.position = "relative"; const b = el("button", { type: "button", className: "bare copy corner", title: "Copy", ariaLabel: "Copy" }); b.append(icon("copy")); b.addEventListener("click", () => copy(p.innerText.replace(/\n$/, ""), b)); box.append(b); });
   const m = $$(".math:not([data-done])", root), d = $$("pre.mermaid:not([data-done])", root), s = body().dataset;
   if (m.length) try {

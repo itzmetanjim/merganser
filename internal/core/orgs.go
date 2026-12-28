@@ -249,6 +249,36 @@ func Slug(s string) string {
 	return strings.Trim(reSlug.ReplaceAllString(norm.NFC.String(s), "-"), "-")
 }
 
+// placeTeam checks who may see a team against the teams above and below it:
+// what is secret stands alone.
+func (a *Service) placeTeam(ctx context.Context, org *User, t *Team) error {
+	if t.Privacy == "" {
+		t.Privacy = "secret"
+		if t.ParentID != 0 {
+			t.Privacy = "closed"
+		}
+	}
+	if t.Privacy != "secret" && t.Privacy != "closed" {
+		return Invalid("Team", "privacy", "invalid", "A team is secret or closed, which is visible to every member.")
+	}
+	if t.ParentID != 0 {
+		over, err := db.ByID[Team](ctx, a.DB, t.ParentID)
+		if err != nil || over.OrgID != org.ID || !a.seesTeam(ctx, org, over) {
+			return Invalid("Team", "parent_team_id", "invalid", "There is no such parent team.")
+		}
+		if t.Privacy == "secret" {
+			return Invalid("Team", "privacy", "invalid", "A secret team can't have a parent team. Make it visible, or pick no parent team.")
+		}
+		if over.Privacy == "secret" {
+			return Invalid("Team", "parent_team_id", "invalid", "%s is secret, so it can't have teams below it. Make it visible first.", over.Name)
+		}
+	}
+	if t.Privacy == "secret" && t.ID != 0 && a.DB.Has(ctx, "SELECT 1 FROM teams WHERE parent_id=?", t.ID) {
+		return Invalid("Team", "privacy", "invalid", "A team with teams below it can't be secret.")
+	}
+	return nil
+}
+
 // CreateTeam makes a team.
 func (a *Service) CreateTeam(ctx context.Context, org *User, t *Team) error {
 	if err := a.NeedOrg(ctx, org, "member", true); err != nil {
@@ -261,11 +291,8 @@ func (a *Service) CreateTeam(ctx context.Context, org *User, t *Team) error {
 	if err := fits("Team", fit{"name", t.Name, 255}, fit{"description", t.Description, 1000}); err != nil {
 		return err
 	}
-	if t.Privacy != "closed" {
-		t.Privacy = "secret"
-	}
-	if t.ParentID != 0 {
-		t.Privacy = "closed"
+	if err := a.placeTeam(ctx, org, t); err != nil {
+		return err
 	}
 	if l, ok := ParseLevel(t.Permission); !ok || l == None {
 		t.Permission = "read"
@@ -493,6 +520,9 @@ func (a *Service) SaveTeam(ctx context.Context, org *User, t *Team) error {
 	}
 	if slug != t.Slug && a.DB.Has(ctx, "SELECT 1 FROM teams WHERE org_id=? AND slug=? AND id<>?", org.ID, slug, t.ID) {
 		return Invalid("Team", "name", "already_exists", "Name must be unique for this org")
+	}
+	if err := a.placeTeam(ctx, org, t); err != nil {
+		return err
 	}
 	if t.ParentID != 0 && slices.Contains(a.teamTree(ctx, t.ID), t.ParentID) {
 		return Invalid("Team", "parent_team_id", "invalid", "A team can't be below itself.")

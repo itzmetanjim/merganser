@@ -870,7 +870,7 @@ func (a *API) teams() {
 		if err := c.Decode(&b); err != nil {
 			return err
 		}
-		t := &core.Team{Privacy: "secret", Permission: "read", Notify: true}
+		t := &core.Team{Permission: "read", Notify: true}
 		if err := fill(c, o, t, &b); err != nil {
 			return err
 		}

@@ -98,6 +98,7 @@ type Card struct {
 	Path  string
 	Error string
 	Now   bool // it is the one that is shown
+	After []*Card
 }
 
 // State is the state of a job in one word.
@@ -379,6 +380,39 @@ func (c *CI) cards(p *web.Page, run *core.Run) (l []*Card, waves [][]*Card, err 
 			break
 		}
 	}
+	all := slices.Clone(js)
+	kids := func(id int64) (l []*core.Job) {
+		for _, j := range all {
+			if parentOf(j) == id {
+				l = append(l, j)
+			}
+		}
+		return l
+	}
+	// ends are the jobs that one waits for: those of a workflow that is called
+	// are its last ones.
+	var ends func(parent int64, key string) []*core.Job
+	ends = func(parent int64, key string) (l []*core.Job) {
+		for _, j := range all {
+			if j.Key != key || parentOf(j) != parent {
+				continue
+			}
+			inner := kids(j.ID)
+			if len(inner) == 0 {
+				l = append(l, j)
+			}
+			for _, k := range inner {
+				if !slices.ContainsFunc(inner, func(o *core.Job) bool { return slices.Contains(o.Needs.V, k.Key) }) {
+					l = append(l, ends(j.ID, k.Key)...)
+				}
+			}
+		}
+		return l
+	}
+	byID, shown := map[int64]*core.Job{}, map[int64]*Card{}
+	for _, j := range all {
+		byID[j.ID] = j
+	}
 	for _, j := range c.visible(js) {
 		x := &Card{Job: j, Path: p.Path("/actions/runs/%d/job/%d", run.ID, j.ID), Error: flow.Text(j.Data.V["error"]), Now: p.N("job") == j.ID}
 		l = append(l, x)
@@ -386,6 +420,20 @@ func (c *CI) cards(p *web.Page, run *core.Run) (l []*Card, waves [][]*Card, err 
 			waves = append(waves, nil)
 		}
 		waves[depth[j.ID]] = append(waves[depth[j.ID]], x)
+		shown[j.ID] = x
+	}
+	for _, x := range l {
+		j := x.Job
+		for len(j.Needs.V) == 0 && byID[parentOf(j)] != nil { // the first ones wait for what their caller waits for
+			j = byID[parentOf(j)]
+		}
+		for _, k := range j.Needs.V {
+			for _, o := range ends(parentOf(j), k) {
+				if y := shown[o.ID]; y != nil && !slices.Contains(x.After, y) {
+					x.After = append(x.After, y)
+				}
+			}
+		}
 	}
 	return l, slices.DeleteFunc(waves, func(w []*Card) bool { return len(w) == 0 }), nil
 }

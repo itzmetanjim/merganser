@@ -563,7 +563,7 @@ func (a *app) pullView() *cobra.Command {
 		if str(m, "mergeable") == "CONFLICTING" && state != "MERGED" {
 			fmt.Fprintln(a.out, a.wrong("× This branch has conflicts with "+str(m, "baseRefName")))
 		}
-		a.facts(m, [][2]string{{"Reviewers", strings.Join(rev, ", ")}, {"On this", logins(objs(m, "assignees"), "login")}, {"Labels", logins(objs(m, "labels"), "name")}, {"Projects", projectNames(m)}, {"Milestone", str(m, "milestone", "title")}})
+		a.facts(m, [][2]string{{"Reviewers", strings.Join(rev, ", ")}, {"Assignees", logins(objs(m, "assignees"), "login")}, {"Labels", logins(objs(m, "labels"), "name")}, {"Projects", projectNames(m)}, {"Milestone", str(m, "milestone", "title")}})
 		a.prose(str(m, "body"))
 		if len(said) > 0 {
 			if !all {
@@ -888,7 +888,7 @@ func (a *app) pullReview() *cobra.Command {
 		if err := a.do("POST", fmt.Sprintf("repos/%s/pulls/%d/reviews", repo, n), M{"event": ev, "body": body}, nil); err != nil {
 			return err
 		}
-		a.note("%s %s#%d", map[string]string{"APPROVE": "Approved", "COMMENT": "Reviewed", "REQUEST_CHANGES": "Asked for changes to"}[ev], repo, n)
+		a.note("%s %s#%d", map[string]string{"APPROVE": "Approved", "COMMENT": "Reviewed", "REQUEST_CHANGES": "Requested changes to"}[ev], repo, n)
 		return nil
 	}, t.flags("review"), func(c *cobra.Command) {
 		c.Flags().BoolVarP(&approve, "approve", "a", false, "it is good")

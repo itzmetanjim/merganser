@@ -453,6 +453,27 @@ func TestHands(t *testing.T) {
 	}
 	p.Size(1180, 900)
 
+	// What takes something away asks first, also when it is a choice in a list.
+	p.Open("/orgs/harbor/teams/data/repositories")
+	had := p.Str(`document.querySelector("li select[name=permission]").value`)
+	p.JS(`(() => { const s = document.querySelector("li select[name=permission]"); s.value = "none"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`)
+	p.Wait(`document.querySelector("dialog[open]")?.innerText.includes("Take this repository away from Data?")`)
+	p.Click("dialog[open] button", "No")
+	p.Wait(`!document.querySelector("dialog[open]") && document.querySelector("li select[name=permission]").value == "` + had + `"`)
+	p.clean("the repositories of a team")
+
+	// A quoted comment keeps its Markdown, whether one may edit it or not.
+	guest := page(t)
+	guest.signIn("oyelaran", demo.Password)
+	for who, p := range map[string]tab{"mira": p, "oyelaran": guest} {
+		p.Open("/harbor/tidepool/issues/1")
+		p.JS(`[...document.querySelectorAll("[data-quote]")].find(x => x.closest("article").innerText.includes("is all it takes")).click()`)
+		if s := p.Str(`document.querySelector("#reply textarea").value`); !strings.HasPrefix(s, "> Agreed. `t.Local()` is all it takes.\n\n") {
+			t.Errorf("%s quotes %q", who, s)
+		}
+		p.JS(`document.querySelector("#reply textarea").value = ""`)
+	}
+
 	// A card moves without a mouse.
 	p.Open("/orgs/harbor/projects/1/views/1")
 	if p.Num(`document.querySelectorAll("[data-card] select").length`) == 0 {

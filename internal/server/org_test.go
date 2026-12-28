@@ -93,6 +93,50 @@ func TestOrgSettings(t *testing.T) {
 
 // The first file of a repository goes to its branch, whatever the rules say
 // about changes.
+// A secret team stands alone, and says so instead of becoming visible.
+func TestSecretTeams(t *testing.T) {
+	f := plant(t, nil)
+	s, p := f.x.S, f.enter("ada")
+	team := func(org, name, privacy string) *core.Team {
+		t.Helper()
+		o, err := s.UserByLogin(f.ctx, org)
+		if err != nil {
+			t.Fatal(err)
+		}
+		x := &core.Team{Name: name, Privacy: privacy}
+		if err := s.CreateTeam(f.ctx, o, x); err != nil {
+			t.Fatal(err)
+		}
+		return x
+	}
+	for _, o := range []string{"reeds", "sedge"} {
+		if _, err := s.CreateOrg(f.ctx, o, o, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open, quiet, far := team("reeds", "Open", "closed"), team("reeds", "Quiet", "secret"), team("sedge", "Far", "closed")
+	id := func(x *core.Team) string { return fmt.Sprint(x.ID) }
+
+	at := "/orgs/reeds/new-team"
+	p.refuse(at, "A secret team can", "name", "Radar", "privacy", "secret", "parent", id(open))
+	p.refuse(at, "Quiet is secret", "name", "Radar", "privacy", "closed", "parent", id(quiet))
+	p.refuse(at, "no such parent", "name", "Radar", "privacy", "closed", "parent", id(far))
+	p.refuse(at, "secret or closed", "name", "Radar", "privacy", "loud")
+	if html := p.see(at, ">Open</option>"); strings.Contains(html, ">Quiet</option>") {
+		t.Error("a secret team is offered as a parent")
+	}
+	p.send(at, "name", "Radar", "privacy", "closed", "parent", id(open))
+	p.refuse("/orgs/reeds/teams/open/settings", "teams below it", "name", "Open", "privacy", "secret")
+	p.refuse("/orgs/reeds/teams/radar/settings", "A secret team can", "name", "Radar", "privacy", "secret", "parent", id(open))
+	p.refuse("/orgs/reeds/teams/radar/settings", "no such parent", "name", "Radar", "privacy", "closed", "parent", id(far))
+	p.send("/orgs/reeds/teams/radar/settings", "name", "Radar", "privacy", "secret", "parent", "0")
+
+	key := f.key(f.u, "admin:org")
+	f.want("a child is visible by itself", f.call(key, "POST", "/api/v3/orgs/reeds/teams", []byte(`{"name":"Sonar","parent_team_id":`+id(open)+`}`)), 201, `"privacy":"closed"`)
+	f.want("a secret child", f.call(key, "POST", "/api/v3/orgs/reeds/teams", []byte(`{"name":"Lidar","privacy":"secret","parent_team_id":`+id(open)+`}`)), 422, "can't have a parent team")
+	f.want("a team alone", f.call(key, "POST", "/api/v3/orgs/reeds/teams", []byte(`{"name":"Lidar"}`)), 201, `"privacy":"secret"`)
+}
+
 func TestFirstFile(t *testing.T) {
 	f := plant(t, nil)
 	p := f.enter("ada")
