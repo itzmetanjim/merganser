@@ -28,7 +28,15 @@ func (a *Service) SaveRemote(ctx context.Context, u *User) (*User, error) {
 	old, err := db.One[User](ctx, a.DB, "WHERE t.actor_url=? AND t.host<>''", u.ActorURL)
 	if err != nil {
 		u.Lower, u.Status, u.CreatedAt = lower(u.Login), "active", db.Now()
-		if a.DB.Has(ctx, "SELECT 1 FROM users WHERE lower_login=?", u.Lower) {
+		if v, err := db.One[User](ctx, a.DB, "WHERE t.lower_login=? AND t.host=?", u.Lower, u.Host); err == nil {
+			switch {
+			case u.ActorKey == "": // An import names somebody who is known already.
+				return v, nil
+			case v.ActorKey == "": // An import knew them first.
+				v.Name, v.Bio, v.Website, v.ActorURL, v.ActorKey, v.UpdatedAt = u.Name, u.Bio, u.Website, u.ActorURL, u.ActorKey, u.UpdatedAt
+				a.users.Delete(v.ID)
+				return v, db.Save(ctx, a.DB, v, "name", "bio", "website", "actor_url", "actor_key", "updated_at")
+			}
 			// The name belongs to another address now.
 			a.DB.Exec(ctx, "UPDATE users SET lower_login=lower_login||'#'||id, login=login||'#'||id WHERE lower_login=? AND host=?", u.Lower, u.Host)
 		}

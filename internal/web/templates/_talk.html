@@ -76,7 +76,7 @@
 {{- else if eq $k "converted_to_discussion"}}converted this to a discussion
 {{- else if eq $k "converted_from_draft"}}converted this from a draft
 {{- else if eq $k "issue_type_removed"}}removed the type
-{{- else if eq $k "connected"}}made the branch {{if $p.HasBranch ($v.Str "branch")}}<a class="refname" href="{{$p.Link "tree" ($v.Str "branch") ""}}">{{$v.Str "branch"}}</a>{{else}}<span class="refname">{{$v.Str "branch"}}</span>{{end}} for this
+{{- else if eq $k "connected"}}created the branch {{if $p.HasBranch ($v.Str "branch")}}<a class="refname" href="{{$p.Link "tree" ($v.Str "branch") ""}}">{{$v.Str "branch"}}</a>{{else}}<span class="refname">{{$v.Str "branch"}}</span>{{end}} for this
 {{- else}}{{lower (humanize $k)}}{{end}}{{end}}
 
 {{define "pick-menu"}}<details class="menu"><summary class="bare" aria-label="Change {{lower .Title}}">{{icon "gear"}}</summary><form class="pop right" method="post" action="{{.Action}}" data-filter><div class="pop-pad"><input type="search" placeholder="Filter" aria-label="Filter" data-filter-input></div><div style="max-height:17rem;overflow:auto">{{$x := .}}{{range .Items}}<label class="check" style="padding:.32rem .6rem"><input type="{{or $x.Type "checkbox"}}" name="{{$x.Name}}" value="{{index . 0}}"{{if index . 2}} checked{{end}}><span>{{index . 1}}</span></label>{{end}}</div><div class="pop-pad"><button class="btn small main" style="width:100%">Apply</button></div></form></details>{{end}}

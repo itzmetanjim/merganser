@@ -655,7 +655,8 @@ func (p *Page) replies() []*core.Reply {
 
 // taking lists the people in a conversation.
 func (p *Page) taking(i *core.Issue) []*core.User {
-	ids, _ := db.Vals[int64](p.Ctx, p.S.DB, "SELECT DISTINCT author_id FROM comments WHERE subject_id=? AND kind IN ('issue','review') AND pending=0 LIMIT 40", i.ID)
+	ids, _ := db.Vals[int64](p.Ctx, p.S.DB, `SELECT author_id FROM comments WHERE subject_id=? AND kind IN ('issue','review') AND pending=0
+		UNION SELECT author_id FROM reviews WHERE issue_id=? AND state<>'PENDING' UNION SELECT user_id FROM issue_assignees WHERE issue_id=? LIMIT 40`, i.ID, i.ID, i.ID)
 	out := []*core.User{p.U(i.AuthorID)}
 	for _, id := range ids {
 		if id != i.AuthorID {

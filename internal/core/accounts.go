@@ -668,7 +668,11 @@ func (a *Service) RenameUser(ctx context.Context, u *User, login string) error {
 			return err
 		}
 	}
-	a.Audit(ctx, 0, 0, "user.rename", map[string]any{"from": u.Login, "to": login})
+	if about := map[string]any{"from": u.Login, "to": login}; u.IsOrg() {
+		a.Audit(ctx, u.ID, 0, "org.rename", about)
+	} else {
+		a.Audit(ctx, 0, 0, "user.rename", about)
+	}
 	u.Login, u.Lower = login, lower(login)
 	return a.SaveUser(ctx, u, "login", "lower_login")
 }

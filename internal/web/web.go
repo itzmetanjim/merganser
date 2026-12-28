@@ -644,6 +644,10 @@ func (p *Page) fail(err error) {
 	if e != nil {
 		msg = strings.TrimSuffix(msg, e.More)
 	}
+	if p.User == nil && p.R.Method == "POST" && (errors.Is(err, core.ErrLogin) || errors.Is(err, core.ErrNotFound)) {
+		// The page is from before the session ended.
+		msg = "You aren't signed in any more. Sign in again in another tab, then come back and try once more. What you wrote is still here."
+	}
 	if p.wantsJSON() {
 		m := M{"error": msg}
 		if sure {

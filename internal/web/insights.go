@@ -101,12 +101,13 @@ func bars(width, height int, vals []int64, titles []string, class string) templa
 	var b strings.Builder
 	fmt.Fprintf(&b, `<svg class="chart" viewBox="0 0 %d %d" role="img" preserveAspectRatio="none">`, width, height)
 	step := float64(width) / float64(len(vals))
+	wide := min(step*.8, float64(width)/16)
 	for i, v := range vals {
 		h := float64(v) / float64(top) * float64(height-4)
 		if v > 0 {
 			h = max(h, 2)
 		}
-		fmt.Fprintf(&b, `<rect class="%s" x="%.2f" y="%.2f" width="%.2f" height="%.2f" rx="1.5"><title>%s</title></rect>`, class, float64(i)*step+step*.1, float64(height)-h, step*.8, h, template.HTMLEscapeString(titles[i]))
+		fmt.Fprintf(&b, `<rect class="%s" x="%.2f" y="%.2f" width="%.2f" height="%.2f" rx="1.5"><title>%s</title></rect>`, class, float64(i)*step+(step-wide)/2, float64(height)-h, wide, h, template.HTMLEscapeString(titles[i]))
 	}
 	b.WriteString("</svg>")
 	return template.HTML(b.String())
@@ -126,15 +127,16 @@ func axes(vals []int64, titles []string, names map[int]string) template.HTML {
 		fmt.Fprintf(&b, `<line class="axis" x1="%d" x2="%d" y1="%.1f" y2="%.1f"/><text x="%d" y="%.1f" text-anchor="end">%s</text>`, L, W, y, y, L-8, y+3, Num(top*i/4))
 	}
 	step := float64(W-L) / float64(len(vals))
+	wide := min(step*.76, 48)
 	for i, v := range vals {
 		h := float64(v) / float64(top) * float64(H-B-12)
 		if v > 0 {
 			h = max(h, 2)
 		}
-		x := float64(L) + float64(i)*step
-		fmt.Fprintf(&b, `<rect class="b1" x="%.2f" y="%.2f" width="%.2f" height="%.2f" rx="2"><title>%s</title></rect>`, x+step*.12, float64(H-B)-h, step*.76, h, template.HTMLEscapeString(titles[i]))
+		x := float64(L) + float64(i)*step + (step-wide)/2
+		fmt.Fprintf(&b, `<rect class="b1" x="%.2f" y="%.2f" width="%.2f" height="%.2f" rx="2"><title>%s</title></rect>`, x, float64(H-B)-h, wide, h, template.HTMLEscapeString(titles[i]))
 		if n := names[i]; n != "" {
-			fmt.Fprintf(&b, `<text x="%.2f" y="%d">%s</text>`, x+2, H-8, template.HTMLEscapeString(n))
+			fmt.Fprintf(&b, `<text x="%.2f" y="%d">%s</text>`, x, H-8, template.HTMLEscapeString(n))
 		}
 	}
 	b.WriteString("</svg>")
@@ -275,13 +277,15 @@ func (w *Web) graphLines(p *Page) error {
 		zero := float64(H-20) * float64(up) / float64(up+down)
 		fmt.Fprintf(&b, `<svg class="chart" viewBox="0 0 %d %d" role="img"><line class="axis" x1="0" x2="%d" y1="%.1f" y2="%.1f"/>`, W, H, W, zero, zero)
 		step := float64(W) / float64(n)
+		wide := min(step*.85, 48)
 		names := monthNames(st.Weeks)
 		for i, x := range st.Weeks {
 			t := "the week of " + time.Unix(x.Start, 0).UTC().Format("2 Jan 2006")
 			h, k := float64(x.Additions)/float64(up)*zero, float64(x.Deletions)/float64(down)*(float64(H-20)-zero)
-			fmt.Fprintf(&b, `<rect class="up" x="%.2f" y="%.2f" width="%.2f" height="%.2f"><title>%d lines added in %s</title></rect><rect class="down" x="%.2f" y="%.2f" width="%.2f" height="%.2f"><title>%d lines removed in %s</title></rect>`, float64(i)*step, zero-h, step*.85, h, x.Additions, t, float64(i)*step, zero, step*.85, k, x.Deletions, t)
+			at := float64(i)*step + (step-wide)/2
+			fmt.Fprintf(&b, `<rect class="up" x="%.2f" y="%.2f" width="%.2f" height="%.2f"><title>%d lines added in %s</title></rect><rect class="down" x="%.2f" y="%.2f" width="%.2f" height="%.2f"><title>%d lines removed in %s</title></rect>`, at, zero-h, wide, h, x.Additions, t, at, zero, wide, k, x.Deletions, t)
 			if s := names[i]; s != "" {
-				fmt.Fprintf(&b, `<text x="%.1f" y="%d">%s</text>`, float64(i)*step, H-4, s)
+				fmt.Fprintf(&b, `<text x="%.1f" y="%d">%s</text>`, at, H-4, s)
 			}
 		}
 		b.WriteString("</svg>")

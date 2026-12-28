@@ -80,7 +80,7 @@ func (l *local) run(ctx context.Context, c command) (int, error) {
 
 // keepEnv are variables of the runner that steps get. Nothing else leaks, as
 // the runner may run next to things that keep secrets in theirs.
-var keepEnv = []string{"PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TZ", "TERM", "TMPDIR", "SHELL", "SSL_CERT_FILE", "SSL_CERT_DIR", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy", "NODE_EXTRA_CA_CERTS", "GOPROXY", "PIP_INDEX_URL", "ImageOS", "JAVA_HOME", "SystemRoot", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "ProgramFiles", "ProgramData", "TEMP", "TMP", "PATHEXT", "ComSpec", "PSModulePath", "DOCKER_HOST"}
+var keepEnv = []string{"PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TZ", "TERM", "TMPDIR", "SHELL", "SSL_CERT_FILE", "SSL_CERT_DIR", "GIT_SSL_CAINFO", "CURL_CA_BUNDLE", "REQUESTS_CA_BUNDLE", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy", "NODE_EXTRA_CA_CERTS", "GOPROXY", "PIP_INDEX_URL", "ImageOS", "JAVA_HOME", "SystemRoot", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "ProgramFiles", "ProgramData", "TEMP", "TMP", "PATHEXT", "ComSpec", "PSModulePath", "DOCKER_HOST"}
 
 // start runs a program. When the context ends it asks nicely first, then
 // firmly, and in the end stops it with all it started.

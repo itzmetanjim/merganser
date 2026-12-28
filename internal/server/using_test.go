@@ -35,6 +35,8 @@ func TestFormsAnswer(t *testing.T) {
 	f := plant(t, nil)
 	p, s := f.enter("ada"), f.x.S
 	f.repo("lake", "sha1", "README.md", "# Lake\n", "a.txt", "a\n", "b.txt", "b\n", "empty", "")
+	// The session ended while somebody was writing.
+	(&person{f, browser()}).refuse("/ada/lake/issues", "You aren&#39;t signed in any more", "title", "Leak")
 	long := strings.Repeat("x", 3000)
 	for _, x := range [][]string{{"/settings/profile", "name", "bio", "company", "location"}} {
 		for _, k := range x[1:] {
@@ -343,6 +345,8 @@ func TestGive(t *testing.T) {
 		t.Error("mails:", len(l))
 	}
 	p.see("/ada/lake/settings", "cy has to accept the transfer")
+	p.see("/ada/lake/settings", "<b>cy</b></a> to accept it", "Cancel transfer")
+	p.see("/ada/lake/settings/access", "Transfer pending", "Cancel transfer")
 	b, c := f.enter("bo"), f.enter("cy")
 	if code, _ := b.get("/ada/lake/invitations"); code != 404 {
 		t.Error("the first offer still stands:", code)
@@ -426,6 +430,28 @@ func TestHands(t *testing.T) {
 		t.Error("the menu of the last row:", s)
 	}
 	p.clean("the table of a project")
+
+	// Menus go by the arrow keys too, around and back.
+	p.Open("/harbor/tidepool")
+	p.Click("details.menu > summary", "main")
+	for _, x := range [][2]string{{"ArrowDown", "true"}, {"ArrowUp", "true"}, {"Escape", "false"}} {
+		p.Key(x[0])
+		if s := p.Str(`String(!!document.activeElement.closest("details.menu[open] .pop"))`); s != x[1] {
+			t.Errorf("after %s the focus is in the menu: %s", x[0], s)
+		}
+	}
+
+	// On a phone they stay on the screen, wherever their button is.
+	p.Size(390, 800)
+	for _, at := range []string{"/harbor/tidepool", "/harbor/tidepool/issues", "/harbor/tidepool/issues/1", "/admin/people"} {
+		p.Open(at)
+		p.Do("Runtime.evaluate", map[string]any{"expression": `for (const d of document.querySelectorAll("details.menu")) d.open = true`})
+		p.Settle()
+		if s := p.Str(`[...document.querySelectorAll("details.menu[open] > .pop")].filter(m => { const r = m.getBoundingClientRect(); return r.width && (r.left < 0 || r.right > innerWidth); }).map(m => m.parentElement.innerText.slice(0, 20)).join("; ")`); s != "" {
+			t.Errorf("%s: menus leave the screen: %s", at, s)
+		}
+	}
+	p.Size(1180, 900)
 
 	// A card moves without a mouse.
 	p.Open("/orgs/harbor/projects/1/views/1")

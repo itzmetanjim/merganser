@@ -343,11 +343,22 @@ func (p *Page) until(what string, ok func() bool) {
 // promise and gives the value.
 func (p *Page) JS(script string, args ...any) any {
 	p.T.Helper()
-	v, err := p.Try(script, args...)
+	v, err := p.soon(script, args...)
 	if err != nil {
 		p.T.Fatalf("%v\nin %s", err, script)
 	}
 	return v
+}
+
+// soon is Try with some patience: on a busy machine the next page can come in
+// between, and what one looks for is there a moment later.
+func (p *Page) soon(script string, args ...any) (any, error) {
+	for end := time.Now().Add(3 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		v, err := p.Try(script, args...)
+		if err == nil || time.Now().After(end) || !strings.Contains(err.Error(), "navigated or closed") && !strings.Contains(err.Error(), "context") && !strings.Contains(err.Error(), "no field ") && !strings.Contains(err.Error(), "nothing to press at ") {
+			return v, err
+		}
+	}
 }
 
 // Try is JS that may fail.
@@ -436,7 +447,7 @@ func (p *Page) Fill(sel, text string) {
 // mouse. With a second text it takes the first that says so.
 func (p *Page) Click(sel string, says ...string) {
 	p.T.Helper()
-	at, err := p.Try(`(s, says) => {
+	at, err := p.soon(`(s, says) => {
 		const x = [...document.querySelectorAll(s)].find(x => x.checkVisibility() && (!says || x.innerText.trim() === says));
 		if (!x) throw new Error("nothing to press at " + s + " " + (says || ""));
 		x.scrollIntoView({ block: "center", behavior: "instant" });
@@ -460,7 +471,7 @@ func (p *Page) Go(sel string, says ...string) {
 }
 
 // keys are the ones that tests press, with their codes.
-var keys = map[string][2]any{"Enter": {13, "\r"}, " ": {32, " "}, "Tab": {9, ""}, "Escape": {27, ""}}
+var keys = map[string][2]any{"Enter": {13, "\r"}, " ": {32, " "}, "Tab": {9, ""}, "Escape": {27, ""}, "ArrowUp": {38, ""}, "ArrowDown": {40, ""}}
 
 // Key presses a key.
 func (p *Page) Key(k string) {

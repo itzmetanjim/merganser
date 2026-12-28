@@ -1134,6 +1134,7 @@ type Snippet struct {
 	UID       string     `db:"uid"`
 	OwnerID   int64      `db:"owner_id"`
 	Desc      string     `db:"description"`
+	Files     string     `db:"files"` // names, one on each line, for searching
 	Public    bool       `db:"public"`
 	Dir       string     `db:"dir"`
 	Format    oid.Format `db:"format"`

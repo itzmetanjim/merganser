@@ -482,12 +482,20 @@ func (a *Service) SearchRepos(ctx context.Context, s, sort string, asc bool, pag
 		return nil, 0, err
 	}
 	by := map[string]string{"stars": "t.stars", "forks": "t.forks", "updated": "t.pushed_at", "name": "t.lower_name"}[sort]
-	if by == "" {
-		by = "t.stars"
-	}
 	dir := "DESC"
 	if asc {
 		dir = "ASC"
+	}
+	if by == "" { // what is called like that comes before what mentions it
+		by = "t.stars"
+		if len(q.Words) > 0 {
+			_, name, ok := strings.Cut(q.Words[0], "/")
+			if !ok {
+				name = q.Words[0]
+			}
+			by, dir = "CASE WHEN t.lower_name=? THEN 2 WHEN t.lower_name LIKE ? THEN 1 ELSE 0 END DESC, t.stars", "DESC"
+			args = append(args, lower(name), "%"+lower(likeEscape(name))+"%")
+		}
 	}
 	l, err := db.Many[Repo](ctx, a.DB, fmt.Sprintf("%s ORDER BY %s %s, t.id DESC LIMIT %d OFFSET %d", w, by, dir, per, max(0, page-1)*per), args...)
 	a.attachOwners(ctx, l)
@@ -530,12 +538,16 @@ func (a *Service) SearchUsers(ctx context.Context, s, sort string, asc bool, pag
 		return nil, 0, err
 	}
 	by := map[string]string{"joined": "t.created_at", "repositories": "(SELECT COUNT(*) FROM repos r WHERE r.owner_id=t.id AND r.visibility='public')"}[sort]
-	if by == "" {
-		by = "(SELECT COUNT(*) FROM follows f WHERE f.target_id=t.id)"
-	}
 	dir := "DESC"
 	if asc {
 		dir = "ASC"
+	}
+	if by == "" {
+		by = "(SELECT COUNT(*) FROM follows f WHERE f.target_id=t.id)"
+		if len(q.Words) > 0 {
+			by, dir = "CASE WHEN t.lower_login=? THEN 1 ELSE 0 END DESC, "+by, "DESC"
+			args = append(args, lower(q.Words[0]))
+		}
 	}
 	l, err := db.Many[User](ctx, a.DB, fmt.Sprintf("%s ORDER BY %s %s, t.id LIMIT %d OFFSET %d", w, by, dir, per, max(0, page-1)*per), args...)
 	return l, int(n), err

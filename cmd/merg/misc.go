@@ -1250,7 +1250,7 @@ func (a *app) status() *cobra.Command {
 			}
 			fmt.Fprintln(a.out)
 		}
-		for _, x := range [][3]string{{"Issues given to you", "Issue", "is:issue is:open assignee:@me"}, {"Pull requests given to you", "PullRequest", "is:pr is:open assignee:@me"}, {"Waiting for your review", "PullRequest", "is:pr is:open review-requested:@me"}} {
+		for _, x := range [][3]string{{"Assigned issues", "Issue", "is:issue is:open assignee:@me"}, {"Assigned pull requests", "PullRequest", "is:pr is:open assignee:@me"}, {"Review requests", "PullRequest", "is:pr is:open review-requested:@me"}} {
 			l, _, err := a.found(x[1], x[2]+more, "{number,title,repository{nameWithOwner}}", 10)
 			if err != nil {
 				return err
@@ -1272,7 +1272,7 @@ func (a *app) status() *cobra.Command {
 				rows = append(rows, [2]string{r + "#" + path.Base(str(m, "subject", "url")), str(m, "subject", "title")})
 			}
 		}
-		part("You were called", rows)
+		part("Mentions", rows)
 		return nil
 	}, func(c *cobra.Command) {
 		c.Flags().StringVarP(&org, "org", "o", "", "only in this `organization`")

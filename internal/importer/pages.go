@@ -138,7 +138,8 @@ type stranger struct {
 
 func (x *Importer) people(p *web.Page) error {
 	const per = 50
-	where := "WHERE t.host<>'' AND EXISTS (SELECT 1 FROM imports) AND t.lower_login LIKE ?"
+	where := `WHERE t.host<>'' AND EXISTS (SELECT 1 FROM imports) AND t.lower_login LIKE ? AND (COALESCE(t.actor_key,'')='' OR EXISTS (SELECT 1 FROM issues WHERE author_id=t.id)
+		OR EXISTS (SELECT 1 FROM comments WHERE author_id=t.id) OR EXISTS (SELECT 1 FROM reviews WHERE author_id=t.id))`
 	like := "%" + strings.ToLower(p.Q("q")) + "%"
 	n, _ := x.S.DB.Int(p.Ctx, "SELECT COUNT(*) FROM users t "+where, like)
 	l, err := db.Many[core.User](p.Ctx, x.S.DB, where+" ORDER BY t.lower_login LIMIT ? OFFSET ?", like, per, (p.Num()-1)*per)

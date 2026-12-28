@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/itzmetanjim/merganser/internal/db"
@@ -126,10 +127,17 @@ func (a *Service) HandOver(ctx context.Context, from, to *User) error {
 				return err
 			}
 		}
-		if err := a.Set(ctx, "person:"+lower(from.ActorURL), fmt.Sprint(to.ID), 0); err != nil {
-			return err
+		for _, at := range []string{from.ActorURL, from.Website} { // an import knows people by their page
+			if w, err := url.Parse(at); err == nil && at != "" && strings.EqualFold(w.Host, from.Host) {
+				if err := a.Set(ctx, "person:"+lower(at), fmt.Sprint(to.ID), 0); err != nil {
+					return err
+				}
+			}
 		}
 		a.Audit(ctx, 0, 0, "user.hand_over", map[string]any{"from": from.Login, "to": to.Login})
+		if from.ActorKey != "" { // still somebody over there, who may write again
+			return nil
+		}
 		_, err := a.DB.Exec(ctx, "DELETE FROM users WHERE id=?", from.ID)
 		db.After(ctx, func() { a.users.Delete(from.ID) })
 		return err

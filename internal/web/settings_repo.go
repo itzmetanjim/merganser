@@ -58,6 +58,9 @@ func (w *Web) repoSettings(p *Page) error {
 	case "":
 		d["Features"] = w.features(p)
 		d["Homes"] = p.homes()
+		if in, err := db.One[core.RepoInvite](p.Ctx, s.DB, "WHERE t.repo_id=? AND t.permission LIKE 'owner%'", r.ID); err == nil {
+			d["Offer"], d["To"] = in, s.UserByID(p.Ctx, in.UserID)
+		}
 		d["Branches"] = branchNames(p)
 		return p.Settings("repo", "settings/repo", "Settings", d)
 	case "access":
@@ -584,7 +587,7 @@ func (w *Web) ruleForm(p *Page) error {
 		d["Checks"] = strings.Join(core.RequiredChecks(r), "\n")
 	}
 	d["Bypass"] = w.bypassNames(p, x)
-	return p.Settings(where, "settings/rule", or(x.Name, "New rules"), d)
+	return p.Settings(where, "settings/rule", or(x.Name, "New ruleset"), d)
 }
 
 func or(a, b string) string {

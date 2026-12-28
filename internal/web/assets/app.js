@@ -129,9 +129,12 @@ on("change", "[data-go]", (e, t) => { if (t.value) location.href = t.dataset.go 
 // Menus.
 document.addEventListener("click", e => { for (const d of $$("details.menu[open]")) if (!d.contains(e.target)) d.open = false; });
 document.addEventListener("keydown", e => {
-  if (e.key !== "Escape") return;
-  const d = document.activeElement?.closest("details.menu[open]") || $("details.menu[open]");
-  if (d) { d.open = false; $("summary", d).focus(); }
+  const at = document.activeElement, d = at?.closest("details.menu[open]") || $("details.menu[open]");
+  if (!d) return;
+  if (e.key === "Escape") { d.open = false; $("summary", d).focus(); }
+  if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || !d.contains(at) || at.matches("textarea, select, input[type=radio], input[type=number], input[type=date]")) return;
+  const l = $$(".pop :is(a[href], button, input:not([type=hidden]), select, summary)", d).filter(x => !x.disabled && x.checkVisibility()), i = l.indexOf(at), n = l.length;
+  if (n) { e.preventDefault(); l[e.key === "ArrowDown" ? (i + 1) % n : (i < 0 ? n : i + n - 1) % n].focus(); }
 });
 // What scrolls cuts off whatever is in it, menus too, so those float above it.
 const place = d => {
@@ -139,11 +142,16 @@ const place = d => {
   Object.assign(m.style, { position: "fixed", right: "auto", bottom: "auto", left: Math.max(8, Math.min(m.classList.contains("right") ? r.right - w : r.left, innerWidth - w - 8)) + "px", top: (r.bottom + h + 14 > innerHeight && r.top > h + 14 ? r.top - h - 6 : r.bottom + 6) + "px" });
 };
 document.addEventListener("toggle", e => {
-  const d = e.target;
-  if (!d.matches?.("details.menu") || !d.closest(".scroll-x, .board, .code-box, .prose table") || !$(".pop", d)) return;
-  if (d.open) place(d); else $(".pop", d).removeAttribute("style");
+  const d = e.target, m = d.matches?.("details.menu") && $(".pop", d);
+  if (!m) return;
+  if (!d.open) for (const k of ["position", "left", "right", "top", "bottom", "translate"]) m.style[k] = "";
+  else if (d.closest(".scroll-x, .board, .code-box, .prose table")) place(d);
+  else { // it stays on the screen, however narrow that is
+    const r = m.getBoundingClientRect(), x = Math.max(8 - r.left, Math.min(0, innerWidth - 8 - r.right));
+    if (x) m.style.translate = x + "px";
+  }
 }, true);
-addEventListener("scroll", () => $$("details.menu[open]").forEach(d => $(".pop[style]", d) && place(d)), { capture: true, passive: true });
+addEventListener("scroll", () => $$("details.menu[open]").forEach(d => $(".pop[style*=fixed]", d) && place(d)), { capture: true, passive: true });
 document.addEventListener("toggle", e => { if (e.target.matches?.("details.menu[open]")) $("[data-filter-input], input[type=text]", e.target)?.focus(); }, true);
 on("input", "[data-filter-input]", (e, t) => {
   const q = t.value.toLowerCase(), box = t.closest("[data-filter]");
@@ -645,6 +653,8 @@ document.addEventListener("DOMContentLoaded", () => {
   $$("[data-composer] textarea").forEach(t => { if (t.form && !t.value) t.value = sessionStorage.getItem(draftKey(t)) || ""; });
   $$("[data-live]").forEach(live);
   $$("[data-passkeys]").forEach(x => tell("signalAllAcceptedCredentials", JSON.parse(x.dataset.passkeys)));
+  // Where a row is too long for the screen, the tab one is on shows, and so does this month.
+  $$(".tabs, .side-menu, .year").forEach(x => { const c = $("[aria-current]", x), over = x.scrollWidth - x.clientWidth; if (over > 0) x.scrollLeft = c ? c.getBoundingClientRect().right - x.getBoundingClientRect().right + 48 : x.matches(".year") ? over : 0; });
   const f = $("[data-finder]"); if (f) finder(f).catch(x => say(x.message));
   const h = location.hash.slice(1), at = h && document.getElementById(h); if (at) { at.closest("details:not([open])")?.setAttribute("open", ""); at.scrollIntoView({ block: "start" }); }
 });

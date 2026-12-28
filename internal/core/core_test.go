@@ -454,6 +454,15 @@ func TestMisc(t *testing.T) {
 	if _, n, _ := a.Snippets(context.Background(), SnippetFilter{}); n != 0 {
 		t.Fatal("a secret snippet is listed")
 	}
+	// Files are found by name, also of snippets that are older than that.
+	if _, err := a.DB.Exec(ctx, "UPDATE snippets SET files='' WHERE id=?", s.ID); err != nil {
+		t.Fatal(err)
+	}
+	for q, want := range map[SnippetFilter]int{{Text: "A.py"}: 1, {Text: "greet"}: 1, {Text: "a.rb"}: 0, {Text: "a.py", Public: true}: 0} {
+		if _, n, err := a.Snippets(ctx, q); err != nil || n != want {
+			t.Errorf("snippets with %+v: %d %v", q, n, err)
+		}
+	}
 
 	// Searching.
 	for q, want := range map[string]int{
@@ -471,6 +480,13 @@ func TestMisc(t *testing.T) {
 	}
 	if _, n, err := a.SearchRepos(ctx, "sec user:alice is:private stars:0..5", "", false, 1, 10); err != nil || n != 1 {
 		t.Errorf("repos: %d %v", n, err)
+	}
+	for _, n := range []string{"secret-notes", "drawer"} { // both newer, and one more popular
+		x := must1(a.CreateRepo(ctx, alice, NewRepo{Name: n, Desc: "Not secret"}))(t)
+		a.DB.Exec(ctx, "UPDATE repos SET stars=9 WHERE id=?", x.ID)
+	}
+	if l, _, err := a.SearchRepos(ctx, "secret user:alice", "", false, 1, 10); err != nil || len(l) != 3 || l[0].Name != "secret" || l[1].Name != "secret-notes" {
+		t.Errorf("what is called like that isn't first: %v %v", l, err)
 	}
 	if _, n, err := a.SearchUsers(ctx, "ali repos:0..9", "", false, 1, 10); err != nil || n != 1 {
 		t.Errorf("users: %d %v", n, err)
@@ -561,5 +577,47 @@ func TestMapLine(t *testing.T) {
 	}
 	if l := FindSecrets("mgp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx AKIAIOSFODNN7EXAMPLE2x"); len(l) != 0 {
 		t.Errorf("%+v", l)
+	}
+}
+
+// TestOneFarPerson has an import and federation name the same person, in
+// either order: that is one account here, whoever comes first.
+func TestOneFarPerson(t *testing.T) {
+	a := newService(t)
+	far := func(name, about string) *User {
+		return &User{Login: name + "@far.test", Host: "far.test", Name: "Real", Website: about, ActorURL: "https://far.test/_fed/users/" + name, ActorKey: "key"}
+	}
+	ada, _ := user(t, a, "ada")
+	ada.Admin = true
+	ctx := As(context.Background(), ada)
+	in := must1(a.Person(ctx, "nell", "far.test", "https://far.test/nell"))(t)
+	nell := must1(a.SaveRemote(ctx, far("nell", "https://far.test/nell")))(t)
+	if nell.ID != in.ID || nell.Login != "nell@far.test" || nell.ActorKey != "key" {
+		t.Errorf("an imported person who writes is somebody new: %+v", nell)
+	}
+	finn := must1(a.SaveRemote(ctx, far("finn", "https://github.test/torvalds")))(t)
+	if in = must1(a.Person(ctx, "finn", "far.test", "https://far.test/finn"))(t); in.ID != finn.ID {
+		t.Errorf("importing somebody who is known makes %s", in.Login)
+	}
+	if in = must1(a.UserByLogin(ctx, "finn@far.test"))(t); in.ID != finn.ID {
+		t.Errorf("finn is called %s now", finn.Login)
+	}
+
+	// What they did can be given away; they stay who they are, and what they
+	// say about other servers counts for nothing.
+	if err := a.HandOver(ctx, nell, ada); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.HandOver(ctx, finn, ada); err != nil {
+		t.Fatal(err)
+	}
+	if in = must1(a.Person(ctx, "nell", "far.test", "https://far.test/nell"))(t); in.ID != ada.ID {
+		t.Errorf("a later import gives it to %s", in.Login)
+	}
+	if in = must1(a.Person(ctx, "torvalds", "github.test", "https://github.test/torvalds"))(t); in.ID == ada.ID {
+		t.Error("a profile claims somebody of another server")
+	}
+	if u := must1(a.SaveRemote(ctx, far("nell", "https://far.test/nell")))(t); u.ID != nell.ID {
+		t.Error("nell is somebody new after that")
 	}
 }

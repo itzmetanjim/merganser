@@ -57,6 +57,7 @@ func (w *Web) snippetList(p *Page) error {
 	}
 	f := core.SnippetFilter{Text: p.Q("q"), Page: p.Num(), Per: 10}
 	d := M{"Title": "Snippets"}
+	f.Public = p.V("login") == ""
 	if u := p.V("login"); u != "" {
 		x, err := w.S.UserByLogin(p.Ctx, u)
 		if err != nil {

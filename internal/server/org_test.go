@@ -361,6 +361,13 @@ func TestOldNames(t *testing.T) {
 	if strings.Contains(ada.see(fmt.Sprintf("/ada/lake/issues/%d", then.Number)), "Blocked by</p>") {
 		t.Error("the link is still there")
 	}
+
+	// An organization, whose own log says who renamed it.
+	_, err = s.CreateOrg(f.ctx, "harbour", "Harbour", "")
+	must(err)
+	ada.send("/orgs/harbour/settings/rename", "login", "port")
+	leads("/harbour", "/port")
+	ada.see("/orgs/port/settings/log", "org.rename")
 }
 
 // Throwing a review away sends nothing, and the buttons for the branch of a
@@ -400,6 +407,9 @@ func TestReviewAndBranch(t *testing.T) {
 	if strings.Contains(bob.see(at), "Never mind") {
 		t.Error("the comment was sent")
 	}
+	bob.see(at, "1 participant<")
+	ada.send(at+"/review", "body", "", "event", "APPROVE")
+	bob.see(at, "2 participants<") // who says it without words counts too
 	ada.send(at+"/review", "body", "Fine", "event", "APPROVE")
 	bob.see(at, "<h3>Approved</h3>")
 

@@ -235,7 +235,8 @@ func (w *Web) repoTab(p *Page, u *core.User, d M, stars bool) error {
 	}
 	langs, _ := db.Vals[string](p.Ctx, w.S.DB, "SELECT DISTINCT language FROM repos WHERE owner_id=? AND language<>'' ORDER BY language", u.ID)
 	d["Repos"], d["Pager"], d["Langs"], d["Filter"] = l, p.pager(30, n), langs, f
-	d["CanMake"] = p.User != nil && (p.User.ID == u.ID || u.IsOrg() && w.S.IsMember(p.Ctx, u.ID, p.User.ID))
+	d["CanMake"] = !stars && p.User != nil && (p.User.ID == u.ID || u.IsOrg() && w.S.IsMember(p.Ctx, u.ID, p.User.ID))
+	d["Starred"] = stars
 	return nil
 }
 

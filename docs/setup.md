@@ -107,6 +107,11 @@ or big pushes and uploads fail, and pass on the host name with
 `gh` only talks to servers with HTTPS and a certificate that the machine trusts.
 `merg` also takes `http://` addresses.
 
+With a certificate from an authority of your own, tell the server and each
+runner where that authority is, or jobs can't check anything out:
+`SSL_CERT_FILE=/etc/ssl/own.pem GIT_SSL_CAINFO=/etc/ssl/own.pem`. Steps that run
+on the machine itself get both. Containers need an image that knows it.
+
 ## SSH
 
 The server has its own SSH server on port 2222. It has nothing to do with the

@@ -251,7 +251,7 @@ func (a *API) snippets() {
 	lists("/gists", func(c *Ctx) (core.SnippetFilter, error) {
 		return core.SnippetFilter{Owner: c.Viewer().ID()}, nil
 	})
-	lists("/gists/public", func(c *Ctx) (core.SnippetFilter, error) { return core.SnippetFilter{}, nil })
+	lists("/gists/public", func(c *Ctx) (core.SnippetFilter, error) { return core.SnippetFilter{Public: true}, nil })
 	lists("/gists/starred", func(c *Ctx) (core.SnippetFilter, error) {
 		u, err := core.NeedUser(c.Ctx)
 		if err != nil {

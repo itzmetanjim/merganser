@@ -289,7 +289,7 @@ func (a *Service) ReceivePack(ctx context.Context, t PushTarget, in io.Reader, o
 	bg := context.WithoutCancel(ctx)
 	switch {
 	case t.Snippet != nil:
-		a.DB.Exec(bg, "UPDATE snippets SET updated_at=? WHERE id=?", db.Now(), t.Snippet.ID)
+		a.DB.Exec(bg, "UPDATE snippets SET updated_at=?, files=? WHERE id=?", db.Now(), a.snippetNames(bg, t.Snippet), t.Snippet.ID)
 	case t.Wiki:
 		a.Emit(bg, &Event{Name: "gollum", Repo: t.Repo, Sender: From(ctx).User, Extra: map[string]any{"pages": a.wikiChanges(bg, t.Repo, done)}})
 	default:

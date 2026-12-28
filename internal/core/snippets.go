@@ -129,7 +129,23 @@ func (a *Service) writeSnippet(ctx context.Context, s *Snippet, g *git.Repo, fil
 	if err != nil {
 		return err
 	}
-	return g.UpdateRef(ctx, "refs/heads/main", id, old, "edit")
+	if err := g.UpdateRef(ctx, "refs/heads/main", id, old, "edit"); err != nil {
+		return err
+	}
+	s.Files = a.snippetNames(ctx, s)
+	return nil
+}
+
+// snippetNames are the names of the files, as Files keeps them.
+func (a *Service) snippetNames(ctx context.Context, s *Snippet) string {
+	g, out := a.SnippetGit(s), "\n"
+	es, _ := g.Tree(ctx, g.Head(ctx), "", false)
+	for _, e := range es {
+		if e.Type == "blob" {
+			out += lower(e.Path) + "\n"
+		}
+	}
+	return out
 }
 
 // Snippet finds a snippet. Secret ones open for anyone who has the address.
@@ -177,7 +193,7 @@ func (a *Service) EditSnippet(ctx context.Context, s *Snippet, desc *string, pub
 		s.Public = *public
 	}
 	s.UpdatedAt = db.Now()
-	return db.Save(ctx, a.DB, s, "description", "public", "updated_at")
+	return db.Save(ctx, a.DB, s, "description", "files", "public", "updated_at")
 }
 
 // SnippetFiles lists the files at a revision, the newest by default.
@@ -246,7 +262,7 @@ func (a *Service) ForkSnippet(ctx context.Context, s *Snippet) (*Snippet, error)
 	if s.OwnerID == u.ID {
 		return nil, Bad(422, "You cannot fork your own gist.")
 	}
-	n := &Snippet{UID: RandHex(16), OwnerID: u.ID, Desc: s.Desc, Public: s.Public, Dir: newDir(), Format: s.Format, ForkOf: s.ID, CreatedAt: db.Now(), UpdatedAt: db.Now()}
+	n := &Snippet{UID: RandHex(16), OwnerID: u.ID, Desc: s.Desc, Files: s.Files, Public: s.Public, Dir: newDir(), Format: s.Format, ForkOf: s.ID, CreatedAt: db.Now(), UpdatedAt: db.Now()}
 	if _, err := git.Clone(ctx, a.GitPath(s.Dir), a.GitPath(n.Dir), true); err != nil {
 		return nil, err
 	}
@@ -276,6 +292,7 @@ type SnippetFilter struct {
 	Starred   int64
 	Since     int64
 	Text      string
+	Public    bool // only what everybody finds
 	Page, Per int
 }
 
@@ -296,8 +313,17 @@ func (a *Service) Snippets(ctx context.Context, f SnippetFilter) ([]*Snippet, in
 	if f.Since != 0 {
 		add("t.updated_at>=?", f.Since)
 	}
+	if f.Public {
+		add("t.public=1")
+	}
 	if f.Text != "" {
-		add("LOWER(t.description) LIKE ?", "%"+lower(likeEscape(f.Text))+"%")
+		// Snippets from before names were kept.
+		old, _ := db.Many[Snippet](ctx, a.DB, q+" AND t.files='' ORDER BY t.id DESC LIMIT 2000", args...)
+		for _, s := range old {
+			a.DB.Exec(ctx, "UPDATE snippets SET files=? WHERE id=?", a.snippetNames(ctx, s), s.ID)
+		}
+		x := "%" + lower(likeEscape(f.Text)) + "%"
+		add("(LOWER(t.description) LIKE ? OR t.files LIKE ?)", x, x)
 	}
 	n, err := a.DB.Int(ctx, "SELECT COUNT(*) FROM snippets t "+q, args...)
 	if err != nil {

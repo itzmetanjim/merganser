@@ -1,5 +1,5 @@
 {{define "feed-row"}}{{$k := .Kind}}{{$r := .R.Full}}<article>{{avatar .By 34}}<div class="what"><p>{{template "user" .By}} {{if eq $k "PushEvent"}}pushed {{plural .N "commit" "commits"}} to {{if .Gone}}<span class="refname">{{.Ref}}</span>{{else}}<a class="refname" href="/{{$r}}/tree/{{pathesc .Ref}}">{{.Ref}}</a>{{end}} in
-{{- else if eq $k "CreateEvent"}}{{if eq .Text "repository"}}made{{else}}made the {{.Text}} <span class="refname">{{.Ref}}</span> in{{end}}
+{{- else if eq $k "CreateEvent"}}{{if eq .Text "repository"}}created{{else}}created the {{.Text}} <span class="refname">{{.Ref}}</span> in{{end}}
 {{- else if eq $k "DeleteEvent"}}deleted the {{.Text}} <span class="refname">{{.Ref}}</span> in
 {{- else if eq $k "WatchEvent"}}starred
 {{- else if eq $k "ForkEvent"}}forked
