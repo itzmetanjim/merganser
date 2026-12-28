@@ -326,6 +326,9 @@ func (a *Service) MoveRef(ctx context.Context, r *Repo, ref, old, id, via string
 		err = g.UpdateRef(ctx, ref, id, old, via)
 	}
 	if err != nil {
+		if e := refClash(err); e != err {
+			return e
+		}
 		if strings.Contains(err.Error(), "cannot lock ref") {
 			return Bad(409, "%s changed in the meantime. Try again.", git.ShortRef(ref))
 		}

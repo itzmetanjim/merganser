@@ -161,7 +161,7 @@ func (w *Web) repoSettings(p *Page) error {
 }
 
 func branchNames(p *Page) []string {
-	l, _ := p.S.Git(p.Repo).Refs(p.Ctx, "", 0, "refs/heads/")
+	l, _ := p.branches("", 0)
 	var out []string
 	for _, x := range l {
 		out = append(out, strings.TrimPrefix(x.Name, "refs/heads/"))
@@ -231,7 +231,7 @@ func (w *Web) repoSettingsSave(p *Page) error {
 		}
 		return p.Go(p.Path("/settings"), "Done. Everybody has to clone it again; old commit addresses still lead to the right place.")
 	case "transfer":
-		to, err := s.UserByLogin(p.Ctx, p.F("owner"))
+		to, err := s.UserByLogin(p.Ctx, p.Login("owner"))
 		if err != nil {
 			return core.Bad(404, "Nobody here is called %s.", p.F("owner"))
 		}
@@ -270,7 +270,7 @@ func (w *Web) repoSettingsSave(p *Page) error {
 			}
 			return p.Back()
 		}
-		u, err := s.UserByLogin(p.Ctx, p.F("login"))
+		u, err := s.UserByLogin(p.Ctx, p.Login("login"))
 		if err != nil {
 			if u = s.UserByEmail(p.Ctx, p.F("login")); u == nil {
 				return core.Bad(404, "Nobody here is called %s.", p.F("login"))

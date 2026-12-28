@@ -250,6 +250,169 @@ func TestStackAndQueue(t *testing.T) {
 	})
 }
 
+// The queue does what its rule says: how it merges, how many it tests and
+// merges at a time, and who has to leave it.
+func TestQueue(t *testing.T) {
+	a := newService(t)
+	alice, ctx := user(t, a, "alice")
+	bob, bctx := user(t, a, "bob")
+	r := must1(a.CreateRepo(ctx, alice, NewRepo{Name: "demo", Init: true}))(t)
+	in := must1(a.SetCollaborator(ctx, r, bob, Write))(t)
+	ok(t, a.AnswerRepoInvite(bctx, in.ID, true))
+	rule := func(params map[string]any) {
+		t.Helper()
+		must1(a.DB.Exec(ctx, "DELETE FROM rulesets"))(t)
+		ok(t, a.SaveRuleset(ctx, &Ruleset{RepoID: r.ID, Name: "queue", Target: "branch", Enforcement: "active", Conditions: db.J[Cond]{V: Cond{RefName: &CondNames{Include: []string{"~DEFAULT_BRANCH"}}}},
+			Rules: db.J[[]Rule]{V: []Rule{{Type: "merge_queue", Params: params}, {Type: "required_status_checks", Params: map[string]any{"required_status_checks": []any{map[string]any{"context": "ci"}}}}}}}))
+	}
+	say := func(id, state string) {
+		t.Helper()
+		ok(t, a.AddStatus(ctx, r, &Status{CommitID: id, State: state, Context: "ci"}))
+		a.Drain(ctx)
+	}
+	made := 0
+	queue := func(n int) (l []*Pull) {
+		t.Helper()
+		for range n {
+			made++
+			name := fmt.Sprintf("f%d", made)
+			put(t, a, bctx, r, name, "main", "Add "+name, name, name+"\n")
+			put(t, a, bctx, r, name, name, "More "+name, name+"b", name+"\n")
+			p := must1(a.CreatePull(bctx, r, NewPull{NewIssue: NewIssue{Title: name}, Head: name, Base: "main"}))(t)
+			say(p.HeadID, "success")
+			must1(a.Merge(ctx, r, p, MergeOptions{Method: "merge"}))(t)
+			l = append(l, p)
+		}
+		a.Drain(ctx)
+		return l
+	}
+	entries := func(n int) []*QueueEntry {
+		t.Helper()
+		l := must1(a.Queue(ctx, r.ID, "main"))(t)
+		if len(l) != n {
+			t.Fatalf("%d in the queue, want %d", len(l), n)
+		}
+		return l
+	}
+	merged := func(p *Pull, want bool) *Pull {
+		t.Helper()
+		x := must1(a.Pull(ctx, r, p.Issue.Number))(t)
+		if x.Merged() != want {
+			t.Fatalf("%s merged: %v, want %v", x.Issue.Title, x.Merged(), want)
+		}
+		return x
+	}
+	g := a.Git(r)
+	main := func() string { return must1(g.Branch("main"))(t) }
+	parents := func(id string) []string { return must1(g.Commit(id))(t).Parents }
+	left := func(p *Pull, reason string) {
+		t.Helper()
+		es, err := db.Many[IssueEvent](ctx, a.DB, "WHERE t.issue_id=? AND t.event='removed_from_merge_queue' ORDER BY t.id DESC", p.IssueID)
+		ok(t, err)
+		if x := merged(p, false); x.QueuedAt != 0 || len(es) == 0 || es[0].Str("reason") != reason {
+			t.Fatalf("queued at %d, %d events, want %s", x.QueuedAt, len(es), reason)
+		}
+	}
+
+	// Two are tested at once, each on top of the one before; the third waits.
+	rule(map[string]any{"merge_method": "SQUASH", "max_entries_to_build": 2, "max_entries_to_merge": 5})
+	tip := main()
+	ps := queue(3)
+	es := entries(3)
+	if es[0].Method != "squash" || es[1].State != "AWAITING_CHECKS" || es[2].State != "QUEUED" {
+		t.Fatalf("%+v %+v %+v", es[0], es[1], es[2])
+	}
+	if x, y := parents(es[0].GroupID), parents(es[1].GroupID); len(x) != 1 || x[0] != tip || len(y) != 1 || y[0] != es[0].GroupID {
+		t.Fatalf("built on %v and %v", x, y)
+	}
+	// The second passes first and has to wait. Then both go in.
+	say(es[1].GroupID, "success")
+	merged(ps[1], false)
+	say(es[0].GroupID, "success")
+	if merged(ps[0], true); main() != es[1].GroupID || merged(ps[1], true).MergeMethod != "squash" {
+		t.Fatal("the first two didn't go in together")
+	}
+
+	// One that fails goes, and what was built on it is built again.
+	ps = append(ps, queue(1)...)
+	es = entries(2)
+	was := es[1].GroupID
+	must1(a.DB.Exec(ctx, "DELETE FROM notifications"))(t)
+	say(es[0].GroupID, "failure")
+	left(ps[2], "CI_FAILURE")
+	for _, u := range []context.Context{ctx, bctx} { // who queued it, and whose it is
+		if l, n, err := a.Notifications(u, NoteFilter{}); err != nil || n != 1 || l[0].Title != ps[2].Issue.Title {
+			t.Fatalf("%d told, %v", n, err)
+		}
+	}
+	if es = entries(1); es[0].GroupID == was || parents(es[0].GroupID)[0] != main() {
+		t.Fatal("the next one still has the failed one in it")
+	}
+	say(es[0].GroupID, "success")
+	merged(ps[3], true)
+
+	// New commits, closing, a draft and another base take one out.
+	put(t, a, bctx, r, "other", "main", "Other", "other", "other\n")
+	ps = queue(4)
+	put(t, a, bctx, r, "f5", "f5", "Even more", "f5c", "f5\n")
+	ok(t, a.SetState(bctx, r, merged(ps[1], false).Issue, "closed", ""))
+	ok(t, a.SetDraft(bctx, r, merged(ps[2], false), true))
+	ok(t, a.SetBase(bctx, r, merged(ps[3], false), "other"))
+	a.Drain(ctx)
+	entries(0)
+	for n, why := range []string{"NEW_COMMITS", "CLOSED", "DRAFT", "BASE_CHANGED"} {
+		left(ps[n], why)
+	}
+	if l := must1(g.Refs(ctx, "", 0, "refs/heads/merge-queue/"))(t); len(l) != 0 {
+		t.Fatalf("left behind: %v", l)
+	}
+
+	// Only one merges at a time, and a group waits until it is large enough.
+	rule(map[string]any{"merge_method": "MERGE", "max_entries_to_build": 5, "max_entries_to_merge": 2, "min_entries_to_merge": 2, "min_entries_to_merge_wait_minutes": 30, "grouping_strategy": "HEADGREEN"})
+	ps = queue(1)
+	say(entries(1)[0].GroupID, "success")
+	merged(ps[0], false)
+	ps = append(ps, queue(2)...)
+	es = entries(3)
+	// The first of the two fails, but only the last one has to pass.
+	say(es[0].GroupID, "failure")
+	entries(3)
+	say(es[1].GroupID, "success")
+	merged(ps[0], true)
+	merged(ps[1], true)
+	merged(ps[2], false)
+	if main() != es[1].GroupID {
+		t.Fatal("more than two went in")
+	}
+	es = entries(1)
+	say(es[0].GroupID, "success")
+	merged(ps[2], false)
+	must1(a.DB.Exec(ctx, "UPDATE merge_queue SET created_at=created_at-1801"))(t)
+	a.Later(ctx, "merge-queue", fmt.Sprint(r.ID), r.ID, 0)
+	a.Drain(ctx)
+	merged(ps[2], true)
+
+	// What doesn't fit with one before it stays until that one is through.
+	rule(map[string]any{"merge_method": "MERGE"})
+	put(t, a, bctx, r, "c1", "main", "Mine", "same", "1\n")
+	put(t, a, bctx, r, "c2", "main", "Yours", "same", "2\n")
+	var cs []*Pull
+	for _, n := range []string{"c1", "c2"} {
+		p := must1(a.CreatePull(bctx, r, NewPull{NewIssue: NewIssue{Title: n}, Head: n, Base: "main"}))(t)
+		say(p.HeadID, "success")
+		must1(a.Merge(ctx, r, p, MergeOptions{}))(t)
+		cs = append(cs, p)
+	}
+	a.Drain(ctx)
+	if es = entries(2); es[1].State != "QUEUED" {
+		t.Fatalf("%+v", es[1])
+	}
+	say(es[0].GroupID, "failure")
+	left(cs[0], "CI_FAILURE")
+	say(entries(1)[0].GroupID, "success")
+	merged(cs[1], true)
+}
+
 func TestMisc(t *testing.T) {
 	a := newService(t)
 	alice, ctx := user(t, a, "alice")

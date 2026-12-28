@@ -115,6 +115,21 @@ func (s *Ruleset) covers(r *Repo, ref string) bool {
 	})
 }
 
+// rename changes a name that is written out, and says whether it was there.
+func (c *CondNames) rename(from, to string) bool {
+	found := false
+	if c != nil {
+		for _, l := range [][]string{c.Include, c.Exclude} {
+			for i := range l {
+				if l[i] == from {
+					l[i], found = to, true
+				}
+			}
+		}
+	}
+	return found
+}
+
 func (c *CondNames) match(f func(string) bool) bool {
 	return slices.ContainsFunc(c.Include, f) && !slices.ContainsFunc(c.Exclude, f)
 }

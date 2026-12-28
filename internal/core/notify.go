@@ -65,6 +65,7 @@ type note struct {
 	direct  map[int64]bool // told even if they left the thread
 	fine    bool           // a run that didn't fail
 	head    string         // of the mail, if it isn't the title
+	auto    bool           // nobody did this by hand, so the sender is told as well
 }
 
 var reasonRank = map[string]int{"review_requested": 9, "approval_requested": 9, "assign": 8, "mention": 7, "team_mention": 6, "security_alert": 6, "ci_activity": 6, "author": 5, "comment": 4, "manual": 3, "state_change": 2, "subscribed": 1}
@@ -205,6 +206,15 @@ func (a *Service) notify(ctx context.Context, e *Event) {
 			}
 		case "reopened":
 			n.did, n.mark, n.tone = "reopened this", "Open", "good"
+		case "dequeued":
+			why, auto := QueueWhy(fmt.Sprint(e.Extra["reason"]))
+			if !auto {
+				return
+			}
+			n.mark, n.tone, n.auto, sub = "Out of the merge queue", "bad", true, ""
+			n.text = "This wasn't merged, because " + why + ". Put it into the queue again when that is settled."
+			n.add(i.AuthorID, "author", true)
+			n.add(e.Sender.ID, "state_change", true)
 		default:
 			return
 		}
@@ -340,7 +350,7 @@ func (a *Service) notify(ctx context.Context, e *Event) {
 	}
 	for id, why := range n.who {
 		u := a.UserByID(ctx, id)
-		self := e.Sender != nil && id == e.Sender.ID
+		self := e.Sender != nil && id == e.Sender.ID && !n.auto
 		inbox, mail := !self, !u.Prefs.V.NoMail && (!self || u.Prefs.V.MailOwn)
 		if p := u.Prefs.V; n.kind == "CheckSuite" && e.Name != "gate" {
 			told := !n.fine || p.RunsAll

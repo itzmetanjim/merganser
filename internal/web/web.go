@@ -389,6 +389,9 @@ func (p *Page) Raw(name string) string {
 // F is a field of the form.
 func (p *Page) F(name string) string { return strings.TrimSpace(p.Raw(name)) }
 
+// Login is a field that holds the name of an account.
+func (p *Page) Login(name string) string { return strings.TrimPrefix(p.F(name), "@") }
+
 // Text is a field of the form as it was typed.
 func (p *Page) Text(name string) string { return strings.ReplaceAll(p.Raw(name), "\r\n", "\n") }
 
@@ -615,6 +618,16 @@ func (p *Page) HTML(page, name string, data M) (template.HTML, error) {
 func (p *Page) fail(err error) {
 	code := core.StatusOf(err)
 	msg := err.Error()
+	if e := (*renamed)(nil); errors.As(err, &e) {
+		at := p.R.URL.Path
+		if i := strings.LastIndex(at, e.rest); i > 0 && p.R.Method == "GET" && !p.wantsJSON() {
+			u := *p.R.URL
+			u.Path, u.RawPath = at[:i]+e.now+at[i+len(e.was):], ""
+			http.Redirect(p.W, p.R, u.RequestURI(), http.StatusFound)
+			return
+		}
+		code = 404
+	}
 	var tooBig *http.MaxBytesError
 	if errors.As(err, &tooBig) {
 		code, msg = 413, "That is bigger than this instance accepts."

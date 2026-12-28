@@ -282,15 +282,7 @@ func (a *API) repo(method, pattern string, need core.Level, perm string, h func(
 		}
 		if !strings.EqualFold(r.Owner.Login, c.P["owner"]) || !strings.EqualFold(r.Name, c.P["repo"]) {
 			to := strings.Replace(c.self(), "/repos/"+c.P["owner"]+"/"+c.P["repo"], "/repos/"+r.Full(), 1)
-			if c.R.URL.RawQuery != "" {
-				to += "?" + c.R.URL.RawQuery
-			}
-			code := 307
-			if c.R.Method == "GET" || c.R.Method == "HEAD" {
-				code = 301
-			}
-			c.W.Header().Set("Location", to)
-			return c.JSON(code, M{"message": "Moved Permanently", "url": to, "documentation_url": c.docs()})
+			return c.moved(to)
 		}
 		if r.Archived && need >= core.Triage && method != "GET" && pattern != "" {
 			return core.Forbid("Repository was archived so is read-only.")
@@ -474,6 +466,19 @@ func (a *API) count(key string, window int64, add bool) (int, int64) {
 		b.used++
 	}
 	return b.used, b.reset
+}
+
+// moved sends a program to where something is now.
+func (c *Ctx) moved(to string) error {
+	if c.R.URL.RawQuery != "" {
+		to += "?" + c.R.URL.RawQuery
+	}
+	code := 307
+	if c.R.Method == "GET" || c.R.Method == "HEAD" {
+		code = 301
+	}
+	c.W.Header().Set("Location", to)
+	return c.JSON(code, M{"message": "Moved Permanently", "url": to, "documentation_url": c.docs()})
 }
 
 // Held lists the credentials that a request was refused for.

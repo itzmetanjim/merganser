@@ -520,6 +520,9 @@ func (w *Web) issueView(p *Page) error {
 		if _, e := w.S.Discussion(p.Ctx, p.Repo, p.N("n")); e == nil {
 			return p.Go(p.Path("/discussions/%d", p.N("n")))
 		}
+		if i, r, e := w.S.MovedIssue(p.Ctx, p.Repo, p.N("n")); e == nil {
+			return p.Go(issuePath(r, i))
+		}
 		return core.ErrNotFound
 	}
 	if i.IsPull {
@@ -571,7 +574,7 @@ func (p *Page) issueData(i *core.Issue, pull *core.Pull) (M, error) {
 				d["Parent"] = l[0]
 			}
 		}
-		for k, side := range map[string]string{"BlockedBy": "to", "Blocking": "from"} {
+		for k, side := range map[string]string{"BlockedBy": "from", "Blocking": "to"} {
 			l, err := s.Linked(p.Ctx, "blocks", side, i.ID)
 			if err != nil {
 				return nil, err
@@ -587,7 +590,12 @@ func (p *Page) issueData(i *core.Issue, pull *core.Pull) (M, error) {
 		var branches []string
 		for _, e := range evs {
 			if b := e.Str("branch"); b != "" {
-				branches = append(branches, b)
+				if _, err := s.Git(p.Repo).Branch(b); err != nil {
+					b = s.BranchNow(p.Ctx, p.Repo, b)
+				}
+				if b != "" && !slices.Contains(branches, b) {
+					branches = append(branches, b)
+				}
 				continue
 			}
 			if on, _ := e.Data.V["closes"].(bool); on && !seen[e.Num("source")] {
@@ -600,7 +608,7 @@ func (p *Page) issueData(i *core.Issue, pull *core.Pull) (M, error) {
 		if d["Fixers"], err = p.issueRows(ps); err != nil {
 			return nil, err
 		}
-		d["LinkedBranches"] = branches
+		d["LinkedBranches"], d["BranchName"] = branches, branchFor(i)
 	}
 	items, projects := s.IssueProjects(p.Ctx, i.ID)
 	var pl []M
@@ -624,6 +632,17 @@ func (p *Page) issueData(i *core.Issue, pull *core.Pull) (M, error) {
 	d["CanEdit"] = p.User != nil && !p.Repo.Archived && (p.Role >= core.Write || i.AuthorID == p.User.ID)
 	d["Replies"] = p.replies()
 	return d, nil
+}
+
+// branchFor suggests the name of a branch for an issue.
+func branchFor(i *core.Issue) string {
+	s := itoa(i.Number)
+	for _, w := range strings.Split(core.Slug(i.Title), "-") {
+		if w != "" && len([]rune(s+w)) < 60 {
+			s += "-" + w
+		}
+	}
+	return s
 }
 
 func (p *Page) replies() []*core.Reply {

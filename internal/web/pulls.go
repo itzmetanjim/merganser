@@ -220,6 +220,10 @@ func (w *Web) pullData(p *Page, x *core.Pull, tab string) (M, error) {
 			return nil, err
 		}
 		d["Stack"] = l
+	} else if p.Can("write") {
+		if l, s := w.S.Underneath(p.Ctx, p.Repo, x); len(l) > 0 {
+			d["CanStack"], d["Joins"] = l, s != nil
+		}
 	}
 	if p.User != nil {
 		d["Pending"] = w.S.PendingReview(p.Ctx, x.IssueID)
@@ -546,7 +550,7 @@ func (w *Web) pullAct(p *Page) error {
 	case "auto-off":
 		err = s.SetAutoMerge(p.Ctx, r, x, nil)
 	case "dequeue":
-		err = s.Dequeue(p.Ctx, r, x, "")
+		err = s.Dequeue(p.Ctx, r, x, "MANUAL")
 	case "update":
 		err = s.UpdateBranch(p.Ctx, r, x, p.F("method"), p.F("head"))
 	case "ready":
@@ -590,6 +594,12 @@ func (w *Web) pullAct(p *Page) error {
 		}
 		err = db.Save(p.Ctx, s.DB, x, "maintainer_edit")
 	case "stack":
+		if p.F("do") == "stack" {
+			if err := s.StackUp(p.Ctx, r, x); err != nil {
+				return err
+			}
+			break
+		}
 		if x.StackID == 0 {
 			return core.ErrNotFound
 		}
@@ -659,7 +669,7 @@ func (w *Web) saveReview(p *Page, x *core.Pull) error {
 	ev := p.F("event")
 	path := issuePath(p.Repo, x.Issue)
 	v := w.S.PendingReview(p.Ctx, x.IssueID)
-	if ev == "DISCARD" {
+	if p.F("do") == "discard" {
 		if v != nil {
 			if err := w.S.DiscardReview(p.Ctx, v); err != nil {
 				return err
@@ -785,7 +795,7 @@ func (w *Web) compare(p *Page) error {
 			Ahead int
 		}
 		var fresh []row
-		l, _ := g.Refs(p.Ctx, "-committerdate", 30, "refs/heads/")
+		l, _ := p.branches("-committerdate", 30)
 		for _, b := range l {
 			if b.Short() == p.Repo.Branch {
 				continue

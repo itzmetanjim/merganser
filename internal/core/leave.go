@@ -330,7 +330,7 @@ func (a *Service) stopWaiting(ctx context.Context, id int64) error {
 			continue
 		}
 		unlock := a.Lock(fmt.Sprintf("merge:%d", r.ID))
-		err = a.Dequeue(ctx, r, p, "user_deleted")
+		err = a.Dequeue(ctx, r, p, "MANUAL")
 		unlock()
 		if err != nil && StatusOf(err) != 404 {
 			return err

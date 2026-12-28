@@ -56,7 +56,7 @@
 {{- else if eq $k "ready_for_review"}}marked this as ready for review
 {{- else if eq $k "convert_to_draft"}}turned this into a draft
 {{- else if eq $k "added_to_merge_queue"}}put this into the merge queue
-{{- else if eq $k "removed_from_merge_queue"}}took this out of the merge queue{{with $v.Str "reason"}}: {{.}}{{end}}
+{{- else if eq $k "removed_from_merge_queue"}}{{if queueOut ($v.Str "reason")}}put this into the merge queue, which took it out again{{else}}took this out of the merge queue{{end}}{{with queueWhy ($v.Str "reason")}}: {{.}}{{end}}
 {{- else if eq $k "auto_merge_enabled"}}set this to merge by itself once everything is met
 {{- else if eq $k "auto_merge_disabled"}}stopped this from merging by itself
 {{- else if eq $k "transferred"}}moved this here from another repository

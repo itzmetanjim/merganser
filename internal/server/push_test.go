@@ -111,7 +111,7 @@ func TestPushOptions(t *testing.T) {
 	s := f.x.S
 	r := f.repo("lake", "sha1", "README.md", "# Lake\n")
 	alerts := func(state string) []*core.Alert {
-		l, err := db.Many[core.Alert](f.ctx, s.DB, "WHERE t.repo_id=? AND t.kind='secret' AND t.state=?", r.ID, state)
+		l, err := db.Many[core.Alert](f.ctx, s.DB, "WHERE t.repo_id=? AND t.kind='secret' AND t.state=? ORDER BY t.number DESC", r.ID, state)
 		if err != nil {
 			t.Fatal(err)
 		}

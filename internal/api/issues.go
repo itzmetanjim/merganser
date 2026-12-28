@@ -16,6 +16,9 @@ func (a *API) issue(method, pattern string, h func(c *Ctx, r *core.Repo, i *core
 	a.repo(method, "/issues/{issue_number}"+pattern, core.Read, "metadata", func(c *Ctx, r *core.Repo) error {
 		i, err := c.S.IssueByNumber(c.Ctx, r, c.Int("issue_number"))
 		if err != nil {
+			if i, to, e := c.S.MovedIssue(c.Ctx, r, c.Int("issue_number")); e == nil {
+				return c.moved(strings.Replace(c.self(), c.r().API("/repos/%s/issues/%d", r.Full(), c.Int("issue_number")), c.r().API("/repos/%s/issues/%d", to.Full(), i.Number), 1))
+			}
 			return err
 		}
 		perm := "issues"

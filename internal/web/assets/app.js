@@ -151,6 +151,9 @@ on("input", "[data-filter-input]", (e, t) => {
     if (x.contains(t) || x.parentElement.closest("li, tr") && box.contains(x.parentElement.closest("li, tr"))) continue;
     x.hidden = !!q && !x.textContent.toLowerCase().includes(q);
   }
+  $(".no-match", box)?.remove();
+  const pad = t.closest(".pop-pad"), near = pad && box.contains(pad) ? pad : t, l = $$("a, label.check, li, tr", box).filter(x => !x.contains(t));
+  if (q && l.length && l.every(x => x.hidden)) near.after(el("p", { className: "pop-pad muted no-match", textContent: "Nothing matches." }));
   // A name that no branch has is most likely meant for a new one.
   const fresh = $("form input[name=name]", box);
   if (fresh && t.closest(".menu")) fresh.value = [...box.querySelectorAll("a[href]")].some(a => a.firstElementChild?.textContent === t.value.trim()) ? "" : t.value.trim();

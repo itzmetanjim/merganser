@@ -124,8 +124,8 @@ textarea{width:100%;resize:vertical;line-height:1.5}textarea.mono{font-size:.86r
 input[type=checkbox],input[type=radio]{accent-color:var(--accent);width:1rem;height:1rem;margin:0}
 input[type=color]{width:2.6rem;height:2.1rem;border:1px solid var(--line2);border-radius:var(--r2);background:none;padding:2px}
 .form{display:grid;grid-template-columns:minmax(0,1fr);gap:1.1rem;align-content:start}
-.field{display:grid;gap:.3rem}.field>span{font-weight:640}.field>span i{color:var(--bad);font-style:normal}.field{align-content:start}.field small{line-height:1.4}.field input,.field select{width:100%;max-width:30rem}form:has([data-composer]) .field:has([name=title]) input{max-width:none}
-.check{display:flex;gap:.65rem;align-items:flex-start}.check input{margin-top:.24rem;flex:none}.check b{font-weight:600;display:block}.check small{display:block;line-height:1.4}
+.field{display:grid;gap:.3rem}.field>span{font-weight:640}.field>span i{color:var(--bad);font-style:normal}.field{align-content:start}.field small{line-height:1.4}.field input:not([type=checkbox],[type=radio]),.field select{width:100%;max-width:30rem}form:has([data-composer]) .field:has([name=title]) input{max-width:none}
+.none:not(:only-child){display:none}.check{display:flex;gap:.65rem;align-items:flex-start}.check input{margin-top:.24rem;flex:none}.check b{font-weight:600;display:block}.check small{display:block;line-height:1.4}
 .pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:1rem}
 .err{color:var(--bad)}
 
@@ -259,7 +259,7 @@ input[type=color]{width:2.6rem;height:2.1rem;border:1px solid var(--line2);borde
 /* boards */
 .board{display:flex;gap:.9rem;align-items:flex-start;overflow-x:auto;padding-bottom:1rem}.lane{flex:0 0 19.5rem;background:var(--sunk);border-radius:var(--r);padding:.6rem;display:grid;gap:.55rem}.lane>header{display:flex;gap:.5rem;align-items:center;padding:.15rem .4rem;font-weight:660}.lane>header i{width:.7rem;height:.7rem;border-radius:50%}.lane .cards{display:grid;gap:.5rem;min-height:2.5rem;align-content:start}.lane.over{outline:2px dashed var(--accent)}
 .kcard{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:.65rem .8rem;display:grid;gap:.35rem;font-size:.93rem;cursor:grab}.kcard a{color:var(--ink);font-weight:600}.kcard .meta{gap:.3rem .6rem}
-.sheet{width:100%;border-collapse:collapse;font-size:.92rem}.sheet th{text-align:left;font-weight:620;color:var(--ink2);background:var(--sunk);white-space:nowrap}.sheet th,.sheet td{padding:.45rem .8rem;border:1px solid var(--line)}.sheet td input,.sheet td select{border-color:transparent;background:none;width:100%;padding:.15rem .3rem}.sheet td input:hover,.sheet td select:hover{border-color:var(--line2)}
+.sheet{width:100%;border-collapse:collapse;font-size:.92rem}.sheet th{text-align:left;font-weight:620;color:var(--ink2);background:var(--sunk);white-space:nowrap}.sheet th,.sheet td{padding:.45rem .8rem;border:1px solid var(--line)}.sheet td input,.sheet td select{border-color:transparent;background:none;width:100%;padding:.15rem .3rem}.sheet td select{min-width:8.5rem}.sheet td input{min-width:6rem}.sheet td input:hover,.sheet td select:hover{border-color:var(--line2)}
 .table{width:100%;border-collapse:collapse;font-size:.94rem}.table th{text-align:left;font-weight:640;color:var(--ink2);font-size:.88rem}.table th,.table td{padding:.55rem 1rem;border-top:1px solid var(--line);vertical-align:middle}.table thead th{border-top:0}.table .num{text-align:right;font-variant-numeric:tabular-nums}
 .scroll-x{overflow-x:auto}
 

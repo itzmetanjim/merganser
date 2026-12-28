@@ -162,10 +162,22 @@ func (p *Page) rev(rest string) (*Rev, error) {
 	}
 	id, err := p.S.Resolve(p.Ctx, p.Repo, n)
 	if err != nil {
+		for i := 1; i <= len(segs); i++ {
+			was := strings.Join(segs[:i], "/")
+			if now := p.S.BranchNow(p.Ctx, p.Repo, was); now != "" {
+				return nil, &renamed{was, now, rest}
+			}
+		}
 		return nil, core.ErrNotFound
 	}
 	return &Rev{n, "commit", id, strings.Join(segs[1:], "/")}, nil
 }
+
+// renamed says that an address has a branch that is called something else now.
+// rest is the part of the address that begins with it.
+type renamed struct{ was, now, rest string }
+
+func (e *renamed) Error() string { return e.was + " is called " + e.now + " now." }
 
 // Crumb is a step of a path.
 type Crumb struct{ Name, Path string }
@@ -375,6 +387,13 @@ func (w *Web) dir(p *Page, rest string) error {
 	return p.Render("repo/tree", d)
 }
 
+// branches lists the branches that people made. Those that the merge queue
+// tests with come and go by themselves.
+func (p *Page) branches(sort string, limit int) ([]*git.Ref, error) {
+	l, err := p.S.Git(p.Repo).Refs(p.Ctx, sort, limit, "refs/heads/")
+	return slices.DeleteFunc(l, func(b *git.Ref) bool { return core.QueueRef(b.Name) }), err
+}
+
 // fresh finds branches that were pushed lately and have no pull request.
 func (w *Web) fresh(p *Page, rv *Rev) []*core.Activity {
 	l, _ := db.Many[core.Activity](p.Ctx, w.S.DB, "WHERE t.repo_id=? AND t.actor_id=? AND t.created_at>? AND t.ref<>? ORDER BY t.id DESC LIMIT 20", p.Repo.ID, p.User.ID, db.Now()-3600, "refs/heads/"+p.Repo.Branch)
@@ -456,7 +475,7 @@ func (w *Web) about(p *Page, d M) error {
 // refs lists what the switcher offers.
 func (p *Page) refs(rv *Rev) M {
 	g := p.S.Git(p.Repo)
-	b, _ := g.Refs(p.Ctx, "-committerdate", 100, "refs/heads/")
+	b, _ := p.branches("-committerdate", 100)
 	t, _ := g.Refs(p.Ctx, "-creatordate", 100, "refs/tags/")
 	return M{"Branches": b, "Tags": t}
 }
@@ -749,15 +768,12 @@ func (w *Web) commits(p *Page) error {
 		return err
 	}
 	const per = 35
-	o := git.LogOptions{Rev: rv.Commit, Path: rv.Path, Skip: (p.Num() - 1) * per, Limit: per + 1, Follow: rv.Path != "", Author: p.Q("author")}
+	o := git.LogOptions{Rev: rv.Commit, Path: rv.Path, Skip: (p.Num() - 1) * per, Limit: per + 1, Follow: rv.Path != "", Authors: w.S.AuthorPatterns(p.Ctx, p.Q("author"))}
 	if t := core.ParseTime(p.Q("since")); t > 0 {
 		o.Since = time.Unix(t, 0)
 	}
 	if t := core.ParseTime(p.Q("until")); t > 0 {
 		o.Until = time.Unix(t, 0)
-	}
-	if u, err := w.S.UserByLogin(p.Ctx, o.Author); o.Author != "" && err == nil {
-		o.Author = u.Email
 	}
 	l, err := w.S.Git(p.Repo).Log(p.Ctx, o)
 	if err != nil {
@@ -905,7 +921,7 @@ func (p *Page) oldID(id string) string {
 
 func (w *Web) branches(p *Page) error {
 	g := w.S.Git(p.Repo)
-	l, err := g.Refs(p.Ctx, "-committerdate", 0, "refs/heads/")
+	l, err := p.branches("-committerdate", 0)
 	if err != nil {
 		return err
 	}
@@ -956,7 +972,7 @@ func (w *Web) branches(p *Page) error {
 		cs, _ := w.S.Checks(p.Ctx, p.Repo.ID, x.Commit)
 		x.Rollup = strings.ToLower(core.Rollup(cs))
 	}
-	return p.Render("repo/branches", M{"Tab": "code", "Default": def, "Rows": out, "Pager": pg, "Title": "Branches", "View": tab})
+	return p.Render("repo/branches", M{"Q": p.Q("q"), "Tab": "code", "Default": def, "Rows": out, "Pager": pg, "Title": "Branches", "View": tab})
 }
 
 func (w *Web) tags(p *Page) error {
@@ -1096,7 +1112,7 @@ func (w *Web) forkForm(p *Page) error {
 }
 
 func (w *Web) fork(p *Page) error {
-	to, err := w.S.UserByLogin(p.Ctx, p.F("owner"))
+	to, err := w.S.UserByLogin(p.Ctx, p.Login("owner"))
 	if err != nil {
 		return core.Invalid("Repository", "owner", "missing", "Pick an account for the fork.")
 	}
@@ -1136,9 +1152,11 @@ func (w *Web) activity(p *Page) error {
 		q, args = q+" AND t.kind=?", append(args, k)
 	}
 	if a := p.Q("actor"); a != "" {
-		if u, err := w.S.UserByLogin(p.Ctx, a); err == nil {
-			q, args = q+" AND t.actor_id=?", append(args, u.ID)
+		u, _ := w.S.UserByLogin(p.Ctx, strings.TrimPrefix(a, "@"))
+		if u == nil {
+			u = &core.User{ID: -1}
 		}
+		q, args = q+" AND t.actor_id=?", append(args, u.ID)
 	}
 	n, err := w.S.DB.Int(p.Ctx, "SELECT COUNT(*) FROM activity t "+q, args...)
 	if err != nil {

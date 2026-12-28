@@ -463,7 +463,7 @@ func (w *Web) userSettingsSave(p *Page) error {
 			return p.Back("The key was added.")
 		}
 	case "blocked":
-		x, err := s.UserByLogin(p.Ctx, p.F("login"))
+		x, err := s.UserByLogin(p.Ctx, p.Login("login"))
 		if err != nil {
 			return core.Bad(404, "Nobody here is called %s.", p.F("login"))
 		}
@@ -729,7 +729,7 @@ func (w *Web) tokenCreate(p *Page) error {
 	}
 	if p.V("kind") == "fine" {
 		t.Kind = core.TokenFine
-		o, err := w.S.UserByLogin(p.Ctx, p.F("owner"))
+		o, err := w.S.UserByLogin(p.Ctx, p.Login("owner"))
 		if err != nil || !slices.ContainsFunc(p.homes(), func(x *core.User) bool { return x.ID == o.ID }) {
 			return core.ErrNotFound
 		}
@@ -996,7 +996,7 @@ func (w *Web) appInstall(p *Page) error {
 	if err != nil {
 		return err
 	}
-	o, err := w.S.UserByLogin(p.Ctx, p.F("owner"))
+	o, err := w.S.UserByLogin(p.Ctx, p.Login("owner"))
 	if err != nil {
 		return err
 	}

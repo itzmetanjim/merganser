@@ -29,6 +29,16 @@ func (a *Service) IssueByNumber(ctx context.Context, r *Repo, n int64) (*Issue, 
 	return i, notFound(err)
 }
 
+// MovedIssue finds an issue by the number that it had before it went to another
+// repository.
+func (a *Service) MovedIssue(ctx context.Context, r *Repo, n int64) (*Issue, *Repo, error) {
+	id, err := a.DB.Int(ctx, "SELECT COALESCE(MAX(target_id),0) FROM redirects WHERE kind='issue' AND name=?", fmt.Sprintf("%d#%d", r.ID, n))
+	if err != nil {
+		return nil, nil, err
+	}
+	return a.IssueByID(ctx, id)
+}
+
 // IssueByID loads an issue with its repository, checking that the viewer may
 // see it.
 func (a *Service) IssueByID(ctx context.Context, id int64) (*Issue, *Repo, error) {
@@ -369,11 +379,10 @@ func (a *Service) setState(ctx context.Context, r *Repo, i *Issue, state, reason
 		a.recount(ctx, r, map[bool]string{true: "open_pulls", false: "open_issues"}[i.IsPull])
 		a.countMilestone(ctx, i.MilestoneID)
 		if i.IsPull {
-			a.DB.Exec(ctx, "DELETE FROM merge_queue WHERE issue_id=?", i.ID)
-			if state == "open" {
-				if p, err := a.PullOf(ctx, i); err == nil {
-					a.syncPull(ctx, r, p, nil, who)
-				}
+			if p, err := a.PullOf(ctx, i); err == nil && state == "open" {
+				a.syncPull(ctx, r, p, nil, who)
+			} else if err == nil {
+				a.Dequeue(ctx, r, p, "CLOSED")
 			}
 		}
 		a.emitIssue(ctx, r, i, act, who, nil)

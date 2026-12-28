@@ -1,10 +1,12 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -275,11 +277,12 @@ func (a *Service) Settle(ctx context.Context, r *Repo, p *Pull) {
 
 // refreshPulls updates the pull requests that come from or go into a branch.
 func (a *Service) refreshPulls(ctx context.Context, r *Repo, branch string, push *Push, who *User) {
-	which := " AND p.merged_at=0"
+	// A merged one only cares whether its branch is there, as it was.
+	which, args := " AND (p.merged_at=0 OR p.head_deleted=1 AND p.head_id=?)", []any{r.ID, branch, push.New}
 	if push.Deleted() {
-		which = " AND p.head_deleted=0"
+		which, args = " AND p.head_deleted=0", args[:2]
 	}
-	from, err := db.Many[Issue](ctx, a.DB, "JOIN pulls p ON p.issue_id=t.id WHERE p.head_repo_id=? AND p.head_ref=?"+which, r.ID, branch)
+	from, err := db.Many[Issue](ctx, a.DB, "JOIN pulls p ON p.issue_id=t.id WHERE p.head_repo_id=? AND p.head_ref=?"+which, args...)
 	if err != nil {
 		a.Log.Error("pull requests", "error", err)
 		return
@@ -408,7 +411,7 @@ func (a *Service) setHead(ctx context.Context, r *Repo, p *Pull, id string, who 
 			a.addEvent(ctx, p.Issue, who, "auto_merge_disabled", "", nil)
 			db.Save(ctx, a.DB, p, "auto_merge")
 		}
-		a.DB.Exec(ctx, "DELETE FROM merge_queue WHERE issue_id=?", p.IssueID)
+		a.Dequeue(As(ctx, who), r, p, "NEW_COMMITS")
 		a.dismissStale(ctx, r, p, old, oldBase)
 		a.touch(ctx, p.Issue)
 		if !p.Draft {
@@ -541,6 +544,9 @@ func (a *Service) SetDraft(ctx context.Context, r *Repo, p *Pull, on bool) error
 	}
 	p.Draft = on
 	who := a.actor(ctx)
+	if on {
+		a.Dequeue(ctx, r, p, "DRAFT")
+	}
 	act := map[bool]string{true: "converted_to_draft", false: "ready_for_review"}[on]
 	a.addEvent(ctx, p.Issue, who, map[bool]string{true: "convert_to_draft", false: "ready_for_review"}[on], "", nil)
 	a.Emit(ctx, &Event{Name: "pull_request", Action: act, Repo: r, Issue: p.Issue, Pull: p, Sender: who})
@@ -574,6 +580,7 @@ func (a *Service) setBase(ctx context.Context, r *Repo, p *Pull, base string, wh
 		return Bad(422, "The base and head are the same branch.")
 	}
 	old := p.BaseRef
+	a.Dequeue(As(ctx, who), r, p, "BASE_CHANGED")
 	p.BaseRef, p.BaseID = base, id
 	if err := a.measure(ctx, g, p); err != nil {
 		return err
@@ -600,6 +607,7 @@ type Requirements struct {
 	NeedCurrent   bool
 	NeedLinear    bool
 	NeedQueue     bool
+	QueueMethod   string // how the queue merges, where its rule says so
 	Methods       []string
 	Problems      []string
 	State         string // CLEAN, BLOCKED, BEHIND, DIRTY, DRAFT, UNSTABLE, UNKNOWN
@@ -701,7 +709,7 @@ func (a *Service) Requirements(ctx context.Context, r *Repo, p *Pull) (*Requirem
 			q.NeedLinear = true
 			q.Methods = slices.DeleteFunc(q.Methods, func(m string) bool { return m == "merge" })
 		case "merge_queue":
-			q.NeedQueue = a.Cfg.Components.MergeQueue
+			q.NeedQueue, q.QueueMethod = a.Cfg.Components.MergeQueue, strings.ToLower(x.Str("merge_method"))
 		case "required_deployments":
 			for _, e := range x.List("required_deployment_environments") {
 				if !a.DB.Has(ctx, "SELECT 1 FROM deployments d JOIN deployment_statuses s ON s.deployment_id=d.id WHERE d.repo_id=? AND d.commit_id=? AND d.environment=? AND s.state='success'", r.ID, p.HeadID, e) {
@@ -757,7 +765,11 @@ func (a *Service) Requirements(ctx context.Context, r *Repo, p *Pull) (*Requirem
 	}
 	for _, c := range q.Checks {
 		if c.Required && !c.Passed() {
-			add("The check %s is required and is %s.", c.Name, strings.ReplaceAll(c.State, "_", " "))
+			how := map[string]string{"expected": "hasn't reported yet", "queued": "hasn't started yet", "pending": "is still running", "in_progress": "is still running", "failure": "failed", "error": "failed", "timed_out": "took too long", "cancelled": "was stopped"}[c.State]
+			if how == "" {
+				how = "says: " + strings.ReplaceAll(c.State, "_", " ")
+			}
+			add("The check %s is required and %s.", c.Name, how)
 		}
 	}
 	behind := q.NeedCurrent && q.Behind > 0
@@ -947,7 +959,7 @@ func (a *Service) Merge(ctx context.Context, r *Repo, p *Pull, o MergeOptions) (
 		return "", err
 	}
 	if q.NeedQueue && !o.Bypass {
-		return "", a.enqueue(ctx, r, p, o.Method)
+		return "", a.enqueue(ctx, r, p, cmp.Or(q.QueueMethod, o.Method))
 	}
 	if o.Bypass && !q.OK() {
 		a.Audit(ctx, 0, r.ID, "pull_request.merge_bypass", map[string]any{"number": p.Issue.Number, "problems": q.Problems})
@@ -1173,18 +1185,24 @@ func (a *Service) rebaseBranch(ctx context.Context, r *Repo, p *Pull, below, ont
 // DeleteHead removes the branch of a finished pull request.
 func (a *Service) DeleteHead(ctx context.Context, r *Repo, p *Pull) error {
 	h := a.HeadRepo(ctx, p)
-	if h == nil || p.HeadRef == h.Branch || a.Protected(ctx, h, p.HeadRef) {
-		return nil
+	if h == nil {
+		return Bad(404, "The repository that this came from is gone.")
 	}
-	if a.Need(ctx, h, Write, "contents") != nil {
-		return ErrForbidden
+	if p.HeadRef == h.Branch {
+		return Bad(422, "%s is the default branch of %s, so it stays.", p.HeadRef, h.Full())
+	}
+	if err := a.Need(ctx, h, Write, "contents"); err != nil {
+		return err
+	}
+	if a.Protected(ctx, h, p.HeadRef) {
+		return Bad(422, "Rules apply to %s. Delete it on the page of branches if you want to.", p.HeadRef)
 	}
 	if a.DB.Has(ctx, "SELECT 1 FROM pulls p JOIN issues i ON i.id=p.issue_id WHERE p.repo_id=? AND p.base_ref=? AND i.state='open'", h.ID, p.HeadRef) {
-		return nil
+		return Bad(422, "Another open pull request goes into %s, so it stays.", p.HeadRef)
 	}
 	id, err := a.Git(h).Branch(p.HeadRef)
 	if err != nil {
-		return nil
+		return Bad(404, "The branch %s is gone already.", p.HeadRef)
 	}
 	return a.MoveRef(ctx, h, "refs/heads/"+p.HeadRef, id, h.Format.Zero(), "push")
 }
@@ -1435,6 +1453,11 @@ type QueueEntry struct {
 
 func (QueueEntry) Table() string { return "merge_queue" }
 
+var queueRef = regexp.MustCompile(`^refs/heads/merge-queue/.+/pr-\d+-[0-9a-f]{40,64}$`)
+
+// QueueRef reports whether a branch is one that the queue made for its tests.
+func QueueRef(name string) bool { return queueRef.MatchString(name) }
+
 // Queue lists the waiting pull requests of a branch.
 func (a *Service) Queue(ctx context.Context, repoID int64, base string) ([]*QueueEntry, error) {
 	return db.Many[QueueEntry](ctx, a.DB, "WHERE t.repo_id=? AND t.base_ref=? ORDER BY t.id", repoID, base)
@@ -1455,6 +1478,30 @@ func (a *Service) enqueue(ctx context.Context, r *Repo, p *Pull, method string) 
 	return a.Later(ctx, "merge-queue", fmt.Sprint(r.ID), r.ID, 0)
 }
 
+// QueueWhy says in words why a pull request left the queue, and whether the
+// queue itself took it out.
+func QueueWhy(reason string) (text string, auto bool) {
+	switch reason {
+	case "MERGE_CONFLICT", "merge_conflict":
+		return "it conflicts with the branch", true
+	case "CI_FAILURE", "failed_checks":
+		return "a required check failed", true
+	case "CI_TIMEOUT", "checks_timed_out":
+		return "the required checks took too long", true
+	case "BRANCH_PROTECTIONS", "INVALID_MERGE_COMMIT", "invalid":
+		return "the branch didn't take it", true
+	case "NEW_COMMITS":
+		return "it has new commits", false
+	case "CLOSED":
+		return "it was closed", false
+	case "DRAFT":
+		return "it is a draft now", false
+	case "BASE_CHANGED":
+		return "it goes into another branch now", false
+	}
+	return "", false
+}
+
 // Dequeue takes a pull request out of the queue.
 func (a *Service) Dequeue(ctx context.Context, r *Repo, p *Pull, why string) error {
 	e, err := db.One[QueueEntry](ctx, a.DB, "WHERE t.issue_id=?", p.IssueID)
@@ -1466,6 +1513,7 @@ func (a *Service) Dequeue(ctx context.Context, r *Repo, p *Pull, why string) err
 	}
 	p.QueuedAt = 0
 	db.Save(ctx, a.DB, p, "queued_at")
+	a.Later(ctx, "merge-queue", fmt.Sprint(r.ID), r.ID, 0) // the rest moves up
 	a.addEvent(ctx, p.Issue, a.actor(ctx), "removed_from_merge_queue", "", map[string]any{"reason": why})
 	a.Emit(ctx, &Event{Name: "pull_request", Action: "dequeued", Repo: r, Issue: p.Issue, Pull: p, Sender: a.actor(ctx), Extra: map[string]any{"reason": why}})
 	_, err = a.DB.Exec(ctx, "DELETE FROM merge_queue WHERE id=?", e.ID)
@@ -1487,82 +1535,150 @@ func (a *Service) runQueueFor(ctx context.Context, t *Task) error {
 	return nil
 }
 
-// stepQueue works on the first entry of a branch. It reports whether the next
-// one can start.
+// queueRule is what the rules of a branch say about its merge queue.
+type queueRule struct {
+	Method    string // empty leaves it to who merges
+	Build     int64  // how many are tested at the same time
+	Min, Wait int64  // so many merge together, or what is there after so many minutes
+	Max       int64  // no more than so many merge at the same time
+	Timeout   int64  // minutes for the checks
+	OnlyLast  bool   // of those that merge together, only the last has to pass
+	Checks    []string
+}
+
+func (a *Service) queueRule(ctx context.Context, r *Repo, base string) queueRule {
+	q := queueRule{Build: 1, Min: 1, Max: 1, Timeout: 60}
+	rules, _ := a.RulesFor(ctx, r, "refs/heads/"+base)
+	for _, x := range rules {
+		switch x.Type {
+		case "merge_queue":
+			q.Method = strings.ToLower(x.Str("merge_method"))
+			q.Build, q.Max = max(1, cmp.Or(x.Num("max_entries_to_build"), 5)), max(1, cmp.Or(x.Num("max_entries_to_merge"), 5))
+			q.Min, q.Wait = min(q.Max, max(1, x.Num("min_entries_to_merge"))), x.Num("min_entries_to_merge_wait_minutes")
+			q.Timeout, q.OnlyLast = max(1, cmp.Or(x.Num("check_response_timeout_minutes"), 60)), x.Str("grouping_strategy") == "HEADGREEN"
+		case "required_status_checks":
+			q.Checks = append(q.Checks, RequiredChecks(x.Rule)...)
+		}
+	}
+	return q
+}
+
+// stepQueue tests the first entries of a branch, each on top of those before
+// it, and merges what has passed. It reports whether it should be called again.
 func (a *Service) stepQueue(ctx context.Context, r *Repo, base string) bool {
 	defer a.Lock(fmt.Sprintf("merge:%d", r.ID))()
 	l, err := a.Queue(ctx, r.ID, base)
 	if err != nil || len(l) == 0 {
 		return false
 	}
-	e := l[0]
-	i, err := db.ByID[Issue](ctx, a.DB, e.IssueID)
-	if err != nil {
-		a.DB.Exec(ctx, "DELETE FROM merge_queue WHERE id=?", e.ID)
-		return true
-	}
-	p, err := a.PullOf(ctx, i)
-	if err != nil {
-		return false
-	}
-	u := a.UserByID(ctx, e.UserID)
-	uctx := As(ctx, u)
-	g := a.Git(r)
+	g, rule := a.Git(r), a.queueRule(ctx, r, base)
 	tip, err := g.Branch(base)
 	if err != nil {
 		return false
 	}
-	drop := func(why string) bool { a.Dequeue(uctx, r, p, why); return true }
-	if e.State == "QUEUED" || e.Data.V["base"] != tip {
-		id, err := a.build(uctx, r, g, p, tip, tip, MergeOptions{Method: e.Method}, true)
-		if err != nil {
-			return drop("merge_conflict")
-		}
-		if e.Ref != "" {
-			g.DeleteRef(ctx, e.Ref, "")
-		}
-		e.State, e.GroupID, e.Ref = "AWAITING_CHECKS", id, fmt.Sprintf("refs/heads/merge-queue/%s/pr-%d-%s", base, i.Number, tip)
-		e.Data.V = map[string]any{"base": tip, "at": db.Now()}
-		if err := g.UpdateRef(ctx, e.Ref, id, "", "merge queue"); err != nil {
-			return drop("invalid")
-		}
-		db.Save(ctx, a.DB, e)
-		c, _ := g.Commit(id)
-		a.Emit(uctx, &Event{Name: "merge_group", Action: "checks_requested", Repo: r, Sender: u, Push: &Push{RefUpdate: RefUpdate{e.Ref, tip, id}, Head: c}, Extra: map[string]any{"base_ref": "refs/heads/" + base}})
+	type item struct {
+		*QueueEntry
+		p   *Pull
+		u   *User
+		ctx context.Context
 	}
-	rules, _ := a.RulesFor(ctx, r, "refs/heads/"+base)
-	have, _ := a.Checks(ctx, r.ID, e.GroupID)
-	wait := false
-	limit := int64(60)
-	for _, x := range rules {
-		if x.Type == "merge_queue" && x.Num("check_response_timeout_minutes") > 0 {
-			limit = x.Num("check_response_timeout_minutes")
+	var its []*item
+	on := tip
+	for n, e := range l[:min(int64(len(l)), rule.Build)] {
+		i, err := db.ByID[Issue](ctx, a.DB, e.IssueID)
+		if err != nil {
+			a.DB.Exec(ctx, "DELETE FROM merge_queue WHERE id=?", e.ID)
+			return true
 		}
-		if x.Type != "required_status_checks" {
-			continue
+		p, err := a.PullOf(ctx, i)
+		if err != nil {
+			return false
 		}
-		for _, n := range RequiredChecks(x.Rule) {
-			k := slices.IndexFunc(have, func(c *Check) bool { return c.Name == n })
-			if k < 0 || have[k].Pending() {
-				wait = true
-			} else if have[k].Failed() {
-				return drop("failed_checks")
+		u := a.UserByID(ctx, e.UserID)
+		x := &item{e, p, u, As(ctx, u)}
+		if e.State == "QUEUED" || e.Data.V["base"] != on {
+			if e.Ref != "" {
+				g.DeleteRef(ctx, e.Ref, "")
+			}
+			id, err := a.build(x.ctx, r, g, p, on, on, MergeOptions{Method: e.Method}, true)
+			if err != nil {
+				if n == 0 {
+					a.Dequeue(x.ctx, r, p, "MERGE_CONFLICT")
+					return true
+				}
+				// It may still fit when those before it are through or gone.
+				e.State, e.GroupID, e.Ref, e.Data.V = "QUEUED", "", "", nil
+				db.Save(ctx, a.DB, e)
+				break
+			}
+			e.State, e.GroupID, e.Ref = "AWAITING_CHECKS", id, fmt.Sprintf("refs/heads/merge-queue/%s/pr-%d-%s", base, i.Number, on)
+			e.Data.V = map[string]any{"base": on, "at": db.Now()}
+			if err := g.UpdateRef(ctx, e.Ref, id, "", "merge queue"); err != nil {
+				a.Dequeue(x.ctx, r, p, "INVALID_MERGE_COMMIT")
+				return true
+			}
+			db.Save(ctx, a.DB, e)
+			c, _ := g.Commit(id)
+			a.Emit(x.ctx, &Event{Name: "merge_group", Action: "checks_requested", Repo: r, Sender: u, Push: &Push{RefUpdate: RefUpdate{e.Ref, on, id}, Head: c}, Extra: map[string]any{"base_ref": "refs/heads/" + base}})
+		}
+		on = e.GroupID
+		its = append(its, x)
+	}
+
+	// Find how many can go in now.
+	ready, open := 0, false // open says that a check of those looked at is still to come
+	for n, x := range its[:min(int64(len(its)), rule.Max)] {
+		have, _ := a.Checks(ctx, r.ID, x.GroupID)
+		failed, wait := false, false
+		for _, name := range rule.Checks {
+			k := slices.IndexFunc(have, func(c *Check) bool { return c.Name == name })
+			wait = wait || k < 0 || have[k].Pending()
+			failed = failed || k >= 0 && have[k].Failed()
+		}
+		late := !failed && wait && db.Now()-num(x.Data.V["at"]) > rule.Timeout*60
+		if (failed || late) && !rule.OnlyLast {
+			if n == 0 {
+				a.Dequeue(x.ctx, r, x.p, map[bool]string{true: "CI_FAILURE", false: "CI_TIMEOUT"}[failed])
+				return true
+			}
+			break
+		}
+		if !failed && !wait {
+			ready = n + 1
+		} else if !failed && !late {
+			if open = true; !rule.OnlyLast {
+				break
 			}
 		}
 	}
-	if wait {
-		if db.Now()-num(e.Data.V["at"]) > limit*60 {
-			return drop("checks_timed_out")
+	if ready == 0 {
+		if !open && rule.OnlyLast && len(its) > 0 {
+			a.Dequeue(its[0].ctx, r, its[0].p, "CI_FAILURE")
+			return true
 		}
 		a.Later(ctx, "merge-queue", fmt.Sprint(r.ID), r.ID, time.Minute)
 		return false
 	}
-	if err := a.MoveRef(uctx, r, "refs/heads/"+base, tip, e.GroupID, "merge_queue_merge"); err != nil {
-		return drop("invalid")
+	if int64(ready) < rule.Min && db.Now()-l[0].CreatedAt < rule.Wait*60 {
+		a.Later(ctx, "merge-queue", fmt.Sprint(r.ID), r.ID, time.Minute)
+		return false
 	}
-	g.DeleteRef(ctx, e.Ref, "")
-	a.markMerged(uctx, r, p, e.GroupID, e.Method, u)
-	a.afterLanding(uctx, r, []*Pull{p}, base, u)
+	last := its[ready-1]
+	if err := a.MoveRef(last.ctx, r, "refs/heads/"+base, tip, last.GroupID, "merge_queue_merge"); err != nil {
+		a.Log.Warn("the merge queue", "repo", r.Full(), "number", its[0].p.Issue.Number, "error", err)
+		a.Dequeue(its[0].ctx, r, its[0].p, "BRANCH_PROTECTIONS")
+		return true
+	}
+	for _, x := range its[:ready] {
+		g.DeleteRef(ctx, x.Ref, "")
+		if p, err := a.PullOf(ctx, x.p.Issue); err == nil { // the push may have changed it
+			x.p = p
+		}
+		a.markMerged(x.ctx, r, x.p, x.GroupID, x.Method, x.u)
+	}
+	for _, x := range its[:ready] {
+		a.afterLanding(x.ctx, r, []*Pull{x.p}, base, x.u)
+	}
 	return true
 }
 
@@ -1653,6 +1769,53 @@ func (a *Service) AddToStack(ctx context.Context, r *Repo, s *Stack, numbers []i
 		return err
 	}
 	return a.pile(ctx, r, s, ps, top.StackPos)
+}
+
+// Underneath lists the open pull requests that p builds on, bottom first and p
+// last, as far as they can be one stack. The stack that they would join is s.
+func (a *Service) Underneath(ctx context.Context, r *Repo, p *Pull) (l []*Pull, s *Stack) {
+	if p.StackID != 0 || p.HeadRepoID != r.ID || !p.Issue.Open() {
+		return nil, nil
+	}
+	l = []*Pull{p}
+	for len(l) < 50 {
+		b, err := db.One[Pull](ctx, a.DB, "JOIN issues i ON i.id=t.issue_id WHERE t.repo_id=? AND t.head_repo_id=? AND t.head_ref=? AND i.state='open' ORDER BY t.id DESC LIMIT 1", r.ID, r.ID, l[0].BaseRef)
+		if err != nil || slices.ContainsFunc(l, func(o *Pull) bool { return o.ID == b.ID }) {
+			break
+		}
+		if b.StackID != 0 {
+			if a.DB.Has(ctx, "SELECT 1 FROM pulls WHERE stack_id=? AND stack_pos>?", b.StackID, b.StackPos) {
+				return nil, nil // the stack goes on elsewhere from there
+			}
+			s, _ = db.ByID[Stack](ctx, a.DB, b.StackID)
+			return l, s
+		}
+		if b.Issue, err = db.ByID[Issue](ctx, a.DB, b.IssueID); err != nil {
+			break
+		}
+		l = slices.Insert(l, 0, b)
+	}
+	if len(l) < 2 {
+		return nil, nil
+	}
+	return l, nil
+}
+
+// StackUp makes a stack of p and what it builds on.
+func (a *Service) StackUp(ctx context.Context, r *Repo, p *Pull) error {
+	l, s := a.Underneath(ctx, r, p)
+	if len(l) == 0 {
+		return Bad(422, "#%d doesn't go into the branch of another open pull request.", p.Issue.Number)
+	}
+	var n []int64
+	for _, o := range l {
+		n = append(n, o.Issue.Number)
+	}
+	if s != nil {
+		return a.AddToStack(ctx, r, s, n)
+	}
+	_, err := a.CreateStack(ctx, r, n)
+	return err
 }
 
 // Unstack takes a stack apart. The pull requests stay as they are.

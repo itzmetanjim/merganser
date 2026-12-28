@@ -173,13 +173,17 @@ func (a *Service) DeleteBranch(ctx context.Context, r *Repo, name string) error 
 	return a.MoveRef(ctx, r, "refs/heads/"+name, id, a.Git(r).Zero(), "push")
 }
 
-// RenameBranch renames a branch and moves its pull requests along.
+// RenameBranch renames a branch. Its pull requests, its site and the rules that
+// name it come along, and the old name leads to the new one.
 func (a *Service) RenameBranch(ctx context.Context, r *Repo, from, to string) error {
 	need := Write
-	if from == r.Branch {
+	if from == r.Branch || a.Protected(ctx, r, from) {
 		need = Admin
 	}
 	if err := a.Need(ctx, r, need, "contents"); err != nil {
+		if need == Admin && a.Need(ctx, r, Write, "contents") == nil {
+			return Forbid("Only administrators can rename the default branch and branches with rules.")
+		}
 		return err
 	}
 	if !git.ValidBranch(to) {
@@ -190,20 +194,97 @@ func (a *Service) RenameBranch(ctx context.Context, r *Repo, from, to string) er
 	if err != nil {
 		return ErrNotFound
 	}
+	if from == to {
+		return Bad(422, "It has this name already.")
+	}
 	if _, err := g.Branch(to); err == nil {
 		return Bad(422, "%s already exists.", to)
 	}
-	if err := g.UpdateRef(ctx, "refs/heads/"+to, id, g.Zero(), "rename"); err != nil {
+	if err := a.CheckUpdate(ctx, r, g, RefUpdate{"refs/heads/" + to, g.Zero(), id}, ""); err != nil {
 		return err
 	}
-	if from == r.Branch {
-		g.SetHead(ctx, to)
-		r.Branch = to
-		a.SaveRepo(ctx, r, "branch")
+	// Git keeps names like files in folders, so that x and x/y can't be there at
+	// the same time.
+	first := strings.HasPrefix(to, from+"/") || strings.HasPrefix(from, to+"/")
+	if first {
+		if err := g.DeleteRef(ctx, "refs/heads/"+from, id); err != nil {
+			return err
+		}
 	}
-	a.DB.Exec(ctx, "UPDATE pulls SET base_ref=? WHERE repo_id=? AND base_ref=? AND merged_at=0", to, r.ID, from)
-	a.DB.Exec(ctx, "UPDATE pulls SET head_ref=? WHERE head_repo_id=? AND head_ref=? AND merged_at=0", to, r.ID, from)
+	if err := g.UpdateRef(ctx, "refs/heads/"+to, id, g.Zero(), "rename"); err != nil {
+		if first {
+			g.UpdateRef(ctx, "refs/heads/"+from, id, g.Zero(), "rename")
+		}
+		return refClash(err)
+	}
+	if from == r.Branch {
+		if err := g.SetHead(ctx, to); err != nil {
+			return err
+		}
+		r.Branch = to
+		if err := a.SaveRepo(ctx, r, "branch"); err != nil {
+			return err
+		}
+	}
+	if err := a.DB.Tx(ctx, func(ctx context.Context) error {
+		for _, x := range []struct {
+			q    string
+			args []any
+		}{
+			{"UPDATE pulls SET base_ref=? WHERE repo_id=? AND base_ref=? AND merged_at=0", []any{to, r.ID, from}},
+			{"UPDATE pulls SET head_ref=? WHERE head_repo_id=? AND head_ref=? AND merged_at=0", []any{to, r.ID, from}},
+			{"UPDATE merge_queue SET base_ref=? WHERE repo_id=? AND base_ref=?", []any{to, r.ID, from}},
+			{"UPDATE sites SET branch=? WHERE repo_id=? AND branch=?", []any{to, r.ID, from}},
+			{"DELETE FROM kv WHERE k=?", []any{movedKey(r, to)}},
+		} {
+			if _, err := a.DB.Exec(ctx, x.q, x.args...); err != nil {
+				return err
+			}
+		}
+		l, err := db.Many[Ruleset](ctx, a.DB, "WHERE t.repo_id=?", r.ID)
+		if err != nil {
+			return err
+		}
+		for _, x := range l {
+			if x.Conditions.V.RefName.rename("refs/heads/"+from, "refs/heads/"+to) {
+				if err := db.Save(ctx, a.DB, x, "conditions"); err != nil {
+					return err
+				}
+			}
+		}
+		return a.Set(ctx, movedKey(r, from), to, 0)
+	}); err != nil {
+		return err
+	}
+	if first {
+		return nil
+	}
 	return g.DeleteRef(ctx, "refs/heads/"+from, id)
+}
+
+func movedKey(r *Repo, branch string) string { return fmt.Sprintf("branch-was:%d:%s", r.ID, branch) }
+
+// BranchNow gives the name that a renamed branch has now, or nothing.
+func (a *Service) BranchNow(ctx context.Context, r *Repo, name string) string {
+	for range 10 {
+		if name = a.Get(ctx, movedKey(r, name)); name == "" {
+			break
+		}
+		if _, err := a.Git(r).Branch(name); err == nil {
+			return name
+		}
+	}
+	return ""
+}
+
+var reRefClash = regexp.MustCompile(`'refs/(?:heads|tags)/([^']+)' exists; cannot create 'refs/(?:heads|tags)/([^']+)'`)
+
+// refClash puts in words that git can't have two names, one inside the other.
+func refClash(err error) error {
+	if m := reRefClash.FindStringSubmatch(err.Error()); m != nil {
+		return Bad(422, "There is %s already, so %s can't be there too. Git keeps names like files in folders.", m[1], m[2])
+	}
+	return err
 }
 
 // Config reads a file that the repository keeps for the host. The first

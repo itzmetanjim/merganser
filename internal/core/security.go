@@ -257,6 +257,12 @@ func (a *Service) Advisory(ctx context.Context, r *Repo, uid string) (*Advisory,
 
 var severities = []string{"low", "medium", "high", "critical"}
 
+var (
+	reCVSS = regexp.MustCompile(`^CVSS:[34]\.\d(/[A-Z]{1,3}:[A-Za-z]+)+$`)
+	reCVE  = regexp.MustCompile(`^CVE-\d{4}-\d{4,}$`)
+	reCWE  = regexp.MustCompile(`^CWE-\d+$`)
+)
+
 // SaveAdvisory makes or changes an advisory. Outsiders can only report.
 func (a *Service) SaveAdvisory(ctx context.Context, r *Repo, x *Advisory) error {
 	if !a.Cfg.Components.Advisories {
@@ -267,6 +273,20 @@ func (a *Service) SaveAdvisory(ctx context.Context, r *Repo, x *Advisory) error 
 	}
 	if x.Severity != "" && !slices.Contains(severities, x.Severity) {
 		return Invalid("RepositoryAdvisory", "severity", "invalid", "severity must be low, medium, high or critical")
+	}
+	if x.CVSS != "" && !reCVSS.MatchString(x.CVSS) {
+		return Invalid("RepositoryAdvisory", "cvss_vector_string", "invalid", "%q isn't a CVSS vector. One looks like CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H.", x.CVSS)
+	}
+	if x.CVE = strings.ToUpper(x.CVE); x.CVE != "" && !reCVE.MatchString(x.CVE) {
+		return Invalid("RepositoryAdvisory", "cve_id", "invalid", "%q isn't the ID of a CVE. One looks like CVE-2026-12345.", x.CVE)
+	}
+	for i, s := range x.CWEs.V {
+		if x.CWEs.V[i] = strings.ToUpper(s); !reCWE.MatchString(x.CWEs.V[i]) {
+			return Invalid("RepositoryAdvisory", "cwe_ids", "invalid", "%q isn't the ID of a weakness. One looks like CWE-79.", s)
+		}
+	}
+	if err := fits("RepositoryAdvisory", fit{"summary", x.Summary, 1024}, fit{"description", x.Desc, 65535}); err != nil {
+		return err
 	}
 	admin := a.Need(ctx, r, Admin, "repository_advisories") == nil
 	who := a.actor(ctx)

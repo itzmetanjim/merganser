@@ -752,7 +752,7 @@ func pullMutations() {
 		if err != nil {
 			return nil, core.Bad(422, "The pull request isn't in the merge queue.")
 		}
-		return F{"mergeQueueEntry": &entry{r, p, q}}, e.S.Dequeue(e.ctx, r, p, "dequeued")
+		return F{"mergeQueueEntry": &entry{r, p, q}}, e.S.Dequeue(e.ctx, r, p, "MANUAL")
 	})
 
 	// Reviews.

@@ -201,6 +201,9 @@ func crawl(t *testing.T, base, who string) {
 			if m := reGoValue.FindString(v.body); m != "" {
 				bad[v.kind+" v"] = "a value was printed as it is on " + u.String() + ": " + m
 			}
+			for _, m := range misshapen(v.body) {
+				bad[" shape "+m] = m + " on " + u.String()
+			}
 			for _, m := range reLink.FindAllStringSubmatch(v.body, -1) {
 				l := html.UnescapeString(m[1])
 				if strings.Contains(m[0], "action=") || strings.HasPrefix(l, "/assets/") || strings.HasPrefix(l, "//") {

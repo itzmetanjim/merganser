@@ -13,8 +13,34 @@ import (
 )
 
 // profile is the page of an account.
+// publicKeys lists somebody's keys as text, as servers and scripts fetch them.
+func (w *Web) publicKeys(p *Page, u *core.User, kind string) error {
+	q := "SELECT public_key FROM ssh_keys WHERE user_id=? AND use='auth' ORDER BY id"
+	if kind == ".gpg" {
+		q = "SELECT armored FROM gpg_keys WHERE user_id=? ORDER BY id"
+	}
+	l, err := db.Vals[string](p.Ctx, w.S.DB, q, u.ID)
+	if err != nil {
+		return err
+	}
+	p.W.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	for _, k := range l {
+		fmt.Fprintln(p.W, strings.TrimSpace(k))
+	}
+	return nil
+}
+
 func (w *Web) profile(p *Page) error {
 	login := p.V("owner")
+	for _, x := range []string{".keys", ".gpg"} {
+		if name, ok := strings.CutSuffix(login, x); ok {
+			u, err := w.S.UserByLogin(p.Ctx, name)
+			if err != nil || u.Status != "active" || u.IsOrg() {
+				return core.ErrNotFound
+			}
+			return w.publicKeys(p, u, x)
+		}
+	}
 	u, err := w.S.UserByLogin(p.Ctx, login)
 	if err != nil {
 		if login == core.Ghost.Login {
@@ -385,7 +411,7 @@ func (w *Web) orgPeopleAct(p *Page) error {
 		}
 		return p.Back("Invited " + u.Login + ".")
 	}
-	u, err := s.UserByLogin(p.Ctx, p.F("login"))
+	u, err := s.UserByLogin(p.Ctx, p.Login("login"))
 	if err != nil {
 		return err
 	}
@@ -581,7 +607,7 @@ func (w *Web) teamAct(p *Page) error {
 	base := "/orgs/" + o.Login + "/teams/"
 	switch p.V("act") {
 	case "member":
-		u, err := s.UserByLogin(p.Ctx, strings.TrimPrefix(p.F("login"), "@"))
+		u, err := s.UserByLogin(p.Ctx, p.Login("login"))
 		if err != nil {
 			return core.Bad(404, "Nobody here is called %s.", p.F("login"))
 		}
@@ -591,7 +617,7 @@ func (w *Web) teamAct(p *Page) error {
 	case "leave", "remove":
 		u := p.User
 		if p.V("act") == "remove" {
-			if u, err = s.UserByLogin(p.Ctx, p.F("login")); err != nil {
+			if u, err = s.UserByLogin(p.Ctx, p.Login("login")); err != nil {
 				return err
 			}
 		}

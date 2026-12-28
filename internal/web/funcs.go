@@ -160,10 +160,11 @@ var funcs = template.FuncMap{
 		}
 		return k
 	},
-	"list":    func(x ...any) []any { return x },
-	"strs":    func(x ...string) []string { return x },
-	"title":   markup.Title,
-	"excerpt": func(s string, n int) string { return markup.Excerpt(s, n) },
+	"hasPrefix": strings.HasPrefix,
+	"list":      func(x ...any) []any { return x },
+	"strs":      func(x ...string) []string { return x },
+	"title":     markup.Title,
+	"excerpt":   func(s string, n int) string { return markup.Excerpt(s, n) },
 	"short": func(s string) string {
 		if len(s) > 7 && strings.Trim(s, "0123456789abcdef") == "" {
 			return s[:7]
@@ -236,6 +237,8 @@ var funcs = template.FuncMap{
 		return "#7d8a83"
 	},
 	"partname": func(s string) string { return cmp.Or(partNames[s], capital(strings.ReplaceAll(s, "_", " "))) },
+	"queueWhy": func(s string) string { t, _ := core.QueueWhy(s); return t },
+	"queueOut": func(s string) bool { _, auto := core.QueueWhy(s); return auto },
 	"humanize": func(s string) string { return capital(strings.ReplaceAll(strings.ReplaceAll(s, "_", " "), "-", " ")) },
 	"host": func(s string) string {
 		if u, err := url.Parse(s); err == nil && u.Host != "" {

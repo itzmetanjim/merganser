@@ -69,6 +69,9 @@ func (f *FormField) Options() []FormOption {
 	return out
 }
 
+// Picked reports whether a choice is the one that a dropdown starts with.
+func (f *FormField) Picked(n int) bool { return f.Attrs.Default != nil && *f.Attrs.Default == n }
+
 // Key names the field in the submitted form.
 func (f *FormField) Key(i int) string {
 	if f.ID != "" {
@@ -219,10 +222,10 @@ func (t *IssueTemplate) FillForm(get func(key string) []string) (string, error) 
 		switch f.Type {
 		case "checkboxes":
 			text = ""
-			for j, o := range f.Options() {
+			for _, o := range f.Options() {
 				on := false
 				for _, x := range v {
-					on = on || x == fmt.Sprint(j)
+					on = on || x == o.Label
 				}
 				if o.Required && !on {
 					return "", Invalid("Issue", title, "missing_field", "Please tick %q.", o.Label)

@@ -480,9 +480,12 @@ func init() {
 			return F{"blockedBy": n("SELECT COUNT(*) FROM issue_links l JOIN issues i ON i.id=l.from_id WHERE l.kind='blocks' AND l.to_id=? AND i.state='open'"), "blocking": n("SELECT COUNT(*) FROM issue_links l JOIN issues i ON i.id=l.to_id WHERE l.kind='blocks' AND l.from_id=? AND i.state='open'"),
 				"totalBlockedBy": n("SELECT COUNT(*) FROM issue_links WHERE kind='blocks' AND to_id=?"), "totalBlocking": n("SELECT COUNT(*) FROM issue_links WHERE kind='blocks' AND from_id=?")}
 		},
-		"blockedBy": func(e *E, i *core.Issue) any { l, err := e.S.Linked(e.ctx, "blocks", "to", i.ID); return memOr(l, err) },
-		"blocking": func(e *E, i *core.Issue) any {
+		"blockedBy": func(e *E, i *core.Issue) any {
 			l, err := e.S.Linked(e.ctx, "blocks", "from", i.ID)
+			return memOr(l, err)
+		},
+		"blocking": func(e *E, i *core.Issue) any {
+			l, err := e.S.Linked(e.ctx, "blocks", "to", i.ID)
 			return memOr(l, err)
 		},
 		"relatesTo": func(e *E, i *core.Issue) any {

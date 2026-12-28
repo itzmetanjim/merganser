@@ -48,7 +48,7 @@ func (w *Web) repoProjectLink(p *Page) error {
 }
 
 func (w *Web) projectNew(p *Page) error {
-	o, err := w.S.UserByLogin(p.Ctx, p.F("owner"))
+	o, err := w.S.UserByLogin(p.Ctx, p.Login("owner"))
 	if err != nil {
 		return err
 	}
@@ -775,6 +775,11 @@ func (w *Web) projectAct(p *Page, x *core.Project) error {
 		if err := s.SaveProjectField(p.Ctx, x, f); err != nil {
 			return err
 		}
+		msg := "Saved " + f.Name + "."
+		if (f.DataType == "SINGLE_SELECT" || f.DataType == "ITERATION") && len(f.Options.V) == 0 {
+			msg = f.Name + " is there. Now add what can be picked."
+		}
+		return p.Go(base+"/settings?field="+itoa(f.ID)+"#field-"+itoa(f.ID), msg)
 	case "settings":
 		x.Title, x.Desc, x.Readme, x.Public = p.F("title"), p.F("description"), p.Text("readme"), p.F("public") == "1"
 		if err := s.SaveProject(p.Ctx, x); err != nil {
@@ -796,7 +801,7 @@ func (w *Web) projectAct(p *Page, x *core.Project) error {
 			return err
 		}
 	case "copy":
-		o, err := s.UserByLogin(p.Ctx, p.F("owner"))
+		o, err := s.UserByLogin(p.Ctx, p.Login("owner"))
 		if err != nil {
 			return err
 		}

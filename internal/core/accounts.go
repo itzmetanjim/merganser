@@ -142,6 +142,36 @@ func (a *Service) UserByEmail(ctx context.Context, email string) *User {
 	return a.UserByID(ctx, ids[0])
 }
 
+// AuthorPatterns finds the commits of somebody in a log: everything that an
+// account signs with, or else the text as it is.
+func (a *Service) AuthorPatterns(ctx context.Context, who string) []string {
+	if who = strings.TrimSpace(who); who == "" {
+		return nil
+	}
+	if name := strings.TrimPrefix(who, "@"); !strings.Contains(name, "@") {
+		if u, err := a.UserByLogin(ctx, name); err == nil {
+			return a.AuthorOf(ctx, u)
+		}
+	}
+	return []string{who}
+}
+
+// AuthorOf lists what the commits of an account have as their address.
+func (a *Service) AuthorOf(ctx context.Context, u *User) []string {
+	host := "@users.noreply." + a.Cfg.Hostname() + ">"
+	l := []string{"<" + u.Login + host, "+" + u.Login + host}
+	if u.Email != "" && u.Kind != KindUser {
+		l = append(l, "<"+u.Email+">")
+	}
+	ms, _ := a.Emails(ctx, u.ID)
+	for _, m := range ms {
+		if m.Verified {
+			l = append(l, "<"+m.Email+">")
+		}
+	}
+	return l
+}
+
 // Noreply is an address that identifies a person without revealing theirs.
 func (a *Service) Noreply(u *User) string {
 	return fmt.Sprintf("%d+%s@users.noreply.%s", u.ID, u.Login, a.Cfg.Hostname())
@@ -150,8 +180,8 @@ func (a *Service) Noreply(u *User) string {
 // CommitPerson is the name and address for commits made on the web.
 func (a *Service) CommitPerson(ctx context.Context, u *User) git.Person {
 	e := a.address(ctx, u)
-	if u.Prefs.V.KeepEmailPrivate || e == "" {
-		e = a.Noreply(u)
+	if u.Prefs.V.KeepEmailPrivate || e == "" || !a.DB.Has(ctx, "SELECT 1 FROM emails WHERE user_id=? AND lower_email=? AND verified=1", u.ID, lower(e)) {
+		e = a.Noreply(u) // an address that nobody confirmed may be somebody else's, and leads to nobody
 	}
 	return git.Person{Name: u.Display(), Email: e, When: db.Time()}
 }

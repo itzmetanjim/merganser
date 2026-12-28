@@ -182,6 +182,9 @@ func (v *Viewer) HasScope(s string) bool {
 }
 
 func scopesCover(have []string, s string) bool {
+	if s == "notifications" && slices.Contains(have, "repo") {
+		return true // as at GitHub, although neither scope lists the other
+	}
 	for _, h := range have {
 		if h == s || slices.Contains(scopeTree[h], s) || (h != "repo" && scopesCover(scopeTree[h], s)) {
 			return true

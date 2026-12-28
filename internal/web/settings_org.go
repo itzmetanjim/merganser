@@ -179,7 +179,7 @@ func (w *Web) orgSettingsSave(p *Page) error {
 			return err
 		}
 	case "blocked":
-		x, err := s.UserByLogin(p.Ctx, p.F("login"))
+		x, err := s.UserByLogin(p.Ctx, p.Login("login"))
 		if err != nil {
 			return core.Bad(404, "Nobody here is called %s.", p.F("login"))
 		}

@@ -632,6 +632,7 @@ func (a *Service) DeleteRepo(ctx context.Context, r *Repo) error {
 			a.DB.Exec(ctx, "UPDATE repos SET forks=forks-1 WHERE id=? AND forks>0", r.ForkOf)
 		}
 		a.DB.Exec(ctx, "DELETE FROM ssh_keys WHERE repo_id=?", r.ID)
+		a.DB.Exec(ctx, "DELETE FROM kv WHERE k LIKE ?", movedKey(r, "%"))
 		for _, t := range repoTables {
 			if _, err := a.DB.Exec(ctx, "DELETE FROM "+t+" WHERE repo_id=?", r.ID); err != nil {
 				return err

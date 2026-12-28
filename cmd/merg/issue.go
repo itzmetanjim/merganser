@@ -340,6 +340,18 @@ func (a *app) issueView() *cobra.Command {
 			sel = []string{"url"}
 		}
 		m, err := a.one(repo, "Issue", n, ask(issueFields, sel))
+		if want == nil && notFound(err) {
+			// Issues and pull requests share their numbers, so it may be one.
+			c := a.pullView()
+			for k, on := range map[string]bool{"web": web, "comments": all} {
+				if on {
+					c.Flags().Set(k, "true")
+				}
+			}
+			if e := c.RunE(c, args); !notFound(e) {
+				return e
+			}
+		}
 		if err != nil {
 			return err
 		}

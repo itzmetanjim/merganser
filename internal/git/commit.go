@@ -217,8 +217,8 @@ type LogOptions struct {
 	Rev         string
 	Not         []string
 	Path        string
-	Author      string
-	Committer   string
+	Authors     []string // any of them; a part of the name or address is enough
+	Committers  []string
 	Grep        string
 	Since       time.Time
 	Until       time.Time
@@ -238,11 +238,11 @@ func (o LogOptions) args() []string {
 	if o.Limit > 0 {
 		a = append(a, fmt.Sprintf("--max-count=%d", o.Limit))
 	}
-	if o.Author != "" {
-		a = append(a, "--author="+o.Author, "--regexp-ignore-case", "--fixed-strings")
+	for _, x := range o.Authors {
+		a = append(a, "--author="+x, "--regexp-ignore-case", "--fixed-strings")
 	}
-	if o.Committer != "" {
-		a = append(a, "--committer="+o.Committer)
+	for _, x := range o.Committers {
+		a = append(a, "--committer="+x, "--regexp-ignore-case", "--fixed-strings")
 	}
 	if o.Grep != "" {
 		a = append(a, "--grep="+o.Grep, "--regexp-ignore-case", "--fixed-strings")

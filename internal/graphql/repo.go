@@ -796,16 +796,12 @@ func gitObjects() {
 			if w := a.in("author"); len(w.m) > 0 {
 				l := w.strs("emails")
 				if u, ok := e.node(w.str("id")).(*core.User); ok {
-					ms, _ := e.S.Emails(e.ctx, u.ID)
-					for _, m := range ms {
-						l = append(l, m.Email)
-					}
-					l = append(l, e.S.Noreply(u))
+					l = append(l, e.S.AuthorOf(e.ctx, u)...)
 				}
 				if len(l) == 0 {
 					return mem([]any{})
 				}
-				o.Author = strings.Join(l, `\|`)
+				o.Authors = l
 			}
 			if a.has("since") {
 				o.Since = time.Unix(core.ParseTime(a.str("since")), 0)

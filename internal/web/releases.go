@@ -216,7 +216,7 @@ func (w *Web) releaseForm(p *Page) error {
 	}
 	g := w.S.Git(p.Repo)
 	d["Tags"], _ = g.Refs(p.Ctx, "-creatordate", 200, "refs/tags/")
-	d["Branches"], _ = g.Refs(p.Ctx, "-committerdate", 200, "refs/heads/")
+	d["Branches"], _ = p.branches("-committerdate", 200)
 	d["X"] = x
 	if w.S.DiscussionsOn(p.Repo) && x.DiscussionID == 0 {
 		d["Categories"], _ = w.S.Categories(p.Ctx, p.Repo)

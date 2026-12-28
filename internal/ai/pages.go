@@ -196,7 +196,7 @@ func (x *AI) settings(p *web.Page) error {
 	}
 	u := p.Repo.Settings.V.Agent
 	if u == nil || x.agent(u.ID) == nil {
-		u = &core.AgentUse{}
+		u = &core.AgentUse{Reviews: "asked"} // what most want, once they have chosen one
 	}
 	l, err := db.Many[core.AgentRun](p.Ctx, x.S.DB, "WHERE t.repo_id=? ORDER BY t.id DESC LIMIT 20", p.Repo.ID)
 	if err != nil {
@@ -234,6 +234,9 @@ func (x *AI) rows(p *web.Page, l []*core.AgentRun) []row {
 
 func (x *AI) save(p *web.Page) error {
 	u := &core.AgentUse{ID: p.F("agent"), Reviews: p.F("reviews"), Strangers: p.On("strangers"), Issues: p.On("issues"), Jobs: p.On("jobs")}
+	if u.ID != "" && u.Reviews == "" && !u.Issues && !u.Jobs {
+		return core.Bad(422, "Say what the agent may be asked for, or choose Nobody.")
+	}
 	if err := x.Choose(p.Ctx, p.Repo, u); err != nil {
 		return err
 	}

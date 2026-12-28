@@ -674,9 +674,8 @@ func (a *Service) SearchCommits(ctx context.Context, s string, limit int) ([]Com
 			}
 			repos = append(repos, l...)
 		case "author", "author-name", "author-email":
-			o.Author = p.Value
-			if u, err := a.UserByLogin(ctx, p.Value); err == nil && p.Key == "author" {
-				o.Author = a.CommitPerson(ctx, u).Email
+			if o.Authors = []string{p.Value}; p.Key == "author" {
+				o.Authors = a.AuthorPatterns(ctx, p.Value)
 			}
 		case "author-date", "committer-date":
 			at := func(s string, end bool) time.Time {

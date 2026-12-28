@@ -273,3 +273,200 @@ func TestVisibilityIcons(t *testing.T) {
 		}
 	}
 }
+
+// Names that lead somewhere go on doing so when the thing gets another one.
+func TestOldNames(t *testing.T) {
+	f := plant(t, nil)
+	s := f.x.S
+	r := f.repo("lake", "sha1", "README.md", "# Lake\n", "docs/main", "text\n")
+	f.repo("sea", "sha1", "README.md", "# Sea\n")
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	ada := f.enter("ada")
+	leads := func(from, to string) {
+		t.Helper()
+		a, err := ada.c.Get(f.url + from)
+		must(err)
+		a.Body.Close()
+		if a.StatusCode/100 != 3 || a.Header.Get("Location") != to {
+			t.Errorf("%s gave %d and leads to %q, not %q", from, a.StatusCode, a.Header.Get("Location"), to)
+		}
+	}
+
+	// Branches, also when git can't have both names at once.
+	testkit.Put(t, s, f.ctx, r, "x", "main", "X", "x.txt", "x\n")
+	must(s.SaveRuleset(f.ctx, &core.Ruleset{RepoID: r.ID, Name: "Main", Target: "branch", Enforcement: "active", Conditions: db.J[core.Cond]{V: core.Cond{RefName: &core.CondNames{Include: []string{"refs/heads/main"}, Exclude: []string{}}}}, Rules: db.J[[]core.Rule]{V: []core.Rule{{Type: "deletion"}}}}))
+	ada.see("/ada/lake/branches", "New branch")
+	ada.send("/ada/lake/branches/rename", "name", "x", "to", "x/y")
+	leads("/ada/lake/blob/x/x.txt", "/ada/lake/blob/x/y/x.txt")
+	ada.send("/ada/lake/branches/rename", "name", "x/y", "to", "x")
+	ada.see("/ada/lake/blob/x/x.txt")
+	ada.refuse("/ada/lake/branches", "There is x already", "name", "x/z", "from", "main")
+	ada.refuse("/ada/lake/branches/rename", "There is x already", "name", "main", "to", "x/main")
+	ada.refuse("/ada/lake/branches/rename", "already exists", "name", "x", "to", "main")
+	ada.send("/ada/lake/branches/rename", "name", "main", "to", "trunk/漢")
+	leads("/ada/lake/blob/main/docs/main?plain=1", "/ada/lake/blob/trunk/%E6%BC%A2/docs/main?plain=1")
+	ada.see("/ada/lake", "trunk/漢")
+	f.want("the old name in the API", f.call("", "GET", "/api/v3/repos/ada/lake/branches/main", nil), 200, `"name":"trunk/漢"`)
+	if !s.Protected(f.ctx, f.at("ada", "lake"), "trunk/漢") {
+		t.Error("the rule stayed with the old name")
+	}
+	bo, bctx := testkit.User(t, s, "bo")
+	in, err := s.SetCollaborator(f.ctx, r, bo, core.Write)
+	must(err)
+	must(s.AnswerRepoInvite(bctx, in.ID, true))
+	bob := f.enter("bo")
+	bob.refuse("/ada/lake/branches/rename", "Only administrators", "name", "trunk/漢", "to", "mine")
+	bob.send("/ada/lake/branches/rename", "name", "x", "to", "mine")
+	bob.see("/ada/lake/branches?q=nothing", "No branch has")
+
+	// Issues that went to another repository.
+	r = f.at("ada", "lake")
+	_, err = s.CreateIssue(f.ctx, r, core.NewIssue{Title: "Leak: it's raining, 漢!"})
+	must(err)
+	ada.see("/ada/lake/issues/1", `value="1-leak-it-s-raining-漢"`)
+	ada.send("/ada/lake/issues/1/branch", "name", "1-leak", "from", "mine")
+	ada.see("/ada/lake/issues/1", "/tree/1-leak")
+	ada.send("/ada/lake/branches/rename", "name", "1-leak", "to", "leak")
+	ada.see("/ada/lake/issues/1", "/tree/leak")
+	ada.send("/ada/lake/branches/delete", "name", "leak")
+	ada.see("/ada/lake/issues/1", "No branch or pull request yet")
+	ada.send("/ada/lake/issues/1/transfer", "to", "sea")
+	leads("/ada/lake/issues/1", "/ada/sea/issues/1")
+	f.want("the old number in the API", f.call("", "GET", "/api/v3/repos/ada/lake/issues/1/comments?per_page=5", nil), 200, "[]")
+	f.want("the old number in the API", f.call("", "GET", "/api/v3/repos/ada/lake/issues/1", nil), 200, `"title":"Leak: it's raining`, "ada/sea/issues/1")
+	f.want("a number that nothing had", f.call("", "GET", "/api/v3/repos/ada/lake/issues/9", nil), 404)
+
+	// What waits for what reads the same everywhere.
+	first, err := s.CreateIssue(f.ctx, r, core.NewIssue{Title: "First"})
+	must(err)
+	then, err := s.CreateIssue(f.ctx, r, core.NewIssue{Title: "Then"})
+	must(err)
+	ada.send(fmt.Sprintf("/ada/lake/issues/%d/link", then.Number), "kind", "blocked", "issue", fmt.Sprint(first.Number))
+	order := func(i, o *core.Issue, words string) {
+		t.Helper()
+		_, side, _ := strings.Cut(ada.see(fmt.Sprintf("/ada/lake/issues/%d", i.Number)), "<h2>Order")
+		if side, _, _ = strings.Cut(side, "</section>"); !strings.Contains(side, words+"</p>") || !strings.Contains(side, o.Title) {
+			t.Errorf("%s doesn't say %s: %s", i.Title, words, side)
+		}
+	}
+	order(then, first, "Waits for")
+	order(first, then, "Holds up")
+	f.want("GraphQL", f.call(f.key(f.u, "repo"), "POST", "/api/graphql", []byte(fmt.Sprintf(`{"query":"{repository(owner:\"ada\",name:\"lake\"){issue(number:%d){blockedBy(first:5){nodes{title}} blocking(first:5){nodes{title}}}}}"}`, then.Number))), 200, `"blockedBy":{"nodes":[{"title":"First"}]}`, `"blocking":{"nodes":[]}`)
+	ada.send(fmt.Sprintf("/ada/lake/issues/%d/link", then.Number), "kind", "blocked", "issue", fmt.Sprintf("ada/lake#%d", first.Number), "remove", "1")
+	if strings.Contains(ada.see(fmt.Sprintf("/ada/lake/issues/%d", then.Number)), "Waits for</p>") {
+		t.Error("the link is still there")
+	}
+}
+
+// Throwing a review away sends nothing, and the buttons for the branch of a
+// pull request do what they say or tell why not.
+func TestReviewAndBranch(t *testing.T) {
+	f := plant(t, nil)
+	s := f.x.S
+	r := f.repo("lake", "sha1", "README.md", "# Lake\n")
+	bo, bctx := testkit.User(t, s, "bo")
+	in, err := s.SetCollaborator(f.ctx, r, bo, core.Write)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AnswerRepoInvite(bctx, in.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	pull := func(branch, base string) *core.Pull {
+		t.Helper()
+		testkit.Put(t, s, bctx, r, branch, "main", "Add "+branch, branch+".txt", "one\ntwo\n")
+		x, err := s.CreatePull(bctx, r, core.NewPull{NewIssue: core.NewIssue{Title: "Add " + branch}, Head: branch, Base: base})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return x
+	}
+	x := pull("side", "main")
+	ada, bob := f.enter("ada"), f.enter("bo")
+	at := fmt.Sprintf("/ada/lake/pull/%d", x.Issue.Number)
+	line := []string{"path", "side.txt", "side", "RIGHT", "line", "1", "do", "review", "body"}
+	ada.send(at+"/line", append(line, "Never mind")...)
+	// As a browser sends the form: with the choice that is ticked by default.
+	ada.see(at+"/files", `name="do" value="discard"`)
+	ada.send(at+"/review", "body", "", "event", "COMMENT", "do", "discard")
+	if n, err := s.DB.Int(f.ctx, "SELECT COUNT(*) FROM reviews WHERE issue_id=?", x.IssueID); err != nil || n != 0 {
+		t.Errorf("%d reviews are left of the one that was thrown away: %v", n, err)
+	}
+	if strings.Contains(bob.see(at), "Never mind") {
+		t.Error("the comment was sent")
+	}
+	ada.send(at+"/review", "body", "Fine", "event", "APPROVE")
+	bob.see(at, "<h3>Approved</h3>")
+
+	bob.send(at+"/merge", "method", "merge")
+	other := pull("other", "side")
+	bob.refuse(at+"/delete-branch", "Another open pull request goes into side")
+	bob.send(fmt.Sprintf("/ada/lake/pull/%d/comment", other.Issue.Number), "do", "close")
+	bob.send(at + "/delete-branch")
+	bob.see(at, "was deleted", "Bring it back")
+	bob.send(at + "/restore-branch")
+	bob.see(at, "Delete the branch")
+	bob.send(at + "/delete-branch")
+	bob.see(at, "Bring it back")
+	bob.refuse(at+"/delete-branch", "is gone already")
+	testkit.Put(t, s, bctx, r, "side", "main", "Something else", "else.txt", "x\n")
+	bob.see(at, "Bring it back")
+
+	// Advisories take IDs in the forms that they have.
+	new := "/ada/lake/security/advisories/new"
+	ada.refuse(new, "CVSS vector", "summary", "Leak", "cvss", "high")
+	ada.refuse(new, "ID of a CVE", "summary", "Leak", "cve", "2026-1")
+	ada.refuse(new, "ID of a weakness", "summary", "Leak", "cwes", "CWE-79, leaks")
+	ada.see(ada.send(new, "summary", "Leak", "cvss", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", "cve", "cve-2026-12345", "cwes", "cwe-79"), "CVE-2026-12345", "CWE-79")
+}
+
+// Pull requests that build on each other become a stack with a button, and the
+// branches that the merge queue makes for itself stay out of the lists.
+func TestStackAndQueueOnPages(t *testing.T) {
+	f := plant(t, nil)
+	s, ada := f.x.S, f.enter("ada")
+	r := f.repo("lake", "sha1", "README.md", "# Lake\n")
+	from := "main"
+	for _, b := range []string{"one", "two", "three"} {
+		testkit.Put(t, s, f.ctx, r, b, from, "Add "+b, b, b+"\n")
+		if _, err := s.CreatePull(f.ctx, r, core.NewPull{NewIssue: core.NewIssue{Title: "Step " + b}, Head: b, Base: from}); err != nil {
+			t.Fatal(err)
+		}
+		from = b
+	}
+	if strings.Contains(ada.see("/ada/lake/pull/1"), "a stack") {
+		t.Error("the first one builds on nothing")
+	}
+	ada.see("/ada/lake/pull/3", "Make a stack of 3")
+	ada.see("/ada/lake/pull/2", "Make a stack of 2")
+	ada.send("/ada/lake/pull/2/stack", "do", "stack")
+	ada.see("/ada/lake/pull/1", "Stack of 2", "Step two")
+	ada.see("/ada/lake/pull/3", "Add it to the stack")
+	ada.send("/ada/lake/pull/3/stack", "do", "stack")
+	ada.see("/ada/lake/pull/2", "Stack of 3")
+	ada.refuse("/ada/lake/pull/1/stack", "go into the branch of another", "do", "stack")
+	if strings.Contains((&person{f, browser()}).see("/ada/lake/pull/2"), "Take apart") {
+		t.Error("strangers get the buttons")
+	}
+
+	id, err := s.Git(r).Branch("one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Git(r).UpdateRef(f.ctx, "refs/heads/merge-queue/main/pr-1-"+id, id, "", "test"); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"/ada/lake", "/ada/lake/branches", "/ada/lake/compare", "/ada/lake/settings/branches"} {
+		if strings.Contains(ada.see(p), "merge-queue/main") {
+			t.Errorf("%s shows a branch of the queue", p)
+		}
+	}
+	if x := ada.see("/ada/lake/activity?actor=nobody-here"); !strings.Contains(x, "Nothing here") {
+		t.Error("the activity of nobody is everybody's")
+	}
+}

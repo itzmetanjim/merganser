@@ -2,9 +2,11 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +16,8 @@ import (
 	"github.com/itzmetanjim/merganser/internal/core"
 	"github.com/itzmetanjim/merganser/internal/db"
 	"github.com/itzmetanjim/merganser/internal/demo"
+	"github.com/itzmetanjim/merganser/internal/git"
+	"github.com/itzmetanjim/merganser/internal/node"
 	"github.com/itzmetanjim/merganser/internal/testkit"
 )
 
@@ -470,4 +474,126 @@ func must2[T any](v T, err error) T {
 		panic(err)
 	}
 	return v
+}
+
+// Servers and scripts fetch somebody's keys at the address that they know from
+// elsewhere.
+func TestPublicKeys(t *testing.T) {
+	f := plant(t, nil)
+	p := f.enter("ada")
+	key := sshKey(t, "ed25519")
+	p.send("/settings/keys", "do", "add", "title", "Boat", "use", "auth", "key", key)
+	p.send("/settings/keys", "do", "add", "title", "Pen", "use", "signing", "key", sshKey(t, "ed25519"))
+	a := f.call("", "GET", "/ada.keys", nil)
+	f.want("the keys", a, 200, strings.Join(strings.Fields(key)[:2], " "))
+	if n := strings.Count(a.body, "ssh-ed25519"); n != 1 || !strings.HasPrefix(a.h.Get("Content-Type"), "text/plain") {
+		t.Errorf("%d keys as %s", n, a.h.Get("Content-Type"))
+	}
+	f.want("no keys", f.call("", "GET", "/ada.gpg", nil), 200)
+	f.want("nobody", f.call("", "GET", "/nobody.keys", nil), 404)
+}
+
+// Commits are found by whoever wrote them, whichever of their addresses is in
+// them.
+func TestWhoseCommits(t *testing.T) {
+	f := plant(t, nil)
+	s, ada := f.x.S, f.enter("ada")
+	r := f.repo("lake", "sha1", "README.md", "# Lake\n")
+	if _, err := s.DB.Exec(f.ctx, "INSERT INTO emails (user_id,email,lower_email,verified,main) VALUES (?,'Ada@Work.example','ada@work.example',1,0)", f.u.ID); err != nil {
+		t.Fatal(err)
+	}
+	testkit.User(t, s, "ada-lee")
+	for n, m := range []string{"ada@work.example", s.Noreply(f.u), "ada@users.noreply." + s.Cfg.Hostname(), "ada-lee@example.com", "else@else.example"} {
+		if _, err := s.CommitFiles(f.ctx, r, core.FileCommit{Message: "Number " + strconv.Itoa(n), Changes: []git.Change{{Path: "a", Data: []byte(m)}}, Author: &git.Person{Name: "Someone", Email: m, When: time.Unix(1.7e9, 0)}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	only := func(what, body string) {
+		t.Helper()
+		for n := range 5 {
+			if want := n < 3; strings.Contains(body, "Number "+strconv.Itoa(n)) != want {
+				t.Errorf("%s has number %d: %v, want %v", what, n, !want, want)
+			}
+		}
+	}
+	only("the page", ada.see("/ada/lake/commits/main?author=%40ada"))
+	key := f.key(f.u, "repo")
+	only("the API", f.call(key, "GET", "/api/v3/repos/ada/lake/commits?author=ada", nil).body)
+	only("the search", f.call(key, "GET", "/api/v3/search/commits?q=repo:ada/lake+author:ada", nil).body)
+	b, _ := json.Marshal(map[string]any{"query": `query($id:ID!){repository(owner:"ada",name:"lake"){defaultBranchRef{target{... on Commit{history(first:20,author:{id:$id}){nodes{message}}}}}}}`, "variables": map[string]any{"id": node.ID("U", f.u.ID)}})
+	only("GraphQL", f.call(key, "POST", "/api/graphql", b).body)
+	if x := ada.see("/ada/lake/commits/main?author=else"); !strings.Contains(x, "Number 4") || strings.Contains(x, "Number 3") {
+		t.Error("a part of an address isn't enough")
+	}
+
+	// Commits from the web are linked to who made them, also when they never
+	// confirmed their address.
+	cy, cctx := testkit.User(t, s, "cy")
+	if _, err := s.DB.Exec(f.ctx, "UPDATE emails SET verified=0 WHERE user_id=?", cy.ID); err != nil {
+		t.Fatal(err)
+	}
+	if m := s.CommitPerson(cctx, cy).Email; m != s.Noreply(cy) {
+		t.Errorf("cy commits as %s", m)
+	}
+
+	// Names come with an @ as well.
+	testkit.User(t, s, "bo")
+	ada.send("/ada/lake/settings/access", "login", "@bo", "level", "write")
+	ada.send("/settings/blocked", "login", "@ada-lee")
+	ada.see("/settings/blocked", "ada-lee")
+
+	// The token for repositories is enough for the inbox.
+	f.want("the inbox", f.call(key, "GET", "/api/v3/notifications", nil), 200)
+	f.want("the inbox without it", f.call(f.key(f.u, "read:user"), "GET", "/api/v3/notifications", nil), 403)
+}
+
+// What an issue form asks ends up in the issue, check boxes included.
+func TestIssueForm(t *testing.T) {
+	f := plant(t, nil)
+	f.repo("lake", "sha1", "README.md", "# Lake\n", ".github/ISSUE_TEMPLATE/bug.yml", `name: Bug
+description: It broke
+body:
+  - type: dropdown
+    id: version
+    attributes:
+      label: Version
+      multiple: true
+      options: ["1.0", "2.0 漢", "3.0"]
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: System
+      default: 1
+      options: [Linux, "Mac & Co"]
+  - type: checkboxes
+    id: terms
+    attributes:
+      label: Before you send it
+      options:
+        - label: I searched **first**
+          required: true
+        - label: I am nice
+  - type: upload
+    id: log
+    attributes:
+      label: The log
+`)
+	ada := f.enter("ada")
+	page := ada.see("/ada/lake/issues/new?template=bug.yml", `value="2.0 漢"`, "<option selected>Mac &amp; Co</option>", `name="form.log"`)
+	if strings.Contains(page, "multiple required") {
+		t.Error("a list that needs a key held down to pick two")
+	}
+	at := "/ada/lake/issues"
+	ada.refuse(at, "Please tick", "template", "bug.yml", "title", "One", "form.version", "1.0")
+	ada.refuse(at, "Please fill in", "template", "bug.yml", "title", "One", "form.terms", "I searched **first**")
+	ada.send(at, "template", "bug.yml", "title", "One", "form.version", "1.0", "form.version", "2.0 漢", "form.os", "Linux", "form.terms", "I searched **first**", "form.log", "see here")
+	i, err := f.x.S.IssueByNumber(f.ctx, f.at("ada", "lake"), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "### Version\n\n1.0, 2.0 漢\n\n### System\n\nLinux\n\n### Before you send it\n\n- [x] I searched **first**\n- [ ] I am nice\n\n### The log\n\nsee here"; i.Body != want {
+		t.Errorf("the issue says %q", i.Body)
+	}
 }

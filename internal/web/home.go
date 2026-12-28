@@ -490,7 +490,7 @@ func (w *Web) newRepoForm(p *Page) error {
 }
 
 func (w *Web) newRepo(p *Page) error {
-	owner, err := w.S.UserByLogin(p.Ctx, p.F("owner"))
+	owner, err := w.S.UserByLogin(p.Ctx, p.Login("owner"))
 	if err != nil {
 		return core.Invalid("Repository", "owner", "missing", "Pick an owner.")
 	}

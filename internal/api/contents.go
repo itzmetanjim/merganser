@@ -70,6 +70,9 @@ func (a *API) contents() {
 	a.repo("GET", "/branches/{branch*}", core.Read, "contents", func(c *Ctx, r *core.Repo) error {
 		id, err := c.S.Git(r).Branch(c.P["branch"])
 		if err != nil {
+			if now := c.S.BranchNow(c.Ctx, r, c.P["branch"]); now != "" {
+				return c.moved(c.r().API("/repos/%s/branches/%s", r.Full(), esc(now)))
+			}
 			return core.Bad(404, "Branch not found")
 		}
 		m := branch(c, r, &git.Ref{Name: "refs/heads/" + c.P["branch"], ID: id})
@@ -122,10 +125,10 @@ func (a *API) contents() {
 		}
 		o := git.LogOptions{Rev: id, Path: c.Q("path"), Skip: (page - 1) * per, Limit: per + 1}
 		if s := c.Q("author"); s != "" {
-			o.Author = c.address(s)
+			o.Authors = c.S.AuthorPatterns(c.Ctx, s)
 		}
 		if s := c.Q("committer"); s != "" {
-			o.Committer = c.address(s)
+			o.Committers = c.S.AuthorPatterns(c.Ctx, s)
 		}
 		if t := core.ParseTime(c.Q("since")); t > 0 {
 			o.Since = time.Unix(t, 0)
@@ -784,16 +787,6 @@ func (a *API) contents() {
 		}
 		return c.JSON(201, tag(c, r, t))
 	})
-}
-
-// address turns a login into what git should look for.
-func (c *Ctx) address(s string) string {
-	if !strings.Contains(s, "@") {
-		if u, err := c.S.UserByLogin(c.Ctx, s); err == nil {
-			return "<" + c.S.CommitPerson(c.Ctx, u).Email + ">"
-		}
-	}
-	return s
 }
 
 // archiveCode lets a program follow the redirect to an archive of a private
