@@ -9,8 +9,10 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"path"
 	"strconv"
 	"strings"
@@ -137,15 +139,33 @@ func (x *Supply) Upload(ctx context.Context, r *core.Repo, commit, ref, category
 	if len(f.Runs) == 0 {
 		return uid, db.Insert(ctx, x.S.DB, &Analysis{RepoID: r.ID, Tool: tool, Ref: ref, CommitID: c.ID, Category: category, SarifID: uid, Blob: key, CreatedAt: db.Now()})
 	}
+	// A report can hold the runs of several tools. What they found on the main
+	// branch is told once, when all of them are read.
+	all := &sarifFound{there: map[string]map[string]bool{}}
 	for i := range f.Runs {
-		if err := x.run(ctx, r, &f.Runs[i], c.ID, ref, category, uid, key); err != nil {
+		if err = x.run(ctx, r, &f.Runs[i], c.ID, ref, category, uid, key, all); err != nil {
+			break
+		}
+	}
+	if err := errors.Join(err, x.S.FoundAlerts(ctx, r, all.alerts)); err != nil {
+		return "", err
+	}
+	for from, there := range all.there {
+		if err := x.S.FixAlerts(ctx, r, "code", there, func(a *core.Alert) bool { return strings.HasPrefix(a.Key, from) }); err != nil {
 			return "", err
 		}
 	}
 	return uid, nil
 }
 
-func (x *Supply) run(ctx context.Context, r *core.Repo, n *sarifRun, commit, ref, category, uid, key string) error {
+// sarifFound is what the runs of a report found on the main branch, with the
+// keys that are there by the tool and category that they start with.
+type sarifFound struct {
+	alerts []*core.Alert
+	there  map[string]map[string]bool
+}
+
+func (x *Supply) run(ctx context.Context, r *core.Repo, n *sarifRun, commit, ref, category, uid, key string, all *sarifFound) error {
 	d := n.Tool.Driver
 	if s := strings.TrimSuffix(n.Automation.ID, "/"); s != "" {
 		category = s
@@ -248,12 +268,13 @@ func (x *Supply) run(ctx context.Context, r *core.Repo, n *sarifRun, commit, ref
 		return err
 	}
 	if ref == "refs/heads/"+r.Branch {
-		if err := x.S.FoundAlerts(ctx, r, found); err != nil {
-			return err
+		all.alerts = append(all.alerts, found...)
+		from := d.Name + "\x1f" + category + "\x1f"
+		if all.there[from] == nil {
+			all.there[from] = map[string]bool{}
 		}
-		return x.S.FixAlerts(ctx, r, "code", there, func(a *core.Alert) bool {
-			return strings.HasPrefix(a.Key, d.Name+"\x1f"+category+"\x1f")
-		})
+		maps.Copy(all.there[from], there)
+		return nil
 	}
 	if !strings.HasPrefix(ref, "refs/pull/") {
 		return nil

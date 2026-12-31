@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"strings"
 )
@@ -19,6 +20,7 @@ type Letter struct {
 	Mark string `json:",omitempty"` // that in a word, such as Approved
 	Tone string `json:",omitempty"` // good, bad or plum, for the mark
 	Body string `json:",omitempty"` // Markdown that somebody wrote
+	Bare string `json:",omitempty"` // the same for the plain text, where Markdown would show
 	Repo int64  `json:",omitempty"` // where that stands
 	For  int64  `json:",omitempty"` // who reads it
 
@@ -55,7 +57,7 @@ func (l *Letter) plain(name, url string) string {
 		}
 		para(l.By + " " + l.Did + end)
 	}
-	para(l.Body)
+	para(cmp.Or(l.Bare, l.Body))
 	var f []string
 	for _, x := range l.Facts {
 		f = append(f, x[0]+": "+x[1])

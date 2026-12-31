@@ -281,18 +281,16 @@ func (a *Service) notify(ctx context.Context, e *Event) {
 		if e.Alert.Severity != "" {
 			n.facts = append(n.facts, [2]string{"Severity", strings.ToUpper(e.Alert.Severity[:1]) + e.Alert.Severity[1:]})
 		}
-		if e.Alert.Path != "" && e.Alerts < 2 {
+		if e.Alert.Path != "" {
 			n.facts = append(n.facts, [2]string{"File", e.Alert.Path})
 		}
 		n.url = fmt.Sprintf("%s/security/%s/%d", base, AlertParts[e.Alert.Kind], e.Alert.Number)
 		if e.Alerts > 1 {
 			// The number goes with it, so that the page can tell the list from one.
-			n.title = fmt.Sprintf("%d %s", e.Alerts, map[string]string{"dependency": "new vulnerable dependencies", "code": "new code scanning alerts", "secret": "new leaked secrets"}[e.Alert.Kind])
+			n.title, _ = e.Extra["title"].(string)
 			n.comment, n.many = int64(e.Alerts), true
 			n.text, _ = e.Extra["text"].(string)
-			if len(n.facts) > 0 {
-				n.facts = n.facts[:1]
-			}
+			n.facts = nil // the list has them
 			n.url = fmt.Sprintf("%s/security/%s", base, AlertParts[e.Alert.Kind])
 		}
 		us, _ := a.Collaborators(ctx, r, "all")
@@ -398,6 +396,9 @@ func (a *Service) mailNote(ctx context.Context, r *Repo, u *User, e *Event, n *n
 		Button: map[string]string{"Issue": "View the issue", "PullRequest": "View the pull request", "Discussion": "View the discussion", "Release": "View the release", "RepositoryVulnerabilityAlert": map[bool]string{false: "View the alert", true: "View the alerts"}[n.many], "CheckSuite": "View the run"}[n.kind]}
 	if n.head != "" {
 		l.Title = n.head
+	}
+	if n.many {
+		l.Bare = unMark.ReplaceAllString(l.Body, "$1")
 	}
 	if n.did != "" {
 		if l.By = "Somebody"; e.Sender != nil {

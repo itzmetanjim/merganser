@@ -639,8 +639,10 @@ func (a *Service) runTask(ctx context.Context, t *Task) {
 	a.DB.Exec(bg, "UPDATE queue SET tries=?, error=?, run_at=? WHERE id=?", t.Tries, err.Error(), db.Now()+wait, t.ID)
 }
 
-// Drain runs every due task and waits. Tests and commands use it.
+// Drain runs every due task and waits. Tests and commands use it. Like in the
+// queue, the work is nobody's: who calls this has nothing to do with it.
 func (a *Service) Drain(ctx context.Context) {
+	ctx = With(ctx, &Viewer{})
 	for {
 		due, err := db.Many[Task](ctx, a.DB, "WHERE t.run_at<=? AND t.tries=0 ORDER BY t.id LIMIT 50", time.Now().Unix())
 		if err != nil || len(due) == 0 {

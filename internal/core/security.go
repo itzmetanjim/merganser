@@ -99,8 +99,8 @@ func (a *Service) FoundAlert(ctx context.Context, r *Repo, x *Alert) (*Alert, er
 	return y, err
 }
 
-// FoundAlerts records what was found at one time. A few are told one by one,
-// and many in one message.
+// FoundAlerts records what was found at one time, and tells of it in one
+// message.
 func (a *Service) FoundAlerts(ctx context.Context, r *Repo, l []*Alert) error {
 	var fresh []*Alert
 	var err error
@@ -119,32 +119,80 @@ func (a *Service) FoundAlerts(ctx context.Context, r *Repo, l []*Alert) error {
 // reMark is what means something in Markdown.
 var reMark = regexp.MustCompile("[\\\\`*_\\[\\]<>#&|~]")
 
+// unMark finds what sumAlerts adds, to take it out again.
+var unMark = regexp.MustCompile("\\*\\*|\\\\([\\\\`*_\\[\\]<>#&|~])")
+
+// tellAlerts tells people of what one check found: always one message, however
+// much it is.
 func (a *Service) tellAlerts(ctx context.Context, r *Repo, l []*Alert) {
-	if len(l) > 3 {
-		rank := map[string]int{"critical": 0, "high": 1, "medium": 2}
-		at := func(x *Alert) int {
-			if n, ok := rank[x.Severity]; ok {
-				return n
-			}
-			return 3
-		}
-		slices.SortStableFunc(l, func(x, y *Alert) int { return at(x) - at(y) })
-		var b strings.Builder
-		for i, x := range l {
-			if i == 10 {
-				fmt.Fprintf(&b, "- and %d more\n", len(l)-i)
-				break
-			}
-			fmt.Fprintf(&b, "- %s%s\n", reMark.ReplaceAllString(x.Title, `\$0`), map[bool]string{true: " (" + x.Severity + ")"}[x.Severity != ""])
-		}
-		e := &Event{Name: "alerts", Action: "created", Repo: r, Alert: l[0], Alerts: len(l), Sender: a.actor(ctx), Extra: map[string]any{"text": b.String()}}
-		db.After(ctx, func() { a.notify(db.Detach(ctx), e) })
+	if len(l) == 0 {
 		return
 	}
-	for _, x := range l {
-		e := &Event{Name: "alerts", Action: "created", Repo: r, Alert: x, Alerts: 1, Sender: a.actor(ctx)}
-		db.After(ctx, func() { a.notify(db.Detach(ctx), e) })
+	rank := map[string]int{"critical": 0, "high": 1, "medium": 2}
+	at := func(x *Alert) int {
+		if n, ok := rank[x.Severity]; ok {
+			return n
+		}
+		return 3
 	}
+	l = slices.Clone(l)
+	slices.SortStableFunc(l, func(x, y *Alert) int { return at(x) - at(y) })
+	e := &Event{Name: "alerts", Action: "created", Repo: r, Alert: l[0], Alerts: len(l), Sender: a.actor(ctx)}
+	if len(l) > 1 {
+		title, text := sumAlerts(l)
+		e.Extra = map[string]any{"title": title, "text": text}
+	}
+	db.After(ctx, func() { a.notify(db.Detach(ctx), e) })
+}
+
+// sumAlerts puts several findings of one kind into a heading and a list.
+func sumAlerts(l []*Alert) (title, text string) {
+	str := func(x *Alert, k string) string { s, _ := x.Data.V[k].(string); return s }
+	plain := func(s string) string { return reMark.ReplaceAllString(s, `\$0`) }
+	var lines []string
+	files, packages := map[string]int{}, map[string]string{}
+	for _, x := range l {
+		s := plain(x.Title)
+		if name := str(x, "package"); x.Kind == "dependency" && name != "" {
+			packages[str(x, "ecosystem")+"/"+name] = name
+			s = "**" + plain(strings.TrimSpace(name+" "+str(x, "version"))) + "**: " + s
+		} else if x.Path != "" {
+			s += " in " + plain(x.Path)
+		}
+		if x.Severity != "" {
+			s += " (" + x.Severity + ")"
+		}
+		if files[s]++; files[s] == 1 {
+			lines = append(lines, s)
+		}
+	}
+	var b strings.Builder
+	left := len(l)
+	for i, s := range lines {
+		if i == 10 {
+			fmt.Fprintf(&b, "- and %d more\n", left)
+			break
+		}
+		left -= files[s]
+		if n := files[s]; n > 1 {
+			s += fmt.Sprintf(map[bool]string{true: ", in %d files", false: ", %d times"}[l[0].Kind == "dependency"], n)
+		}
+		b.WriteString("- " + s + "\n")
+	}
+	switch l[0].Kind {
+	case "dependency":
+		title = fmt.Sprintf("%d new vulnerabilities in %d dependencies", len(l), len(packages))
+		if len(packages) == 1 {
+			for _, name := range packages {
+				title = fmt.Sprintf("%d new vulnerabilities in %s", len(l), name)
+			}
+		}
+	case "code":
+		title = fmt.Sprintf("%d new code scanning alerts", len(l))
+	default:
+		title = fmt.Sprintf("%d new leaked secrets", len(l))
+	}
+	return title, b.String()
 }
 
 // FixAlerts closes the findings of a kind that aren't there any more. mine

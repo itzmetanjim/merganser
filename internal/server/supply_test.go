@@ -165,10 +165,10 @@ func TestOddWeaknesses(t *testing.T) {
 	p := f.enter("ada")
 	// Many at once are one message, and it leads to the list.
 	l := box.take()
-	if len(l) != 1 || !strings.Contains(l[0].Subject, "147 new vulnerable dependencies") || l[0].Letter == nil || !strings.HasSuffix(l[0].Letter.URL, "/ada/app/security/dependencies") {
+	if len(l) != 1 || !strings.Contains(l[0].Subject, "147 new vulnerabilities in 2 dependencies") || l[0].Letter == nil || !strings.HasSuffix(l[0].Letter.URL, "/ada/app/security/dependencies") {
 		t.Errorf("%d mails: %+v", len(l), l)
 	}
-	p.see("/notifications", "147 new vulnerable dependencies", `href="/ada/app/security/dependencies"`)
+	p.see("/notifications", "147 new vulnerabilities in 2 dependencies", `href="/ada/app/security/dependencies"`)
 	// All of the pages, each finding, and the same through the API.
 	seen := 0
 	for i := 1; ; i++ {
@@ -201,8 +201,11 @@ func TestOddWeaknesses(t *testing.T) {
 	if n := look(); n != 3*(9+42) {
 		t.Error(n, "alerts in the end")
 	}
-	// A few are told one by one, and lead to the alert.
-	box.take()
+	quiet(f)
+	if l := box.take(); len(l) != 1 || !strings.Contains(l[0].Subject, "6 new vulnerabilities in 2 dependencies") {
+		t.Errorf("%d mails: %+v", len(l), l)
+	}
+	// One alone is told by its name, and leads to the alert.
 	if _, err := f.x.S.FoundAlert(context.Background(), r, &core.Alert{Kind: "secret", Key: "k", Title: "A key", Severity: "critical", Path: "a.txt"}); err != nil {
 		t.Fatal(err)
 	}
@@ -214,6 +217,115 @@ func TestOddWeaknesses(t *testing.T) {
 	}
 	p.see("/notifications", `href="/ada/app/security/secret-scanning/1"`)
 	p.see("/ada/app/security", "153 open")
+}
+
+// Whatever one check finds is one mail and one entry in the inbox, however
+// little it is.
+func TestOneMailPerCheck(t *testing.T) {
+	bad := map[string][]M{
+		"tar@6.1.0":          {{"id": "GHSA-1", "summary": "Process crash via a *path*", "database_specific": M{"severity": "MODERATE"}}, {"id": "GHSA-2", "summary": "Overwrites files", "database_specific": M{"severity": "HIGH"}}},
+		"jsonwebtoken@8.5.1": {{"id": "GHSA-3", "summary": "Unrestricted key type", "database_specific": M{"severity": "HIGH"}}},
+	}
+	osv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if id, ok := strings.CutPrefix(r.URL.Path, "/v1/vulns/"); ok {
+			for _, l := range bad {
+				for _, v := range l {
+					if v["id"] == id {
+						json.NewEncoder(w).Encode(v)
+						return
+					}
+				}
+			}
+			http.NotFound(w, r)
+			return
+		}
+		var q struct {
+			Queries []struct {
+				Package struct{ Name string }
+				Version string
+			}
+		}
+		json.NewDecoder(r.Body).Decode(&q)
+		out := []M{}
+		for _, x := range q.Queries {
+			l := []M{}
+			for _, v := range bad[x.Package.Name+"@"+x.Version] {
+				l = append(l, M{"id": v["id"]})
+			}
+			out = append(out, M{"vulns": l})
+		}
+		json.NewEncoder(w).Encode(M{"results": out})
+	}))
+	defer osv.Close()
+	f, box := withMail(t, func(c *config.Config) { c.Dependencies.Database = osv.URL })
+	p, inbox := f.enter("ada"), 0
+	// one gives the only mail there is, whose entry in the inbox is the only
+	// new one too.
+	one := func(subject, path string, has ...string) {
+		t.Helper()
+		quiet(f)
+		l := box.take()
+		if len(l) != 1 {
+			for _, m := range l {
+				t.Log(m.Subject)
+			}
+			t.Fatalf("%d mails, not one", len(l))
+		}
+		if l[0].Subject != "[ada/app] "+subject || !strings.HasSuffix(l[0].Letter.URL, "/ada/app/security/"+path) {
+			t.Errorf("the mail is %q and leads to %s", l[0].Subject, l[0].Letter.URL)
+		}
+		for _, s := range has {
+			if !strings.Contains(l[0].Text, s) || strings.Contains(l[0].Text, "Severity") {
+				t.Errorf("%q isn't in the mail, or more is:\n%s", s, l[0].Text)
+			}
+		}
+		n, err := f.x.S.DB.Int(f.ctx, "SELECT COUNT(*) FROM notifications WHERE user_id=?", f.u.ID)
+		if inbox++; err != nil || int(n) != inbox {
+			t.Errorf("the inbox has %d entries, not %d", n, inbox)
+		}
+		p.see("/notifications", subject)
+	}
+	lock := func(l ...string) string {
+		s := []string{}
+		for _, x := range l {
+			name, v, _ := strings.Cut(x, "@")
+			s = append(s, fmt.Sprintf(`"node_modules/%s":{"version":"%s"}`, name, v))
+		}
+		return `{"lockfileVersion":3,"packages":{` + strings.Join(s, ",") + `}}`
+	}
+	r := f.repo("app", "sha1", "package-lock.json", lock("tar@6.1.0"))
+	one("2 new vulnerabilities in tar", "dependencies", "- tar 6.1.0: Overwrites files (high)\n- tar 6.1.0: Process crash via a *path* (medium)")
+	testkit.Put(t, f.x.S, f.ctx, r, "main", "", "Sign", "site/package-lock.json", lock("tar@6.1.0", "jsonwebtoken@8.5.1"), "docs/package-lock.json", lock("tar@6.1.0"))
+	one("5 new vulnerabilities in 2 dependencies", "dependencies", "Overwrites files (high), in 2 files", "- jsonwebtoken 8.5.1: Unrestricted key type (high)")
+
+	// A report with the runs of two tools.
+	head, _ := f.x.S.Git(r).Branch("main")
+	bo, asBo := testkit.User(t, f.x.S, "bo") // nobody hears of what they do themselves
+	if in, err := f.x.S.SetCollaborator(f.ctx, r, bo, core.Write); err != nil || f.x.S.AnswerRepoInvite(asBo, in.ID, true) != nil {
+		t.Fatal(err)
+	}
+	quiet(f)
+	box.take()
+	run := func(tool, rule string) string {
+		return `{"tool":{"driver":{"name":"` + tool + `","rules":[{"id":"` + rule + `","shortDescription":{"text":"No ` + rule + `"}}]}},"results":[{"ruleId":"` + rule + `","message":{"text":"x"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"a.c"},"region":{"startLine":1}}}]}]}`
+	}
+	send := func(runs ...string) {
+		t.Helper()
+		var b bytes.Buffer
+		z := gzip.NewWriter(&b)
+		z.Write([]byte(`{"version":"2.1.0","runs":[` + strings.Join(runs, ",") + `]}`))
+		z.Close()
+		js, _ := json.Marshal(M{"commit_sha": head, "ref": "refs/heads/main", "sarif": base64.StdEncoding.EncodeToString(b.Bytes())})
+		f.want("a report", f.call("", "POST", "/api/v3/repos/ada/app/code-scanning/sarifs", js, "Authorization", "token "+f.key(bo)), 202)
+	}
+	send(run("Lint", "gets"), run("Sharp", "eval"))
+	one("2 new code scanning alerts", "code-scanning", "- No gets in a.c (medium)\n- No eval in a.c (medium)")
+	send(run("Sharp", "eval"), run("Lint", "goto"))
+	one("No goto", "code-scanning/3")
+	l, err := db.Many[core.Alert](f.ctx, f.x.S.DB, "WHERE t.kind='code' ORDER BY t.number")
+	if err != nil || len(l) != 3 || l[0].State != "fixed" || l[1].State != "open" || l[2].State != "open" {
+		t.Error("after the second report", err, len(l), l[0].State, l[1].State)
+	}
 }
 
 func TestCodeScanning(t *testing.T) {
